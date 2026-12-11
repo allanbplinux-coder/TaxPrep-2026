@@ -27,7 +27,7 @@ Esta carpeta (`build/msix/`) contiene los archivos iniciales preparados para emp
    ```powershell
    winget install Microsoft.WindowsSDK.10.0.26100
    ```
-4. Ejecuta el script para generar `installer\TaxPrep2026_v1.3.19_x64.msix`:
+4. Ejecuta el script para generar `installer\TaxPrepLocal_v1.3.19_x64.msix`:
    ```powershell
    powershell -ExecutionPolicy Bypass -File "build\build_msix.ps1" -SkipPyInstaller
    ```

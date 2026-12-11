@@ -91,28 +91,54 @@ if ($StageOnly) {
 
 $MakeAppx = Get-Command makeappx.exe -ErrorAction SilentlyContinue | Select-Object -ExpandProperty Source
 if (-not $MakeAppx) {
-    $SdkBins = Get-ChildItem "C:\Program Files (x86)\Windows Kits\10\bin" -Filter "makeappx.exe" -Recurse -ErrorAction SilentlyContinue |
-        Where-Object { $_.FullName -match "\\x64\\" } |
-        Sort-Object FullName -Descending
-    if ($SdkBins) {
-        $MakeAppx = $SdkBins[0].FullName
+    $SearchRoots = @(
+        (Join-Path $env:LOCALAPPDATA "TaxPrepBuildTools\win_sdk_buildtools\bin"),
+        "C:\Program Files (x86)\Windows Kits\10\bin",
+        (Join-Path $env:USERPROFILE ".nuget\packages\microsoft.windows.sdk.buildtools")
+    )
+    foreach ($root in $SearchRoots) {
+        if (Test-Path $root) {
+            $SdkBins = Get-ChildItem $root -Filter "makeappx.exe" -Recurse -ErrorAction SilentlyContinue |
+                Where-Object { $_.FullName -match "\\x64\\" } |
+                Sort-Object FullName -Descending
+            if ($SdkBins) {
+                $MakeAppx = $SdkBins[0].FullName
+                break
+            }
+        }
     }
 }
 
 if (-not $MakeAppx) {
-    Write-Warning "makeappx.exe (Windows 10/11 SDK) was not found on this PC."
-    Write-Host "Install it with: winget install Microsoft.WindowsSDK.10.0.26100"
+    Write-Warning "makeappx.exe (Windows 10/11 SDK BuildTools) was not found on this PC."
     Write-Host "Staging folder is ready at $StagingDir"
     exit 2
 }
 
+$MakePri = Join-Path (Split-Path -Parent $MakeAppx) "makepri.exe"
+if (Test-Path $MakePri) {
+    $PriConfig = Join-Path $MsixDir "priconfig.xml"
+    & $MakePri createconfig /cf $PriConfig /dq "en-US" /pv "10.0.0" /o
+    if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+    # Remove <packaging> split rules so a single unified resources.pri is generated for single-.msix Store upload
+    $priXml = Get-Content $PriConfig -Raw -Encoding UTF8
+    $priXml = [regex]::Replace($priXml, "<packaging>[\s\S]*?</packaging>\s*", "")
+    [System.IO.File]::WriteAllText($PriConfig, $priXml, (New-Object System.Text.UTF8Encoding($false)))
+    & $MakePri new /pr $StagingDir /cf $PriConfig /mn $ManifestOut /of (Join-Path $StagingDir "resources.pri") /o
+    if (Test-Path $PriConfig) { Remove-Item $PriConfig -Force }
+    if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+}
+
 $OutDir = Join-Path $RootDir "installer"
 New-Item -ItemType Directory -Force -Path $OutDir | Out-Null
-$MsixOut = Join-Path $OutDir "TaxPrep2026_v${Version}_x64.msix"
+$MsixOut = Join-Path $OutDir "TaxPrepLocal_v${Version}_x64.msix"
 if (Test-Path $MsixOut) {
     Remove-Item $MsixOut -Force
 }
 
-& $MakeAppx pack /d $StagingDir /p $MsixOut
+& $MakeAppx pack /o /d $StagingDir /p $MsixOut
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+if (Test-Path $StagingDir) {
+    Remove-Item $StagingDir -Recurse -Force
+}
 Write-Host "SUCCESS: $MsixOut"

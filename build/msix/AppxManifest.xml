@@ -19,7 +19,7 @@
     ProcessorArchitecture="x64" />
 
   <Properties>
-    <DisplayName>TaxPrep 2026</DisplayName>
+    <DisplayName>TaxPrep Local</DisplayName>
     <PublisherDisplayName>__STORE_PUBLISHER_DISPLAY_NAME__</PublisherDisplayName>
     <Logo>Assets\StoreLogo.png</Logo>
   </Properties>
@@ -42,19 +42,19 @@
 
   <Applications>
     <Application
-      Id="TaxPrep2026"
+      Id="TaxPrepLocal"
       Executable="TaxPrep2026.exe"
       uap10:RuntimeBehavior="packagedClassicApp"
       uap10:TrustLevel="mediumIL">
 
       <uap:VisualElements
-        DisplayName="TaxPrep 2026"
-        Description="100% local offline calculator and draft-form helper for 2026 U.S. Federal Tax Returns (IRS Form 1040 and schedules)."
+        DisplayName="TaxPrep Local"
+        Description="100% local offline calculator and draft-form helper for U.S. Federal Tax Returns (IRS Form 1040 and schedules)."
         BackgroundColor="transparent"
         Square150x150Logo="Assets\Square150x150Logo.png"
         Square44x44Logo="Assets\Square44x44Logo.png">
         <uap:DefaultTile
-          ShortName="TaxPrep 2026"
+          ShortName="TaxPrep Local"
           Wide310x150Logo="Assets\Wide310x150Logo.png"
           Square71x71Logo="Assets\SmallTile.png"
           Square310x310Logo="Assets\LargeTile.png" />
