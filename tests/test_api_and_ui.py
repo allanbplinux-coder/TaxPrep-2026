@@ -1,0 +1,451 @@
+"""End-to-end tests for TaxPrepApi, UI i18n completeness, and PDF exports."""
+from __future__ import annotations
+
+import os
+import re
+from pathlib import Path
+import sys
+import pymupdf
+
+ROOT = Path(__file__).resolve().parent.parent
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+from app.config import UI_DIR
+from app.main import TaxPrepApi
+from app.storage.db import TaxDatabase
+
+
+def test_api_end_to_end_workflow(tmp_path: Path, monkeypatch):
+    monkeypatch.setenv("TAXPREP_DATA_DIR", str(tmp_path / "appdata"))
+    db = TaxDatabase(tmp_path / "appdata" / "taxprep.db")
+    api = TaxPrepApi(db=db)
+
+    boot = api.bootstrap()
+    assert boot["language"] == "en"
+    rid = boot["active"]["return"]["id"]
+
+    # Language switch
+    assert api.set_language("es")["language"] == "es"
+    assert db.get_setting("language") == "es"
+    assert api.set_language("en")["language"] == "en"
+
+    # Attach synthetic W-2 digital PDF -> Vault -> Auto-Extract -> Apply to Return
+    w2_pdf = tmp_path / "my_w2.pdf"
+    d = pymupdf.open()
+    p = d.new_page()
+    p.insert_text(
+        pymupdf.Point(40, 60),
+        "Form W-2 Wage and Tax Statement 2026\n"
+        "Employer's name, address\n"
+        "Sunrise Cafe Inc\n"
+        "12-3456789\n"
+        "1 Wages, tips, other comp: $48,000.00\n"
+        "2 Federal income tax withheld: $5,400.00\n"
+        "12a TP $6,000.00\n",
+    )
+    d.save(w2_pdf)
+    d.close()
+
+    att = api.attach_document_from_path(rid, str(w2_pdf))
+    doc_rec = att["document"]
+    assert doc_rec["doc_type"] == "W-2"
+    assert doc_rec["parse_status"] == "parsed"
+
+    applied = api.apply_document_to_return(
+        rid,
+        doc_rec["id"],
+        doc_rec["doc_type"],
+        doc_rec["extracted_fields"],
+    )
+    calc = applied["active"]["calc_1040"]
+    assert calc["line_1a_w2_wages"] == 48_000.0
+    assert calc["schedule_1a"]["line_15_tips_deduction"] == 6_000.0
+    assert calc["line_25a_w2_withholding"] == 5_400.0
+
+    # Attach Form 1098 (Mortgage) -> Apply -> Export Schedule A
+    f1098_pdf = tmp_path / "mortgage_1098.pdf"
+    d1098 = pymupdf.open()
+    p1098 = d1098.new_page()
+    p1098.insert_text(
+        pymupdf.Point(40, 60),
+        "Form 1098 Mortgage Interest Statement 2026\n"
+        "RECIPIENT'S/LENDER'S name\n"
+        "Valley Home Loans\n"
+        "1 Mortgage interest received from payer(s)/borrower(s): $19,500.00\n"
+        "Box 10 Real estate taxes paid: $4,200.00\n",
+    )
+    d1098.save(f1098_pdf)
+    d1098.close()
+
+    att_1098 = api.attach_document_from_path(rid, str(f1098_pdf))
+    assert att_1098["document"]["doc_type"] == "1098"
+    applied_1098 = api.apply_document_to_return(
+        rid,
+        att_1098["document"]["id"],
+        "1098",
+        att_1098["document"]["extracted_fields"],
+    )
+    sa_calc = applied_1098["active"]["calc_1040"]["schedule_a"]
+    assert sa_calc["line_8a_form_1098_interest_points"] == 19_500.0
+    assert sa_calc["line_5b_real_estate_tax"] == 4_200.0
+
+    # Attach Form 1095-A & Form 1095-C -> Apply -> Export Form 8962
+    f1095a_pdf = tmp_path / "marketplace_1095a.pdf"
+    da = pymupdf.open()
+    da.new_page().insert_text(
+        pymupdf.Point(40, 60),
+        "Form 1095-A Health Insurance Marketplace Statement 2026\n"
+        "2 Marketplace-assigned policy number: MKT-1095A-77\n"
+        "33 Annual Totals $7,200.00 $7,800.00 $3,600.00\n",
+    )
+    da.save(f1095a_pdf)
+    da.close()
+    att_1095a = api.attach_document_from_path(rid, str(f1095a_pdf))
+    assert att_1095a["document"]["doc_type"] == "1095-A"
+    applied_1095a = api.apply_document_to_return(
+        rid,
+        att_1095a["document"]["id"],
+        "1095-A",
+        att_1095a["document"]["extracted_fields"],
+    )
+    assert applied_1095a["active"]["calc_1040"]["form_8962"]["has_1095a"] is True
+
+    f1095c_pdf = tmp_path / "employer_1095c.pdf"
+    dc = pymupdf.open()
+    dc.new_page().insert_text(
+        pymupdf.Point(40, 60),
+        "Form 1095-C Employer-Provided Health Insurance Offer and Coverage 2026\n"
+        "Name of employer\nWalmart Inc\n",
+    )
+    dc.save(f1095c_pdf)
+    dc.close()
+    att_1095c = api.attach_document_from_path(rid, str(f1095c_pdf))
+    assert att_1095c["document"]["doc_type"] == "1095-C"
+
+    # Export official PDFs & bilingual Liability Waiver cleanly without GUI save prompt
+    res_pkt = api.export_pdf(rid, target="packet", prompt_save_dialog=False, open_after=False)
+    res_sa = api.export_pdf(rid, target="schedule_a", prompt_save_dialog=False, open_after=False)
+    res_8962 = api.export_pdf(rid, target="8962", prompt_save_dialog=False, open_after=False)
+    res_w4 = api.export_pdf(rid, target="w4", prompt_save_dialog=False, open_after=False)
+    res_es = api.export_pdf(rid, target="1040es", prompt_save_dialog=False, open_after=False)
+    res_4868 = api.export_pdf(rid, target="4868", prompt_save_dialog=False, open_after=False)
+    res_9465 = api.export_pdf(rid, target="9465", prompt_save_dialog=False, open_after=False)
+    res_waiver = api.export_waiver_pdf(
+        rid,
+        assistant_name="Carlos Técnico",
+        prompt_save_dialog=False,
+        open_after=False,
+    )
+    for res in (res_pkt, res_sa, res_8962, res_w4, res_es, res_4868, res_9465, res_waiver):
+        p_out = Path(res["path"])
+        assert p_out.exists()
+        assert res["size_bytes"] > 5_000
+    d_w = pymupdf.open(res_waiver["path"])
+    assert len(d_w) == 2
+    assert "Carlos Técnico" in d_w[0].get_text("text")
+    assert "Carlos Técnico" in d_w[1].get_text("text")
+    d_w.close()
+
+
+def test_ui_i18n_keys_complete():
+    html = (UI_DIR / "index.html").read_text(encoding="utf-8")
+    i18n = (UI_DIR / "i18n.js").read_text(encoding="utf-8")
+    keys_in_html = set(re.findall(r'data-(?:i18n|tooltip-i18n)="([A-Za-z0-9_]+)"', html))
+    assert len(keys_in_html) >= 50
+    for k in keys_in_html:
+        assert f"{k}:" in i18n, f"Missing i18n key: {k}"
+        assert i18n.count(f"{k}:") >= 2, f"Missing EN or ES translation for key: {k}"
+
+
+def test_api_multi_year_bootstrap_and_create_return(tmp_path: Path, monkeypatch):
+    monkeypatch.setenv("TAXPREP_DATA_DIR", str(tmp_path / "appdata_multi"))
+    db = TaxDatabase(tmp_path / "appdata_multi" / "taxprep.db")
+    api = TaxPrepApi(db=db)
+
+    boot = api.bootstrap()
+    assert boot["app_version"] == "1.3.19"
+    assert boot["active"]["return"]["input"]["account_type"] == ""
+    assert boot["theme"] == "light"
+    assert boot["locked"] is False
+    assert api.set_theme("dark")["theme"] == "dark"
+    assert db.get_setting("theme") == "dark"
+    assert api.bootstrap()["theme"] == "dark"
+    assert boot["app_publisher"] == "Bastidas TaxPrep Local"
+    assert "© 2026 Bastidas TaxPrep Local" in boot["app_copyright"]
+    assert 2026 in boot["supported_tax_years"]
+    assert 2027 in boot["supported_tax_years"]
+    assert boot["active"]["return"]["tax_year"] == 2026
+
+    created = api.create_return("Plan 2027", "hoh", 2027)
+    assert created["active"]["return"]["tax_year"] == 2027
+    assert created["active"]["return"]["input"]["tax_year"] == 2027
+    assert any(w["code"] == "PROVISIONAL_TAX_YEAR" for w in created["active"]["calc_1040"]["warnings"])
+
+    # Marking a Vault document as manually reviewed must clear pending state without altering income rows
+    ret26_id = boot["active"]["return"]["id"]
+    db.add_document_record("doc-rev-1", ret26_id, "W-2", "manual_w2.pdf", "", "application/pdf", 500, "sha", "parsed", {"wages_box1": 999.0})
+    rev_res = api.mark_document_reviewed(ret26_id, "doc-rev-1")
+    rev_inp = rev_res["active"]["return"]["input"]
+    assert "doc-rev-1" in rev_inp["reviewed_vault_docs"]
+    assert "manual_w2.pdf" in rev_inp["reviewed_vault_docs"]
+    assert rev_inp["w2s"] == []
+
+    # Direct Deposit 35c validation warning when refund + bank numbers entered without Checking/Savings
+    dd_warn = api.save_and_calculate(ret26_id, {
+        **rev_inp,
+        "w2s": [{"wages_box1": 10000.0, "fed_withheld_box2": 500.0}],
+        "routing_number": "123456789",
+        "account_number": "987654321",
+        "account_type": "",
+    })
+    assert any(w["code"] == "DIRECT_DEPOSIT_35C_CHECK" for w in dd_warn["active"]["calc_1040"]["warnings"])
+    dd_ok = api.save_and_calculate(ret26_id, {**dd_warn["active"]["return"]["input"], "account_type": "savings"})
+    assert not any(w["code"] == "DIRECT_DEPOSIT_35C_CHECK" for w in dd_ok["active"]["calc_1040"]["warnings"])
+
+
+def test_backup_zip_export_import_and_1099b_workflow(tmp_path: Path, monkeypatch):
+    src_dir = tmp_path / "src_data"
+    monkeypatch.setenv("TAXPREP_DATA_DIR", str(src_dir))
+    db1 = TaxDatabase(src_dir / "taxprep.db")
+    api1 = TaxPrepApi(db=db1)
+    boot1 = api1.bootstrap()
+    rid1 = boot1["active"]["return"]["id"]
+
+    # Attach & apply digital 1099-B PDF
+    f1099b = tmp_path / "sale_1099b.pdf"
+    doc = pymupdf.open()
+    doc.new_page().insert_text(
+        pymupdf.Point(40, 60),
+        "Form 1099-B Proceeds From Broker Transactions 2026\n"
+        "Payer: Fidelity\n"
+        "Short-term\n"
+        "1d Proceeds: $8,500.00\n"
+        "1e Cost or other basis: $5,000.00\n",
+    )
+    doc.save(f1099b)
+    doc.close()
+    att = api1.attach_document_from_path(rid1, str(f1099b))
+    assert att["document"]["doc_type"] == "1099-B"
+    applied = api1.apply_document_to_return(rid1, att["document"]["id"], "1099-B", att["document"]["extracted_fields"])
+    assert applied["active"]["calc_1040"]["schedule_d"]["line_7_net_st"] == 3_500.0
+
+    # Export portable .zip backup
+    zip_path = tmp_path / "portable_backup.zip"
+    zres = api1.export_backup_zip(prompt_save_dialog=False, dest_path=str(zip_path))
+    assert zres["cancelled"] is False
+    assert zip_path.exists()
+    assert zres["count"] >= 1
+
+    # Import into fresh DB
+    dst_dir = tmp_path / "dst_data"
+    monkeypatch.setenv("TAXPREP_DATA_DIR", str(dst_dir))
+    db2 = TaxDatabase(dst_dir / "taxprep.db")
+    api2 = TaxPrepApi(db=db2)
+    api2.bootstrap()
+    imp = api2.import_backup_zip(file_path=str(zip_path))
+    assert imp["cancelled"] is False
+    assert imp["imported_count"] >= 1
+    imported_id = imp["active"]["return"]["id"]
+    restored_doc = api2.select_return(imported_id)
+    assert restored_doc["active"]["calc_1040"]["line_7a_cap_gain_or_loss"] == 3_500.0
+    assert len(restored_doc["active"]["documents"]) == 1
+    assert Path(restored_doc["active"]["documents"][0]["stored_path"]).exists()
+
+
+def test_installer_seed_auth_lock_and_terms(tmp_path: Path, monkeypatch):
+    import json
+    import pytest
+
+    app_dir = tmp_path / "seeded_app"
+    app_dir.mkdir(parents=True, exist_ok=True)
+    monkeypatch.setenv("TAXPREP_DATA_DIR", str(app_dir))
+    seed_file = app_dir / "installer_seed.json"
+    seed_file.write_text(
+        json.dumps({
+            "theme": "dark",
+            "language": "es",
+            "username": "Allan",
+            "password": "secret99",
+        }),
+        encoding="utf-8",
+    )
+
+    db = TaxDatabase(app_dir / "taxprep.db")
+    api = TaxPrepApi(db=db)
+    # Seed file is immediately consumed & removed, and password is hashed (not plaintext)
+    assert not seed_file.exists()
+    stored_hash = db.get_setting("auth_password_hash")
+    assert stored_hash.startswith("pbkdf2_sha256$")
+    assert "secret99" not in stored_hash
+
+    locked_boot = api.bootstrap()
+    assert locked_boot["locked"] is True
+    assert locked_boot["auth_enabled"] is True
+    assert locked_boot["theme"] == "dark"
+    assert locked_boot["language"] == "es"
+    assert "returns" not in locked_boot
+    assert "active" not in locked_boot
+
+    with pytest.raises(PermissionError):
+        api.list_returns()
+
+    bad = api.login("Allan", "wrong")
+    assert bad["ok"] is False
+
+    good = api.login("allan", "secret99")
+    assert good["ok"] is True
+    assert good["bundle"]["locked"] is False
+    assert len(good["bundle"]["returns"]) >= 1
+
+    # Simulated update installer_seed must NOT overwrite existing credentials
+    seed_file.write_text(
+        json.dumps({"theme": "light", "language": "en", "username": "Intruder", "password": "hack123"}),
+        encoding="utf-8",
+    )
+    api._ingest_installer_seed()
+    assert not seed_file.exists()
+    assert db.get_setting("auth_username") == "Allan"
+    assert api.login("Intruder", "hack123")["ok"] is False
+
+    # Change password requires current password, then lock/disable & terms check
+    assert api.configure_auth("Allan", "newpass88", current_password="bad")["ok"] is False
+    assert api.configure_auth("AllanB", "newpass88", current_password="secret99")["ok"] is True
+    assert api.lock_session()["locked"] is True
+    assert api.login("AllanB", "newpass88")["ok"] is True
+    assert api.disable_auth(current_password="newpass88")["ok"] is True
+    assert api.bootstrap()["locked"] is False
+
+    terms = api.get_terms_and_conditions()
+    assert "Bastidas TaxPrep Local" in terms["text"]
+
+
+def test_audit_hardening_sqlite_wal_lock_guards_and_rate_limit(tmp_path: Path, monkeypatch):
+    import pytest
+
+    app_dir = tmp_path / "hardened_app"
+    app_dir.mkdir(parents=True, exist_ok=True)
+    monkeypatch.setenv("TAXPREP_DATA_DIR", str(app_dir))
+    db = TaxDatabase(app_dir / "taxprep.db")
+    api = TaxPrepApi(db=db)
+    boot = api.bootstrap()
+    rid = boot["active"]["return"]["id"]
+
+    # SQLite WAL + secondary indexes
+    with db._connect() as conn:
+        jm = conn.execute("PRAGMA journal_mode;").fetchone()[0]
+        assert str(jm).lower() == "wal"
+        idxs = {r[1] for r in conn.execute("PRAGMA index_list('documents');").fetchall()}
+        assert "idx_documents_return_created" in idxs
+
+    # Locked session must block delete_document, open_document, and open_exports_folder
+    assert api.configure_auth("Auditor", "Pass1234!")["ok"] is True
+    assert api.lock_session()["locked"] is True
+    with pytest.raises(PermissionError):
+        api.delete_document(rid, "any-doc")
+    with pytest.raises(PermissionError):
+        api.open_document("any-doc")
+    with pytest.raises(PermissionError):
+        api.open_exports_folder()
+
+    # 5 consecutive failed logins trigger temporary cooldown
+    for _ in range(4):
+        fail = api.login("Auditor", "wrong")
+        assert fail["ok"] is False
+        assert fail["error"] == "invalid_credentials"
+    rate_limited = api.login("Auditor", "wrong")
+    assert rate_limited["ok"] is False
+    assert rate_limited["error"] == "too_many_attempts"
+    db.close()
+
+
+def test_reference_pdf_attach_and_floating_preview_api(tmp_path: Path, monkeypatch):
+    import pytest
+
+    app_dir = tmp_path / "ref_pdf_app"
+    app_dir.mkdir(parents=True, exist_ok=True)
+    monkeypatch.setenv("TAXPREP_DATA_DIR", str(app_dir))
+    db = TaxDatabase(app_dir / "taxprep.db")
+    api = TaxPrepApi(db=db)
+    boot = api.bootstrap()
+    rid = boot["active"]["return"]["id"]
+
+    # Non-PDF rejected in reference mode
+    bad_img = tmp_path / "scan.png"
+    bad_img.write_bytes(b"fake")
+    with pytest.raises(ValueError):
+        api.attach_document_from_path(rid, str(bad_img), mode="reference")
+
+    # Multi-page W-2 PDF stored as manual_reference without numeric extraction
+    w2_pdf = tmp_path / "my_w2_ref.pdf"
+    doc = pymupdf.open()
+    doc.new_page().insert_text(pymupdf.Point(40, 60), "Form W-2 Wage and Tax Statement\n1 Wages: 50000")
+    doc.new_page().insert_text(pymupdf.Point(40, 60), "Page 2 instructions")
+    doc.save(w2_pdf)
+    doc.close()
+
+    att = api.attach_document_from_path(rid, str(w2_pdf), hint_type="AUTO", mode="reference")
+    doc_rec = att["document"]
+    assert doc_rec["doc_type"] == "W-2"
+    assert doc_rec["parse_status"] == "manual_reference"
+    assert doc_rec["extracted_fields"] == {}
+
+    # Floating viewer preview renders page 0 and page 1 as PNG data URLs + selectable text boxes
+    p0 = api.get_document_preview(doc_rec["id"], page_index=0, zoom=1.5)
+    assert p0["ok"] is True
+    assert p0["page_count"] == 2
+    assert p0["page_index"] == 0
+    assert p0["data_url"].startswith("data:image/png;base64,")
+    assert any(tb[5] == "50000" and len(tb) == 6 for tb in p0["text_boxes"])
+
+    p1 = api.get_document_preview(doc_rec["id"], page_index=1, zoom=2.0)
+    assert p1["ok"] is True
+    assert p1["page_index"] == 1
+    assert p1["data_url"] != p0["data_url"]
+
+    # 180-degree rotated PDF must transform selectable text boxes to visual display coordinates
+    rot_pdf = tmp_path / "rot180_w2.pdf"
+    rd = pymupdf.open()
+    rp = rd.new_page(width=600, height=800)
+    rp.insert_text(pymupdf.Point(80, 100), "52544.60")
+    rp.set_rotation(180)
+    rd.save(rot_pdf)
+    rd.close()
+    att_rot = api.attach_document_from_path(rid, str(rot_pdf), hint_type="W-2", mode="reference")
+    prot = api.get_document_preview(att_rot["document"]["id"], page_index=0, zoom=1.0)
+    rot_box = next(tb for tb in prot["text_boxes"] if tb[5] == "52544.60")
+    # Original top-left (x~80/600=13%, y~100/800=12%) becomes bottom-right (x > 70%, y > 80%) after 180 deg rotation
+    assert rot_box[0] > 70.0
+    assert rot_box[1] > 80.0
+
+    # Check UI elements exist cleanly
+    html = (UI_DIR / "index.html").read_text(encoding="utf-8")
+    assert 'id="btnAttachRefPdf"' in html
+    assert 'id="btnAttachDoc"' not in html
+    parser_src = (ROOT / "app" / "documents" / "parser.py").read_text(encoding="utf-8")
+    assert "powershell" not in parser_src.lower()
+    assert "import subprocess" not in parser_src.lower()
+    assert (UI_DIR / "taxprep_2026.ico").exists()
+    assert 'id="floatingPdfViewer"' in html
+    assert 'id="btnPdfModePan"' in html
+    assert 'id="btnPdfModeSelect"' in html
+    assert 'id="floatingPdfTextLayer"' in html
+    assert 'id="appContextMenu"' in html
+    assert 'id="inspectorFreeFileCard"' in html
+    assert 'id="freeFileMiniGuide"' in html
+    assert 'irs-freefile-open-btn' in html
+    assert 'irs-ippin-open-btn' in html
+    assert 'https://www.irs.gov/freefile' in html
+    assert 'https://www.irs.gov/identity-theft-fraud-scams/get-an-identity-protection-pin' in html
+    assert 'btn-card-view-pdf' in html
+    assert 'Documents (W-2 / 1099)' not in html
+
+    # Offline clipboard API enforces auth lock & returns clean response shape
+    set_res = api.set_clipboard_text("52544.60")
+    get_res = api.get_clipboard_text()
+    assert isinstance(set_res.get("ok"), bool)
+    assert isinstance(get_res.get("ok"), bool)
+    assert isinstance(get_res.get("text", ""), str)
+    if set_res["ok"] and get_res["ok"]:
+        assert get_res["text"] == "52544.60"
+    db.close()

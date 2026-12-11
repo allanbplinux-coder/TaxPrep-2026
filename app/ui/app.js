@@ -1,0 +1,3179 @@
+/* TaxPrep 2026 Desktop App Controller */
+(function () {
+  const state = {
+    lang: "en",
+    returns: [],
+    activeReturnId: null,
+    input: null,
+    calc1040: null,
+    calcW4: null,
+    calc1040es: null,
+    calc4868: null,
+    calc9465: null,
+    documents: [],
+    activeSubtab: "f1040",
+    activeTab: "vault",
+    activeFaqFilter: "all",
+    modalContext: null,
+    supportedTaxYears: [2026, 2027],
+    taxYearMeta: [],
+    theme: "light",
+    revealedSsns: {},
+    locked: false,
+    authEnabled: false,
+    authUsername: "",
+    pdfPickerFilter: "",
+    pdfViewer: {
+      docId: null,
+      pageIndex: 0,
+      pageCount: 1,
+      zoom: 1.0,
+      docked: true,
+      minimized: false,
+      cursorMode: "pan",
+      hasTextLayer: false,
+    },
+  };
+
+  let saveTimer = null;
+  let saveInFlight = false;
+  let saveDirtyVersion = 0;
+  let savedVersion = 0;
+  let saveFlushPromise = null;
+  const dirtyTabs = new Set(["vault", "personal", "income", "sch1_1a", "deductions", "inspector", "w4_es", "export"]);
+
+  function t(key) {
+    const dict = window.I18N[state.lang] || window.I18N.en;
+    return dict[key] || window.I18N.en[key] || key;
+  }
+
+  function fmtMoney(v) {
+    const n = Number(v || 0);
+    const sign = n < 0 ? "-" : "";
+    const abs = Math.abs(n);
+    const str = state.input && !state.input.round_whole_dollars
+      ? abs.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+      : Math.round(abs).toLocaleString("en-US");
+    return `${sign}$${str}`;
+  }
+
+  function showToast(msg) {
+    const el = document.getElementById("toast");
+    el.textContent = msg;
+    el.classList.remove("hidden");
+    setTimeout(() => el.classList.add("hidden"), 3000);
+  }
+
+  function getByPath(obj, path) {
+    return path.split(".").reduce((acc, k) => (acc ? acc[k] : undefined), obj);
+  }
+
+  function setByPath(obj, path, value) {
+    const keys = path.split(".");
+    let cur = obj;
+    for (let i = 0; i < keys.length - 1; i++) {
+      if (!cur[keys[i]]) cur[keys[i]] = {};
+      cur = cur[keys[i]];
+    }
+    cur[keys[keys.length - 1]] = value;
+  }
+
+  function populateTaxYearSelects() {
+    const years = (state.taxYearMeta && state.taxYearMeta.length)
+      ? state.taxYearMeta
+      : (state.supportedTaxYears || [2026, 2027]).map((y) => ({ tax_year: y, is_provisional: y > 2026 }));
+    const provLabel = state.lang === "es" ? "Provisional" : "Provisional";
+    ["taxYearSelect", "newProfileTaxYearSelect"].forEach((id) => {
+      const sel = document.getElementById(id);
+      if (!sel) return;
+      const prev = sel.value;
+      sel.innerHTML = "";
+      years.forEach((meta) => {
+        const opt = document.createElement("option");
+        opt.value = String(meta.tax_year);
+        opt.textContent = meta.is_provisional ? `${meta.tax_year} (${provLabel})` : String(meta.tax_year);
+        sel.appendChild(opt);
+      });
+      if (prev && Array.from(sel.options).some((o) => o.value === prev)) {
+        sel.value = prev;
+      }
+    });
+  }
+
+  function getTaxYear() {
+    return Number((state.input && state.input.tax_year) || 2026);
+  }
+
+  function updateDynamicYearLabels() {
+    const yr = getTaxYear();
+    const prevYr = yr - 1;
+    const nextYr = yr + 1;
+    const yearKeys = [
+      "navSch1_1A",
+      "sch1_1aTitle",
+      "sch1aLiveHead",
+      "inspectorTitle",
+      "w4esTitle",
+      "w4Head",
+      "esHead",
+      "exportTitle",
+      "exportDesc",
+      "pktTitle",
+      "mainHomeUs",
+      "mfsLivedApart",
+      "w2Sub",
+      "s1aDesc",
+      "esDesc",
+      "sch2Head",
+      "estPaid26",
+      "charity12f",
+      "apply2027",
+      "esPriorTax",
+      "esPriorAgi",
+      "esOverpay",
+    ];
+    yearKeys.forEach((k) => {
+      document.querySelectorAll(`[data-i18n="${k}"]`).forEach((el) => {
+        let txt = t(k);
+        if (k === "apply2027") {
+          txt = txt.replace(/2027/g, String(nextYr));
+        } else if (k === "esPriorTax" || k === "esPriorAgi") {
+          txt = txt.replace(/2025/g, String(prevYr));
+        } else if (k === "esOverpay") {
+          txt = txt.replace(/2025/g, String(prevYr)).replace(/2026/g, String(yr));
+        } else {
+          txt = txt.replace(/2026/g, String(yr));
+        }
+        el.textContent = txt;
+      });
+    });
+    document.querySelectorAll("#tab-export .export-item h3").forEach((h3) => {
+      if (!h3.dataset.baseTitle) h3.dataset.baseTitle = h3.textContent;
+      h3.textContent = h3.dataset.baseTitle.replace(/2026/g, String(yr));
+    });
+  }
+
+  function formatSsnValue(raw) {
+    const d = String(raw || "").replace(/\D/g, "").slice(0, 9);
+    if (d.length <= 3) return d;
+    if (d.length <= 5) return `${d.slice(0, 3)}-${d.slice(3)}`;
+    return `${d.slice(0, 3)}-${d.slice(3, 5)}-${d.slice(5)}`;
+  }
+
+  function formatPhoneValue(raw) {
+    const d = String(raw || "").replace(/\D/g, "").slice(0, 10);
+    if (d.length <= 3) return d;
+    if (d.length <= 6) return `${d.slice(0, 3)}-${d.slice(3)}`;
+    return `${d.slice(0, 3)}-${d.slice(3, 6)}-${d.slice(6)}`;
+  }
+
+  function updateSpouseVisibility() {
+    const spouseCard = document.getElementById("spouseCard");
+    if (!spouseCard || !state.input) return;
+    const fs = state.input.filing_status || "single";
+    const needsSpouse = fs === "mfj" || fs === "mfs";
+    spouseCard.classList.toggle("hidden", !needsSpouse);
+  }
+
+  function applyTheme() {
+    const isDark = state.theme === "dark";
+    document.documentElement.setAttribute("data-theme", isDark ? "dark" : "light");
+    const bLight = document.getElementById("btnSetThemeLight");
+    const bDark = document.getElementById("btnSetThemeDark");
+    if (bLight) bLight.classList.toggle("active", !isDark);
+    if (bDark) bDark.classList.toggle("active", isDark);
+  }
+
+  function renderSettingsAuthStatus() {
+    const lockBtn = document.getElementById("btnLockApp");
+    if (lockBtn) lockBtn.classList.toggle("hidden", !state.authEnabled);
+    const badge = document.getElementById("authStatusBadge");
+    if (badge) {
+      badge.className = state.authEnabled ? "pill parsed" : "pill";
+      badge.textContent = state.authEnabled
+        ? `${t("authStatusProtected")}: ${state.authUsername}`
+        : t("authStatusOpen");
+    }
+    const currWrap = document.getElementById("authCurrentPassWrap");
+    if (currWrap) currWrap.classList.toggle("hidden", !state.authEnabled);
+    const disBtn = document.getElementById("btnDisableAuth");
+    if (disBtn) disBtn.classList.toggle("hidden", !state.authEnabled);
+  }
+
+  function applySsnPrivacy() {
+    document.querySelectorAll("[data-ssn-field]").forEach((inp) => {
+      const sid = inp.dataset.ssnId || "";
+      const revealed = Boolean(state.revealedSsns && state.revealedSsns[sid]);
+      inp.type = revealed ? "text" : "password";
+      const wrap = inp.closest(".ssn-input-wrap");
+      const eyeBtn = wrap ? wrap.querySelector(".ssn-eye-btn") : null;
+      if (eyeBtn) {
+        eyeBtn.textContent = revealed ? "🙈" : "👁️";
+        eyeBtn.title = t(revealed ? "hideSsnBtn" : "showSsnBtn");
+      }
+    });
+  }
+
+  function applyI18n() {
+    document.querySelectorAll("[data-i18n]").forEach((el) => {
+      el.textContent = t(el.dataset.i18n);
+    });
+    document.querySelectorAll("[data-tooltip-i18n]").forEach((el) => {
+      el.setAttribute("data-tooltip", t(el.dataset.tooltipI18n));
+    });
+    populateTaxYearSelects();
+    updateDynamicYearLabels();
+    applyTheme();
+    const lEn = document.getElementById("btnSetLangEn");
+    const lEs = document.getElementById("btnSetLangEs");
+    if (lEn) lEn.classList.toggle("active", state.lang === "en");
+    if (lEs) lEs.classList.toggle("active", state.lang === "es");
+    renderSettingsAuthStatus();
+    updatePdfDockBtnLabel();
+    if (!state.locked && state.input) {
+      renderAll();
+    }
+  }
+
+  async function flushSaves() {
+    if (saveInFlight && saveFlushPromise) return saveFlushPromise;
+    saveInFlight = true;
+    saveFlushPromise = (async () => {
+      try {
+        while (savedVersion < saveDirtyVersion) {
+          if (!state.activeReturnId || !state.input) {
+            savedVersion = saveDirtyVersion;
+            break;
+          }
+          const targetVer = saveDirtyVersion;
+          const resp = await window.pywebview.api.save_and_calculate(state.activeReturnId, state.input);
+          savedVersion = targetVer;
+          const hasNewerEdits = saveDirtyVersion !== targetVer;
+          applyBundle(resp, { preserveLocalInput: hasNewerEdits });
+        }
+      } finally {
+        saveInFlight = false;
+        saveFlushPromise = null;
+      }
+    })();
+    return saveFlushPromise;
+  }
+
+  function scheduleSave() {
+    saveDirtyVersion += 1;
+    clearTimeout(saveTimer);
+    saveTimer = setTimeout(() => {
+      flushSaves();
+    }, 220);
+  }
+
+  async function saveImmediate() {
+    clearTimeout(saveTimer);
+    saveDirtyVersion += 1;
+    await flushSaves();
+  }
+
+  function applyBundle(resp, opts = {}) {
+    if (resp.returns) state.returns = resp.returns;
+    if (resp.active) {
+      state.activeReturnId = resp.active.return.id;
+      if (!opts.preserveLocalInput) {
+        state.input = resp.active.return.input;
+      }
+      state.calc1040 = resp.active.calc_1040;
+      state.calcW4 = resp.active.calc_w4;
+      state.calc1040es = resp.active.calc_1040es;
+      state.calc4868 = resp.active.calc_4868;
+      state.calc9465 = resp.active.calc_9465;
+      state.documents = resp.active.documents || [];
+    }
+    renderAll(!opts.preserveLocalInput && opts.forceAll, Boolean(opts.preserveLocalInput));
+  }
+
+  function renderProfileSelect() {
+    const sel = document.getElementById("profileSelect");
+    sel.innerHTML = "";
+    state.returns.forEach((r) => {
+      const opt = document.createElement("option");
+      opt.value = r.id;
+      const yr = r.tax_year || 2026;
+      opt.textContent = `${r.profile_name} (${yr} • ${r.filing_status.toUpperCase()})`;
+      opt.selected = r.id === state.activeReturnId;
+      sel.appendChild(opt);
+    });
+    const badge = document.getElementById("activeTaxYearBadge");
+    if (badge && state.input) {
+      const yr = Number(state.input.tax_year || 2026);
+      const meta = (state.taxYearMeta || []).find((m) => Number(m.tax_year) === yr);
+      const isProv = meta ? Boolean(meta.is_provisional) : yr > 2026;
+      badge.textContent = isProv ? `${yr}*` : String(yr);
+      badge.style.background = isProv ? "#78350f" : "#1e3a8a";
+      badge.style.color = isProv ? "#fde68a" : "#bae6fd";
+    }
+  }
+
+  function openIrsPaymentModal() {
+    const yr = Number((state.input && state.input.tax_year) || 2026);
+    const dueYr = yr + 1;
+    const owed = state.calc1040 ? (state.calc1040.line_37_amount_owed || 0) : 0;
+    const banner = document.getElementById("irsPayModalAmountBanner");
+    if (banner) {
+      banner.innerHTML = state.lang === "es"
+        ? `<div><strong>Año Fiscal ${yr} • Saldo a Pagar: ${fmtMoney(owed)}</strong><div class="muted-sm" style="color:#7f1d1d;margin-top:2px;">Fecha límite normal para declarar y pagar: 15 de abril de ${dueYr}. Plazo máximo del Plan a Corto Plazo (180 días): ~12 de octubre de ${dueYr}.</div></div>`
+        : `<div><strong>Tax Year ${yr} • Balance Due: ${fmtMoney(owed)}</strong><div class="muted-sm" style="color:#7f1d1d;margin-top:2px;">Standard IRS filing &amp; payment deadline: April 15, ${dueYr}. 180-day Short-Term Plan cutoff: ~October 12, ${dueYr}.</div></div>`;
+    }
+    document.getElementById("irsPaymentModal").classList.remove("hidden");
+  }
+
+  function renderKpisAndAlerts() {
+    const c = state.calc1040;
+    if (!c) return;
+    document.getElementById("kpiTotalIncome").textContent = fmtMoney(c.line_9_total_income);
+    document.getElementById("kpiAgi").textContent = fmtMoney(c.line_11a_agi);
+    document.getElementById("kpiTaxable").textContent = fmtMoney(c.line_15_taxable_income);
+    document.getElementById("kpiTax").textContent = fmtMoney(c.line_24c_total_tax_with_1062);
+    document.getElementById("kpiPayments").textContent = fmtMoney(c.line_33_total_payments);
+
+    const card = document.getElementById("kpiOutcomeCard");
+    const lbl = document.getElementById("kpiOutcomeLabel");
+    const val = document.getElementById("kpiOutcomeVal");
+    const oweHelpBtn = document.getElementById("btnKpiPaymentHelp");
+    const refundBankBtn = document.getElementById("btnKpiRefundBank");
+    card.classList.remove("refund", "owe");
+    if (c.line_37_amount_owed > 0) {
+      card.classList.add("owe");
+      lbl.textContent = t("outcomeOwe");
+      val.textContent = fmtMoney(c.line_37_amount_owed);
+      if (oweHelpBtn) oweHelpBtn.classList.remove("hidden");
+      if (refundBankBtn) refundBankBtn.classList.add("hidden");
+    } else {
+      card.classList.add("refund");
+      lbl.textContent = t("outcomeRefund");
+      val.textContent = fmtMoney(c.line_35a_refund);
+      if (oweHelpBtn) oweHelpBtn.classList.add("hidden");
+      if (refundBankBtn) {
+        if ((c.line_35a_refund || 0) > 0) {
+          const hasBank = Boolean(
+            state.input
+            && String(state.input.routing_number || "").trim()
+            && String(state.input.account_number || "").trim()
+            && (state.input.account_type === "checking" || state.input.account_type === "savings")
+          );
+          refundBankBtn.textContent = t(hasBank ? "kpiRefundBankReadyLink" : "kpiRefundBankLink");
+          refundBankBtn.classList.remove("hidden");
+        } else {
+          refundBankBtn.classList.add("hidden");
+        }
+      }
+    }
+
+    // Alerts
+    const alerts = document.getElementById("alertsArea");
+    alerts.innerHTML = "";
+    if (c.line_37_amount_owed > 0) {
+      const dOwe = document.createElement("div");
+      dOwe.className = "alert-box alert-owe";
+      const txtSpan = document.createElement("span");
+      txtSpan.innerHTML = `<strong>💳 ${t("oweAlertTitle")} ${fmtMoney(c.line_37_amount_owed)}</strong> — ${t("oweAlertSummary")}`;
+      const actBtn = document.createElement("button");
+      actBtn.type = "button";
+      actBtn.className = "btn-secondary";
+      actBtn.style.borderColor = "#fca5a5";
+      actBtn.style.color = "#991b1b";
+      actBtn.textContent = t("oweAlertBtn");
+      actBtn.onclick = openIrsPaymentModal;
+      dOwe.appendChild(txtSpan);
+      dOwe.appendChild(actBtn);
+      alerts.appendChild(dOwe);
+    }
+    (c.warnings || []).forEach((w) => {
+      const d = document.createElement("div");
+      d.className = "alert-box alert-warn";
+      d.textContent = "⚠️ " + (w[state.lang] || w.en);
+      alerts.appendChild(d);
+    });
+    (c.notes || []).forEach((n) => {
+      const d = document.createElement("div");
+      d.className = "alert-box alert-note";
+      d.textContent = "ℹ️ " + (n[state.lang] || n.en);
+      alerts.appendChild(d);
+    });
+
+    // Schedule 1-A Live Summary
+    const s1a = c.schedule_1a;
+    document.getElementById("badgeSch1ATotal").textContent = fmtMoney(s1a.line_44_total_additional_deductions);
+    document.getElementById("s1aTipsVal").textContent = fmtMoney(s1a.line_15_tips_deduction);
+    document.getElementById("s1aOtVal").textContent = fmtMoney(s1a.line_27_overtime_deduction);
+    document.getElementById("s1aCarVal").textContent = fmtMoney(s1a.line_36_car_interest_deduction);
+    document.getElementById("s1aSeniorVal").textContent = fmtMoney(s1a.line_43_senior_deduction);
+
+    // Rate badge in Inspector
+    const rb = document.getElementById("taxRateBadgeRow");
+    if (rb) {
+      rb.textContent = state.lang === "es"
+        ? `Tasa Efectiva: ${c.effective_tax_rate_pct}%  |  Tramo Marginal: ${c.marginal_tax_bracket_pct}%`
+        : `Effective Tax Rate: ${c.effective_tax_rate_pct}%  |  Marginal Bracket: ${c.marginal_tax_bracket_pct}%`;
+    }
+
+    // Standard vs Schedule A Comparison Badge
+    const dcb = document.getElementById("dedComparisonBadge");
+    if (dcb && c.schedule_a && c.std_ded_detail) {
+      const sd = c.std_ded_detail;
+      const saTotal = c.schedule_a.line_18_total_itemized || 0;
+      const usingSchA = !!sd.is_itemizing;
+      dcb.className = usingSchA ? "pill parsed" : "pill";
+      dcb.textContent = state.lang === "es"
+        ? `Estándar: ${fmtMoney(sd.standard_deduction)} | Sch A: ${fmtMoney(saTotal)} → ${usingSchA ? "Schedule A" : "Estándar"}`
+        : `Standard: ${fmtMoney(sd.standard_deduction)} | Sch A: ${fmtMoney(saTotal)} → ${usingSchA ? "Schedule A" : "Standard"}`;
+    }
+
+    // Form 8962 / 1095-A Status Badge
+    const ptcBadge = document.getElementById("f8962StatusBadge");
+    if (ptcBadge && c.form_8962) {
+      const f8 = c.form_8962;
+      if (!f8.has_1095a) {
+        ptcBadge.className = "pill";
+        ptcBadge.textContent = state.lang === "es" ? "Sin 1095-A" : "No 1095-A";
+      } else if (f8.line_27_excess_aptc_to_sch2_1a > 0) {
+        ptcBadge.className = "pill warn";
+        ptcBadge.textContent = `${f8.line_5_fpl_pct}% FPL → Sch 2 L.1a: ${fmtMoney(f8.line_27_excess_aptc_to_sch2_1a)}`;
+      } else {
+        ptcBadge.className = "pill parsed";
+        ptcBadge.textContent = `${f8.line_5_fpl_pct}% FPL → Sch 3 L.9: ${fmtMoney(f8.line_26_net_ptc_to_sch3_9)}`;
+      }
+    }
+  }
+
+  function sanitizeDateValue(val) {
+    const s = String(val || "").trim();
+    if (!s) return "";
+    // Clear partial/corrupted pre-1900 years (like "0002-02-27") so date picker opens in current era
+    return /^0\d{3}-/.test(s) ? "" : s;
+  }
+
+  function isValidDateInputValue(val) {
+    const s = String(val || "").trim();
+    return s === "" || /^(19|20)\d{2}-\d{2}-\d{2}$/.test(s);
+  }
+
+  function syncSimpleInputs() {
+    if (!state.input) return;
+    document.querySelectorAll("[data-bind]").forEach((el) => {
+      if (document.activeElement === el) return;
+      const val = getByPath(state.input, el.dataset.bind);
+      el.value = el.type === "date" ? sanitizeDateValue(val) : (val ?? "");
+    });
+    document.querySelectorAll("[data-bind-num]").forEach((el) => {
+      if (document.activeElement === el) return;
+      const val = getByPath(state.input, el.dataset.bindNum);
+      el.value = val ?? 0;
+    });
+    document.querySelectorAll("[data-bind-int]").forEach((el) => {
+      if (document.activeElement === el) return;
+      const val = getByPath(state.input, el.dataset.bindInt);
+      el.value = val ?? 0;
+    });
+    document.querySelectorAll("[data-bind-bool]").forEach((el) => {
+      if (document.activeElement === el) return;
+      const val = getByPath(state.input, el.dataset.bindBool);
+      el.value = val ? "true" : "false";
+    });
+    document.querySelectorAll("[data-bind-check]").forEach((el) => {
+      el.checked = Boolean(getByPath(state.input, el.dataset.bindCheck));
+    });
+    syncAccountTypeUi();
+  }
+
+  function syncAccountTypeUi() {
+    const val = (state.input && state.input.account_type) || "";
+    document.querySelectorAll("#accountTypeGroup .acct-type-btn").forEach((btn) => {
+      const active = btn.dataset.acctType === val;
+      btn.classList.toggle("active", active);
+      btn.setAttribute("aria-checked", active ? "true" : "false");
+      const box = btn.querySelector(".acct-box");
+      if (box) box.textContent = active ? "☑" : "☐";
+    });
+  }
+
+  function getImportedSourceSet(inp) {
+    const importedSources = new Set();
+    if (!inp) return importedSources;
+    [
+      inp.w2s,
+      inp.form_1099_ints,
+      inp.form_1099_divs,
+      inp.form_1099_rs,
+      inp.form_1099_necs,
+      inp.form_1099_bs,
+      inp.vehicle_loans,
+      inp.form_1098_mortgages,
+      inp.form_1095as,
+    ].forEach((arr) => {
+      (arr || []).forEach((row) => {
+        if (row && row.source_file) importedSources.add(row.source_file);
+      });
+    });
+    return importedSources;
+  }
+
+  function getDocImportStatus(doc, inp, importedSources) {
+    if (!doc) return "pending";
+    if (doc.parse_status === "manual_reference") return "manual_reference";
+    if (doc.doc_type === "1095-B" || doc.doc_type === "1095-C") return "info";
+    if (doc.doc_type === "SSA-1099" && ((inp && inp.ssa_1099_box5_total) || 0) > 0) return "imported";
+    const srcSet = importedSources || getImportedSourceSet(inp);
+    if (srcSet.has(doc.original_filename) || srcSet.has(doc.saved_filename)) return "imported";
+    const revSet = new Set((inp && inp.reviewed_vault_docs) || []);
+    if (revSet.has(doc.id) || revSet.has(doc.original_filename) || revSet.has(doc.saved_filename)) return "reviewed";
+    return "pending";
+  }
+
+  function renderVault() {
+    const wrap = document.getElementById("vaultList");
+    wrap.innerHTML = "";
+    if (!state.documents.length) {
+      wrap.innerHTML = `<div class="card muted" style="grid-column: 1 / -1;">${t("vaultEmpty")}</div>`;
+      return;
+    }
+    const esLang = state.lang === "es";
+    const L = (enTxt, esTxt) => (esLang ? esTxt : enTxt);
+    const importedSources = getImportedSourceSet(state.input);
+
+    state.documents.forEach((doc) => {
+      const importStatus = getDocImportStatus(doc, state.input, importedSources);
+      const card = document.createElement("div");
+      card.className = `vault-card${importStatus === "pending" ? " vault-card-pending" : ""}`;
+      card.dataset.docId = String(doc.id);
+      card.dataset.importStatus = importStatus;
+      const efEntries = Object.entries(doc.extracted_fields || {})
+        .filter(([, v]) => v !== null && v !== undefined && typeof v !== "object")
+        .slice(0, 5)
+        .map(([k, v]) => `<div><span class="muted-sm">${k}:</span> <strong class="mono">${v}</strong></div>`)
+        .join("");
+
+      const statusBadgeHtml = importStatus === "pending"
+        ? `<span class="pill pill-pending">⚠️ ${L("Pending Import", "Sin importar")}</span>`
+        : (importStatus === "imported"
+            ? `<span class="pill parsed">✅ ${L("Imported", "Importado")}</span>`
+            : (importStatus === "reviewed"
+                ? `<span class="pill pill-reviewed">✅ ${L("Reviewed (Manual)", "Revisado (Manual)")}</span>`
+                : (importStatus === "manual_reference"
+                    ? `<span class="pill pill-reference">📄 ${L("Reference Only", "Solo Referencia")}</span>`
+                    : `<span class="pill pill-info">ℹ️ ${L("Info Only", "Informativo")}</span>`)));
+
+      const isRefOnly = doc.parse_status === "manual_reference";
+      const parseStatusLabel = isRefOnly ? L("reference", "referencia") : doc.parse_status;
+      const bodySubHtml = isRefOnly
+        ? `<span class="muted-sm">${L("Manual reference PDF (no auto-scan)", "PDF de referencia manual (sin escaneo)")}</span>`
+        : (efEntries || `<span class="muted-sm">${L("Manual entry / attachment", "Entrada manual / adjunto")}</span>`);
+
+      const actionBtnsHtml = isRefOnly
+        ? `
+          <button class="btn-primary btn-view-float" style="padding:5px 10px;font-size:12px">${t("viewPdfBtn")}</button>
+          <button class="btn-secondary btn-open-doc" style="padding:5px 10px;font-size:12px">${t("openBtn")}</button>
+          <button class="btn-danger-sm btn-del-doc">${t("removeBtn")}</button>
+        `
+        : `
+          <button class="btn-primary btn-review-doc" style="padding:5px 10px;font-size:12px">${t("reviewApplyBtn")}</button>
+          <button class="btn-secondary btn-view-float" style="padding:5px 10px;font-size:12px">${t("viewPdfBtn")}</button>
+          <button class="btn-secondary btn-open-doc" style="padding:5px 10px;font-size:12px">${t("openBtn")}</button>
+          <button class="btn-danger-sm btn-del-doc">${t("removeBtn")}</button>
+        `;
+
+      card.innerHTML = `
+        <div>
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap;margin-bottom:6px">
+            <span class="pill">${doc.doc_type}</span>
+            <div style="display:flex;gap:5px;align-items:center;flex-wrap:wrap">
+              ${statusBadgeHtml}
+              <span class="pill ${doc.parse_status}">${parseStatusLabel}</span>
+            </div>
+          </div>
+          <div style="font-weight:600;word-break:break-word">${doc.original_filename}</div>
+          <div class="muted-sm">${(doc.size_bytes / 1024).toFixed(1)} KB</div>
+          <div style="margin-top:8px;font-size:12px">${bodySubHtml}</div>
+        </div>
+        <div class="btn-row">
+          ${actionBtnsHtml}
+        </div>
+      `;
+      card.querySelector(".btn-view-float").onclick = () => openFloatingPdfViewer(doc.id);
+      card.querySelector(".btn-open-doc").onclick = () => window.pywebview.api.open_document(doc.id);
+      card.querySelector(".btn-del-doc").onclick = async () => {
+        const res = await window.pywebview.api.delete_document(state.activeReturnId, doc.id);
+        state.documents = res.documents || [];
+        if (state.pdfViewer.docId === doc.id) {
+          closeFloatingPdfViewer();
+        }
+        syncFloatingPdfDocSelect();
+        renderVault();
+        renderReadinessChecklist();
+      };
+      const revBtn = card.querySelector(".btn-review-doc");
+      if (revBtn) revBtn.onclick = () => openExtractModal(doc);
+      wrap.appendChild(card);
+    });
+    syncFloatingPdfDocSelect();
+  }
+
+  function makeFieldHtml(label, key, idx, listName, val, type = "text", step = "0.01") {
+    const cleanVal = type === "date" ? sanitizeDateValue(val) : val;
+    const vAttr = cleanVal === undefined || cleanVal === null ? "" : String(cleanVal).replace(/"/g, "&quot;");
+    if (key === "ssn") {
+      const sid = `${listName}-${idx}`;
+      return `
+        <div class="field">
+          <label>${label}</label>
+          <div class="ssn-input-wrap">
+            <input type="password" maxlength="11" data-ssn-field="1" data-ssn-id="${sid}" value="${vAttr}"
+              data-list="${listName}" data-idx="${idx}" data-field="${key}" />
+            <button type="button" class="ssn-eye-btn" data-ssn-toggle="${sid}" title="${t("showSsnBtn")}">👁️</button>
+          </div>
+        </div>
+      `;
+    }
+    const extraAttr = type === "number"
+      ? `step="${step}"`
+      : (type === "date" ? 'min="1900-01-01" max="2099-12-31"' : "");
+    return `
+      <div class="field">
+        <label>${label}</label>
+        <input type="${type}" ${extraAttr} value="${vAttr}"
+          data-list="${listName}" data-idx="${idx}" data-field="${key}" />
+      </div>
+    `;
+  }
+
+  function isEditingInside(el) {
+    const active = document.activeElement;
+    return Boolean(el && active && el.contains(active) && !active.dataset.remove);
+  }
+
+  function renderRepeaters() {
+    if (!state.input) return;
+    const esLang = state.lang === "es";
+    const L = (enTxt, esTxt) => (esLang ? esTxt : enTxt);
+
+    // 1. Dependents
+    const depEl = document.getElementById("dependentsList");
+    const deps = state.input.dependents || [];
+    if (!isEditingInside(depEl)) {
+      depEl.innerHTML = deps.length ? "" : `<div class="muted-sm">${t("noItems")}</div>`;
+      deps.forEach((d, idx) => {
+        const box = document.createElement("div");
+        box.className = "rep-item";
+        const summary = (state.calc1040 && state.calc1040.dependent_summary[idx]) || {};
+        const badge = summary.ctc ? "CTC $2,200" : (summary.odc ? "ODC $500" : "");
+        box.innerHTML = `
+          <div class="rep-item-head">
+            <span>#${idx + 1} ${[d.first_name, d.last_name, d.second_last_name].filter(Boolean).join(" ")} ${badge ? `<span class="pill parsed">${badge}</span>` : ""}</span>
+            <button class="btn-danger-sm" data-remove="dependents" data-idx="${idx}">${t("removeBtn")}</button>
+          </div>
+          <div class="form-grid cols-4">
+            ${makeFieldHtml(t("firstName"), "first_name", idx, "dependents", d.first_name)}
+            ${makeFieldHtml(t("lastName"), "last_name", idx, "dependents", d.last_name)}
+            ${makeFieldHtml(t("secondLastName"), "second_last_name", idx, "dependents", d.second_last_name)}
+            ${makeFieldHtml("SSN", "ssn", idx, "dependents", d.ssn)}
+            ${makeFieldHtml(L("Relationship", "Parentesco"), "relationship", idx, "dependents", d.relationship)}
+            ${makeFieldHtml(t("dobLbl"), "dob", idx, "dependents", d.dob, "date")}
+            <div class="field check-stack">
+              <label><input type="checkbox" ${d.has_valid_ssn ? "checked" : ""} data-list-chk="dependents" data-idx="${idx}" data-field="has_valid_ssn" /> ${L("Valid SSN", "SSN Válido")}</label>
+              <label><input type="checkbox" ${d.lived_with_taxpayer_more_than_half_2026 ? "checked" : ""} data-list-chk="dependents" data-idx="${idx}" data-field="lived_with_taxpayer_more_than_half_2026" /> ${L("Lived > 1/2 yr", "Vivió > 1/2 año")}</label>
+            </div>
+            <div class="field check-stack">
+              <label><input type="checkbox" ${d.full_time_student ? "checked" : ""} data-list-chk="dependents" data-idx="${idx}" data-field="full_time_student" /> ${L("Full-time student", "Estudiante tiempo comp.")}</label>
+              <label><input type="checkbox" ${d.is_us_citizen_national_resident ? "checked" : ""} data-list-chk="dependents" data-idx="${idx}" data-field="is_us_citizen_national_resident" /> ${L("US Citizen/Res", "Ciudadano/Res. EE.UU.")}</label>
+            </div>
+          </div>
+        `;
+        depEl.appendChild(box);
+      });
+    }
+
+    // 2. W-2s
+    const w2El = document.getElementById("w2List");
+    const w2s = state.input.w2s || [];
+    if (!isEditingInside(w2El)) {
+      w2El.innerHTML = w2s.length ? "" : `<div class="muted-sm">${t("noItems")}</div>`;
+      w2s.forEach((w, idx) => {
+        const box = document.createElement("div");
+        box.className = "rep-item";
+        box.innerHTML = `
+          <div class="rep-item-head">
+            <span>W-2 #${idx + 1}: ${w.employer_name || L("Employer", "Empleador")}</span>
+            <button class="btn-danger-sm" data-remove="w2s" data-idx="${idx}">${t("removeBtn")}</button>
+          </div>
+          <div class="form-grid cols-4">
+            <div class="field">
+              <label>${L("Owner", "Titular")}</label>
+              <select data-list="w2s" data-idx="${idx}" data-field="owner">
+                <option value="taxpayer" ${w.owner === "taxpayer" ? "selected" : ""}>${L("Taxpayer", "Contribuyente")}</option>
+                <option value="spouse" ${w.owner === "spouse" ? "selected" : ""}>${L("Spouse", "Cónyuge")}</option>
+              </select>
+            </div>
+            ${makeFieldHtml(L("Employer Name", "Nombre del Empleador"), "employer_name", idx, "w2s", w.employer_name)}
+            ${makeFieldHtml(L("Employer EIN", "EIN del Empleador"), "employer_ein", idx, "w2s", w.employer_ein)}
+            ${makeFieldHtml(L("Box 1 Wages", "Casilla 1 Salarios"), "wages_box1", idx, "w2s", w.wages_box1, "number")}
+            ${makeFieldHtml(L("Box 2 Fed Withheld", "Casilla 2 Retención Fed."), "fed_withheld_box2", idx, "w2s", w.fed_withheld_box2, "number")}
+            ${makeFieldHtml(L("Box 4 SS Tax", "Casilla 4 Imp. Seg. Social"), "ss_tax_box4", idx, "w2s", w.ss_tax_box4, "number")}
+            ${makeFieldHtml(L("Box 5 Medicare Wages", "Casilla 5 Salario Medicare"), "medicare_wages_box5", idx, "w2s", w.medicare_wages_box5, "number")}
+            ${makeFieldHtml(L("Box 12 Code TP (Tips)", "Casilla 12 Cód. TP (Propinas)"), "qualified_tips_tp", idx, "w2s", w.qualified_tips_tp, "number")}
+            ${makeFieldHtml(L("Box 12 Code TT (Overtime)", "Casilla 12 Cód. TT (Horas Extra)"), "qualified_overtime_tt", idx, "w2s", w.qualified_overtime_tt, "number")}
+            ${makeFieldHtml(L("Box 12 Code II (Medicaid)", "Casilla 12 Cód. II (Medicaid)"), "medicaid_waiver_ii", idx, "w2s", w.medicaid_waiver_ii, "number")}
+            ${makeFieldHtml(L("Box 12 Code Q (Combat)", "Casilla 12 Cód. Q (Combate)"), "combat_pay_q", idx, "w2s", w.combat_pay_q, "number")}
+            <div class="field check-stack">
+              <label><input type="checkbox" ${w.retirement_plan_box13 ? "checked" : ""} data-list-chk="w2s" data-idx="${idx}" data-field="retirement_plan_box13" /> ${L("Box 13 Retirement", "Casilla 13 Plan Retiro")}</label>
+              <label><input type="checkbox" ${w.statutory_employee_box13 ? "checked" : ""} data-list-chk="w2s" data-idx="${idx}" data-field="statutory_employee_box13" /> ${L("Box 13 Statutory", "Casilla 13 Estatutario")}</label>
+            </div>
+          </div>
+        `;
+        w2El.appendChild(box);
+      });
+    }
+
+    // 3. 1099-NEC / MISC / K
+    const necEl = document.getElementById("necList");
+    const necs = state.input.form_1099_necs || [];
+    if (!isEditingInside(necEl)) {
+      necEl.innerHTML = necs.length ? "" : `<div class="muted-sm">${t("noItems")}</div>`;
+      necs.forEach((n, idx) => {
+        const box = document.createElement("div");
+        box.className = "rep-item";
+        box.innerHTML = `
+          <div class="rep-item-head">
+            <span>${n.form_type} #${idx + 1}: ${n.payer_name || n.business_name || L("Payer", "Pagador")}</span>
+            <button class="btn-danger-sm" data-remove="form_1099_necs" data-idx="${idx}">${t("removeBtn")}</button>
+          </div>
+          <div class="form-grid cols-4">
+            <div class="field">
+              <label>${L("Form Type", "Tipo de Formulario")}</label>
+              <select data-list="form_1099_necs" data-idx="${idx}" data-field="form_type">
+                <option value="1099-NEC" ${n.form_type === "1099-NEC" ? "selected" : ""}>1099-NEC</option>
+                <option value="1099-MISC" ${n.form_type === "1099-MISC" ? "selected" : ""}>1099-MISC</option>
+                <option value="1099-K" ${n.form_type === "1099-K" ? "selected" : ""}>1099-K</option>
+              </select>
+            </div>
+            ${makeFieldHtml(L("Payer / Business", "Pagador / Negocio"), "payer_name", idx, "form_1099_necs", n.payer_name)}
+            ${makeFieldHtml(L("Payer TIN", "TIN del Pagador"), "payer_tin", idx, "form_1099_necs", n.payer_tin)}
+            ${makeFieldHtml(L("Gross Income", "Ingreso Bruto"), "nonemployee_comp_or_gross", idx, "form_1099_necs", n.nonemployee_comp_or_gross, "number")}
+            ${makeFieldHtml(L("Schedule C Expenses", "Gastos Schedule C"), "other_expenses", idx, "form_1099_necs", n.other_expenses, "number")}
+            ${makeFieldHtml(L("Fed Tax Withheld", "Retención Federal"), "fed_withheld", idx, "form_1099_necs", n.fed_withheld, "number")}
+            ${makeFieldHtml(L("Qualified Tips", "Propinas Calificadas"), "qualified_tips", idx, "form_1099_necs", n.qualified_tips, "number")}
+            ${makeFieldHtml(L("1099-K Personal Loss", "Pérdida Personal 1099-K"), "is_personal_item_loss_or_error_1099k", idx, "form_1099_necs", n.is_personal_item_loss_or_error_1099k, "number")}
+          </div>
+        `;
+        necEl.appendChild(box);
+      });
+    }
+
+    // 4. 1099-INT
+    const intEl = document.getElementById("intList");
+    const ints = state.input.form_1099_ints || [];
+    if (!isEditingInside(intEl)) {
+      intEl.innerHTML = ints.length ? "" : `<div class="muted-sm">${t("noItems")}</div>`;
+      ints.forEach((item, idx) => {
+        const box = document.createElement("div");
+        box.className = "rep-item";
+        box.innerHTML = `
+          <div class="rep-item-head">
+            <span>1099-INT #${idx + 1}: ${item.payer_name || L("Bank", "Banco")}</span>
+            <button class="btn-danger-sm" data-remove="form_1099_ints" data-idx="${idx}">${t("removeBtn")}</button>
+          </div>
+          <div class="form-grid cols-3">
+            ${makeFieldHtml(L("Payer", "Pagador / Banco"), "payer_name", idx, "form_1099_ints", item.payer_name)}
+            ${makeFieldHtml(L("Box 1 Interest", "Casilla 1 Intereses"), "interest_box1", idx, "form_1099_ints", item.interest_box1, "number")}
+            ${makeFieldHtml(L("Box 8 Tax-Exempt", "Casilla 8 Exento de Imp."), "tax_exempt_interest_box8", idx, "form_1099_ints", item.tax_exempt_interest_box8, "number")}
+            ${makeFieldHtml(L("Box 2 Penalty", "Casilla 2 Penalidad"), "early_withdrawal_penalty_box2", idx, "form_1099_ints", item.early_withdrawal_penalty_box2, "number")}
+            ${makeFieldHtml(L("Box 4 Withheld", "Casilla 4 Retención Fed."), "fed_withheld_box4", idx, "form_1099_ints", item.fed_withheld_box4, "number")}
+            ${makeFieldHtml(L("Box 6 Foreign Tax", "Casilla 6 Imp. Extranjero"), "foreign_tax_paid_box6", idx, "form_1099_ints", item.foreign_tax_paid_box6, "number")}
+          </div>
+        `;
+        intEl.appendChild(box);
+      });
+    }
+
+    // 5. 1099-DIV
+    const divEl = document.getElementById("divList");
+    const divs = state.input.form_1099_divs || [];
+    if (!isEditingInside(divEl)) {
+      divEl.innerHTML = divs.length ? "" : `<div class="muted-sm">${t("noItems")}</div>`;
+      divs.forEach((item, idx) => {
+        const box = document.createElement("div");
+        box.className = "rep-item";
+        box.innerHTML = `
+          <div class="rep-item-head">
+            <span>1099-DIV #${idx + 1}: ${item.payer_name || L("Broker", "Corredor")}</span>
+            <button class="btn-danger-sm" data-remove="form_1099_divs" data-idx="${idx}">${t("removeBtn")}</button>
+          </div>
+          <div class="form-grid cols-3">
+            ${makeFieldHtml(L("Payer", "Pagador / Corredor"), "payer_name", idx, "form_1099_divs", item.payer_name)}
+            ${makeFieldHtml(L("Box 1a Ordinary Div", "Casilla 1a Div. Ordinarios"), "ordinary_dividends_box1a", idx, "form_1099_divs", item.ordinary_dividends_box1a, "number")}
+            ${makeFieldHtml(L("Box 1b Qualified Div", "Casilla 1b Div. Calificados"), "qualified_dividends_box1b", idx, "form_1099_divs", item.qualified_dividends_box1b, "number")}
+            ${makeFieldHtml(L("Box 2a Cap Gain Dist", "Casilla 2a Dist. Gan. Capital"), "capital_gain_dist_box2a", idx, "form_1099_divs", item.capital_gain_dist_box2a, "number")}
+            ${makeFieldHtml(L("Box 4 Withheld", "Casilla 4 Retención Fed."), "fed_withheld_box4", idx, "form_1099_divs", item.fed_withheld_box4, "number")}
+            ${makeFieldHtml(L("Box 7 Foreign Tax", "Casilla 7 Imp. Extranjero"), "foreign_tax_paid_box7", idx, "form_1099_divs", item.foreign_tax_paid_box7, "number")}
+          </div>
+        `;
+        divEl.appendChild(box);
+      });
+    }
+
+    // 6. 1099-R
+    const rEl = document.getElementById("rList");
+    const rs = state.input.form_1099_rs || [];
+    if (!isEditingInside(rEl)) {
+      rEl.innerHTML = rs.length ? "" : `<div class="muted-sm">${t("noItems")}</div>`;
+      rs.forEach((r, idx) => {
+        const box = document.createElement("div");
+        box.className = "rep-item";
+        box.innerHTML = `
+          <div class="rep-item-head">
+            <span>1099-R #${idx + 1}: ${r.payer_name || L("Custodian", "Custodio")}</span>
+            <button class="btn-danger-sm" data-remove="form_1099_rs" data-idx="${idx}">${t("removeBtn")}</button>
+          </div>
+          <div class="form-grid cols-4">
+            ${makeFieldHtml(L("Payer", "Institución / Pagador"), "payer_name", idx, "form_1099_rs", r.payer_name)}
+            ${makeFieldHtml(L("Box 1 Gross Dist", "Casilla 1 Distribución Bruta"), "gross_distribution_box1", idx, "form_1099_rs", r.gross_distribution_box1, "number")}
+            ${makeFieldHtml(L("Box 2a Taxable Amt", "Casilla 2a Monto Tributable"), "taxable_amount_box2a", idx, "form_1099_rs", r.taxable_amount_box2a, "number")}
+            ${makeFieldHtml(L("Box 4 Withheld", "Casilla 4 Retención Fed."), "fed_withheld_box4", idx, "form_1099_rs", r.fed_withheld_box4, "number")}
+            ${makeFieldHtml(L("Box 7 Code", "Casilla 7 Código"), "dist_code_box7", idx, "form_1099_rs", r.dist_code_box7)}
+            <div class="field check-stack">
+              <label><input type="checkbox" ${r.is_ira ? "checked" : ""} data-list-chk="form_1099_rs" data-idx="${idx}" data-field="is_ira" /> ${L("IRA/SEP/SIMPLE (Line 4)", "IRA/SEP/SIMPLE (Línea 4)")}</label>
+              <label><input type="checkbox" ${r.is_rollover ? "checked" : ""} data-list-chk="form_1099_rs" data-idx="${idx}" data-field="is_rollover" /> ${L("Rollover", "Reinversión (Rollover)")}</label>
+            </div>
+            <div class="field check-stack">
+              <label><input type="checkbox" ${r.early_distribution_subject_to_10pct ? "checked" : ""} data-list-chk="form_1099_rs" data-idx="${idx}" data-field="early_distribution_subject_to_10pct" /> ${L("Early 10% Tax (Sch 2 L.5)", "Imp. 10% Retiro Anticipado")}</label>
+            </div>
+          </div>
+        `;
+        rEl.appendChild(box);
+      });
+    }
+
+    // 7. Vehicle Loans (Schedule 1-A Part IV)
+    const vEl = document.getElementById("vehicleList");
+    const vs = state.input.vehicle_loans || [];
+    if (!isEditingInside(vEl)) {
+      vEl.innerHTML = vs.length ? "" : `<div class="muted-sm">${t("noItems")}</div>`;
+      vs.forEach((v, idx) => {
+        const box = document.createElement("div");
+        box.className = "rep-item";
+        box.innerHTML = `
+          <div class="rep-item-head">
+            <span>${L("Vehicle", "Vehículo")} #${idx + 1}: ${v.vin || "VIN"}</span>
+            <button class="btn-danger-sm" data-remove="vehicle_loans" data-idx="${idx}">${t("removeBtn")}</button>
+          </div>
+          <div class="form-grid cols-4">
+            ${makeFieldHtml(L("17-Char VIN", "VIN (17 Caracteres)"), "vin", idx, "vehicle_loans", v.vin)}
+            ${makeFieldHtml(L("1098-VLI Interest Paid", "Interés Pagado 1098-VLI"), "interest_paid_1098vli", idx, "vehicle_loans", v.interest_paid_1098vli, "number")}
+            ${makeFieldHtml(L("Deducted on Sch C/E/F", "Deducido en Sch C/E/F"), "deducted_elsewhere", idx, "vehicle_loans", v.deducted_elsewhere, "number")}
+            <div class="field check-stack">
+              <label><input type="checkbox" ${v.original_use_with_taxpayer ? "checked" : ""} data-list-chk="vehicle_loans" data-idx="${idx}" data-field="original_use_with_taxpayer" /> ${L("New Vehicle (Orig. Use)", "Vehículo Nuevo (Uso Orig.)")}</label>
+              <label><input type="checkbox" ${v.final_assembly_in_us ? "checked" : ""} data-list-chk="vehicle_loans" data-idx="${idx}" data-field="final_assembly_in_us" /> ${L("Final Assembly in U.S.", "Ensamblaje Final en EE.UU.")}</label>
+            </div>
+          </div>
+        `;
+        vEl.appendChild(box);
+      });
+    }
+
+    // 8. Form 1098 Mortgages (Schedule A)
+    const mEl = document.getElementById("mortgage1098List");
+    if (mEl && !isEditingInside(mEl)) {
+      const ms = state.input.form_1098_mortgages || [];
+      mEl.innerHTML = ms.length ? "" : `<div class="muted-sm">${t("noItems")}</div>`;
+      ms.forEach((m, idx) => {
+        const box = document.createElement("div");
+        box.className = "rep-item";
+        box.innerHTML = `
+          <div class="rep-item-head">
+            <span>Form 1098 #${idx + 1}: ${m.lender_name || L("Mortgage Lender", "Banco Hipotecario")}</span>
+            <button class="btn-danger-sm" data-remove="form_1098_mortgages" data-idx="${idx}">${t("removeBtn")}</button>
+          </div>
+          <div class="form-grid cols-4">
+            ${makeFieldHtml(L("Lender Name", "Nombre del Banco/Acreedor"), "lender_name", idx, "form_1098_mortgages", m.lender_name)}
+            ${makeFieldHtml(L("Lender TIN", "TIN del Banco"), "lender_tin", idx, "form_1098_mortgages", m.lender_tin)}
+            ${makeFieldHtml(L("Box 1 Mortgage Interest", "Casilla 1 Interés Hipotecario"), "mortgage_interest_box1", idx, "form_1098_mortgages", m.mortgage_interest_box1, "number")}
+            ${makeFieldHtml(L("Box 2 Outstanding Principal", "Casilla 2 Principal Pendiente"), "outstanding_principal_box2", idx, "form_1098_mortgages", m.outstanding_principal_box2, "number")}
+            ${makeFieldHtml(L("Box 3 Origination Date", "Casilla 3 Fecha Originación"), "origination_date_box3", idx, "form_1098_mortgages", m.origination_date_box3, "date")}
+            ${makeFieldHtml(L("Box 4 Refunded Interest", "Casilla 4 Interés Reembolsado"), "refund_of_overpaid_interest_box4", idx, "form_1098_mortgages", m.refund_of_overpaid_interest_box4, "number")}
+            ${makeFieldHtml(L("Box 5 Mortgage Ins. (PMI)", "Casilla 5 Seguro Hipoteca (PMI)"), "mortgage_insurance_premiums_box5", idx, "form_1098_mortgages", m.mortgage_insurance_premiums_box5, "number")}
+            ${makeFieldHtml(L("Box 6 Points Paid", "Casilla 6 Puntos Pagados"), "points_paid_box6", idx, "form_1098_mortgages", m.points_paid_box6, "number")}
+            ${makeFieldHtml(L("Box 10 Property Taxes (Escrow)", "Casilla 10 Imp. Propiedad"), "property_taxes_box10", idx, "form_1098_mortgages", m.property_taxes_box10, "number")}
+            <div class="field check-stack">
+              <label><input type="checkbox" ${m.all_used_to_buy_build_improve ? "checked" : ""} data-list-chk="form_1098_mortgages" data-idx="${idx}" data-field="all_used_to_buy_build_improve" /> ${L("Used to Buy/Build/Improve Home", "Usado p/ Comprar/Construir/Mejorar")}</label>
+            </div>
+          </div>
+        `;
+        mEl.appendChild(box);
+      });
+    }
+
+    // 9. Form 1095-A Marketplace Statements (Form 8962)
+    const m1095El = document.getElementById("f1095aList");
+    if (m1095El && !isEditingInside(m1095El)) {
+      const f1095s = state.input.form_1095as || [];
+      m1095El.innerHTML = f1095s.length ? "" : `<div class="muted-sm">${t("noItems")}</div>`;
+      const monthLbls = esLang
+        ? ["Ene", "Feb", "Mar", "Abr", "May", "Jun", "Jul", "Ago", "Sep", "Oct", "Nov", "Dic"]
+        : ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+      f1095s.forEach((f, idx) => {
+        const rows = f.monthly_rows || Array.from({ length: 12 }, () => ({ a: 0, b: 0, c: 0 }));
+        const box = document.createElement("div");
+        box.className = "rep-item";
+        const monthRowsHtml = monthLbls.map((ml, mIdx) => {
+          const r = rows[mIdx] || { a: 0, b: 0, c: 0 };
+          return `
+            <tr>
+              <td class="mono" style="padding:3px 6px">${ml}</td>
+              <td style="padding:2px 4px"><input type="number" step="0.01" style="padding:4px 6px;width:100%" value="${r.a || 0}" data-mkt-idx="${idx}" data-mkt-m="${mIdx}" data-mkt-col="a" /></td>
+              <td style="padding:2px 4px"><input type="number" step="0.01" style="padding:4px 6px;width:100%" value="${r.b || 0}" data-mkt-idx="${idx}" data-mkt-m="${mIdx}" data-mkt-col="b" /></td>
+              <td style="padding:2px 4px"><input type="number" step="0.01" style="padding:4px 6px;width:100%" value="${r.c || 0}" data-mkt-idx="${idx}" data-mkt-m="${mIdx}" data-mkt-col="c" /></td>
+            </tr>
+          `;
+        }).join("");
+        box.innerHTML = `
+          <div class="rep-item-head">
+            <span>Form 1095-A #${idx + 1}: ${f.policy_number || L("Policy", "Póliza")}</span>
+            <div class="btn-row">
+              <button type="button" class="btn-secondary btn-copy-jan-1095" data-mkt-copy="${idx}" style="padding:3px 8px;font-size:11px">${L("Copy Jan → All 12 mo", "Copiar Ene → 12 meses")}</button>
+              <button class="btn-danger-sm" data-remove="form_1095as" data-idx="${idx}">${t("removeBtn")}</button>
+            </div>
+          </div>
+          <div class="form-grid cols-3" style="margin-bottom:8px">
+            ${makeFieldHtml(L("Policy Number", "Número de Póliza"), "policy_number", idx, "form_1095as", f.policy_number)}
+            ${makeFieldHtml(L("Marketplace ID", "ID del Mercado (Marketplace)"), "marketplace_id", idx, "form_1095as", f.marketplace_id)}
+            ${makeFieldHtml(L("Coverage Start Date", "Fecha Inicio Cobertura"), "coverage_start_date", idx, "form_1095as", f.coverage_start_date)}
+          </div>
+          <table class="ledger-table" style="font-size:12px">
+            <thead>
+              <tr>
+                <th style="width:60px">${L("Month", "Mes")}</th>
+                <th>${L("Col A (Enrollment Prem.)", "Col A (Prima Mensual)")}</th>
+                <th>${L("Col B (SLCSP Prem.)", "Col B (Prima Ref. SLCSP)")}</th>
+                <th>${L("Col C (Advance PTC)", "Col C (Crédito Adelantado)")}</th>
+              </tr>
+            </thead>
+            <tbody>${monthRowsHtml}</tbody>
+          </table>
+        `;
+        m1095El.appendChild(box);
+      });
+      m1095El.querySelectorAll(".btn-copy-jan-1095").forEach((btn) => {
+        btn.onclick = () => {
+          const idx = Number(btn.dataset.mktCopy);
+          const item = (state.input.form_1095as || [])[idx];
+          if (!item || !item.monthly_rows || !item.monthly_rows[0]) return;
+          const jan = item.monthly_rows[0];
+          item.monthly_rows = Array.from({ length: 12 }, () => ({ a: Number(jan.a) || 0, b: Number(jan.b) || 0, c: Number(jan.c) || 0 }));
+          saveImmediate();
+        };
+      });
+    }
+
+    // 10. Form 1099-B Stocks / Crypto Sales (Schedule D)
+    const bEl = document.getElementById("f1099bList");
+    if (bEl && !isEditingInside(bEl)) {
+      const bs = state.input.form_1099_bs || [];
+      bEl.innerHTML = bs.length ? "" : `<div class="muted-sm">${t("noItems")}</div>`;
+      bs.forEach((b, idx) => {
+        const net = (Number(b.proceeds) || 0) - (Number(b.cost_basis) || 0) + (Number(b.wash_sale_adj) || 0);
+        const box = document.createElement("div");
+        box.className = "rep-item";
+        box.innerHTML = `
+          <div class="rep-item-head">
+            <span>1099-B #${idx + 1}: ${b.description || b.payer_name || L("Sale", "Venta")} <span class="pill ${net >= 0 ? "parsed" : "warn"}">${fmtMoney(net)}</span></span>
+            <button class="btn-danger-sm" data-remove="form_1099_bs" data-idx="${idx}">${t("removeBtn")}</button>
+          </div>
+          <div class="form-grid cols-4">
+            ${makeFieldHtml(L("Broker / Payer", "Corredor / Plataforma"), "payer_name", idx, "form_1099_bs", b.payer_name)}
+            ${makeFieldHtml(L("Asset Description", "Descripción (ej. AAPL, BTC)"), "description", idx, "form_1099_bs", b.description)}
+            <div class="field">
+              <label>${L("Holding Term", "Plazo")}</label>
+              <select data-list="form_1099_bs" data-idx="${idx}" data-field="term">
+                <option value="short" ${b.term !== "long" ? "selected" : ""}>${L("Short-Term (≤1 yr)", "Corto Plazo (≤1 año)")}</option>
+                <option value="long" ${b.term === "long" ? "selected" : ""}>${L("Long-Term (>1 yr)", "Largo Plazo (>1 año)")}</option>
+              </select>
+            </div>
+            ${makeFieldHtml(L("Proceeds (1d)", "Producto Venta (1d)"), "proceeds", idx, "form_1099_bs", b.proceeds, "number")}
+            ${makeFieldHtml(L("Cost Basis (1e)", "Costo Base (1e)"), "cost_basis", idx, "form_1099_bs", b.cost_basis, "number")}
+            ${makeFieldHtml(L("Wash Sale Disallowed (1g)", "Ajuste Wash Sale (1g)"), "wash_sale_adj", idx, "form_1099_bs", b.wash_sale_adj, "number")}
+            ${makeFieldHtml(L("Box 4 Fed Withheld", "Casilla 4 Retención Fed."), "fed_withheld_box4", idx, "form_1099_bs", b.fed_withheld_box4, "number")}
+            <div class="field check-stack">
+              <label><input type="checkbox" ${b.basis_reported_to_irs !== false ? "checked" : ""} data-list-chk="form_1099_bs" data-idx="${idx}" data-field="basis_reported_to_irs" /> ${L("Basis Reported to IRS", "Base Reportada al IRS")}</label>
+            </div>
+          </div>
+        `;
+        bEl.appendChild(box);
+      });
+    }
+  }
+
+  function renderInspector() {
+    const c = state.calc1040;
+    if (!c) return;
+    const yr = getTaxYear();
+    const prevYr = yr - 1;
+    const esLang = state.lang === "es";
+    const L = (enTxt, esTxt) => (esLang ? esTxt : enTxt);
+    const sa = c.schedule_a || {};
+    const sc = c.schedule_c || {};
+    const sd = c.schedule_d || {};
+    const sse = c.schedule_se || {};
+    const f8 = c.form_8962 || {};
+    const s1 = c.schedule_1;
+    const s1a = c.schedule_1a;
+    const s2 = c.schedule_2;
+    const s3 = c.schedule_3;
+
+    const maps = {
+      f1040: [
+        ["1a", L("Total amount from Form(s) W-2, box 1", "Total de salarios en Form(s) W-2, casilla 1"), c.line_1a_w2_wages],
+        ["1b–1h", L("Other Form 1040 Line 1 wages, tips, Medicaid waiver, Form 8919", "Otros salarios Línea 1 (propina no reportada, Medicaid, hogar)"), c.line_1z_total_wages - c.line_1a_w2_wages],
+        ["1z", L("Add lines 1a through 1h (Total Wages)", "Suma de líneas 1a a 1h (Total Salarios)"), c.line_1z_total_wages, true],
+        ["2a / 2b", L(`Tax-exempt (${fmtMoney(c.line_2a_tax_exempt_interest)}) / Taxable Interest`, `Interés Exento (${fmtMoney(c.line_2a_tax_exempt_interest)}) / Interés Tributable`), c.line_2b_taxable_interest],
+        ["3a / 3b", L(`Qualified (${fmtMoney(c.line_3a_qualified_dividends)}) / Ordinary Dividends`, `Div. Calificados (${fmtMoney(c.line_3a_qualified_dividends)}) / Div. Ordinarios`), c.line_3b_ordinary_dividends],
+        ["4b / 5b", L("Taxable IRA & Pension Distributions", "Distribuciones Tributables de IRA y Pensiones"), c.line_4b_ira_taxable + c.line_5b_pension_taxable],
+        ["6a / 6b", L(`Social Security Benefits (${fmtMoney(c.line_6a_ss_gross)}) -> Taxable`, `Beneficios Seguro Social (${fmtMoney(c.line_6a_ss_gross)}) -> Tributable`), c.line_6b_ss_taxable],
+        ["7a", L("Capital gain or (loss) (Schedule D / 1099-B)", "Ganancia o (pérdida) de capital (Schedule D / 1099-B)"), c.line_7a_cap_gain_or_loss],
+        ["8", L("Additional income from Schedule 1, line 10", "Ingresos adicionales del Schedule 1, línea 10"), c.line_8_additional_income],
+        ["9", L("Total Income", "Ingreso Total"), c.line_9_total_income, true],
+        ["10", L("Adjustments to income from Schedule 1, line 26", "Ajustes al ingreso del Schedule 1, línea 26"), c.line_10_adjustments],
+        ["11a / 11b", L("Adjusted Gross Income (AGI)", "Ingreso Bruto Ajustado (AGI)"), c.line_11a_agi, true],
+        ["12e", L("Standard deduction or itemized deductions", "Deducción estándar o deducciones detalladas (Sch A)"), c.line_12e_deduction],
+        ["12f", L(`Charitable contribution deduction for non-itemizers (${yr})`, `Deducción donativos sin detallar (${yr})`), c.line_12f_non_itemizer_charity],
+        ["13a", L("Additional deductions from Schedule 1-A, line 44", "Deducciones adicionales del Schedule 1-A, línea 44"), c.line_13a_sch1a_deductions],
+        ["13b", L("Qualified business income deduction (Form 8995)", "Deducción ingreso negocio calificado QBI (Form 8995)"), c.line_13b_qbi_deduction],
+        ["14", L("Total Deductions (12e + 12f + 13a + 13b)", "Total Deducciones (12e + 12f + 13a + 13b)"), c.line_14_total_deductions, true],
+        ["15", L("Taxable Income", "Ingreso Tributable"), c.line_15_taxable_income, true],
+        ["16", c.used_cap_gain_worksheet ? L("Tax (Qualified Divs / Cap Gain Worksheet)", "Impuesto (Hoja Div. Calificados / Ganancia Capital)") : L(`Tax (${yr} Tax Table / Worksheet)`, `Impuesto (Tabla IRS ${yr} / Fórmula)`), c.line_16_tax],
+        ["17", L("Amount from Schedule 2, line 3", "Impuestos del Schedule 2, línea 3"), c.line_17_sch2_part1],
+        ["19", L("Child tax credit or credit for other dependents (Sch 8812)", "Crédito Tributario por Hijos / Otros Dependientes (Sch 8812)"), c.line_19_ctc_odc],
+        ["20", L("Amount from Schedule 3, line 8", "Créditos no reembolsables del Schedule 3, línea 8"), c.line_20_sch3_part1],
+        ["22", L("Tax after nonrefundable credits", "Impuesto después de créditos no reembolsables"), c.line_22_tax_after_credits],
+        ["23", L("Other taxes (incl. SE tax) from Schedule 2, line 21", "Otros impuestos (incl. Trabajo Propio SE) del Schedule 2, lín. 21"), c.line_23_sch2_part2],
+        ["24c", L("Total Tax (24a + Form 1062 line 15)", "Impuesto Total (24a + Form 1062 línea 15)"), c.line_24c_total_tax_with_1062, true],
+        ["25d", L("Total Federal Income Tax Withheld (W-2 + 1099 + Other)", "Total Impuesto Federal Retenido (W-2 + 1099 + Otros)"), c.line_25d_total_withholding],
+        ["26", L(`${yr} Estimated Tax Payments & ${prevYr} Applied`, `Pagos Estimados ${yr} y Sobrepago ${prevYr} Aplicado`), c.line_26_estimated_payments],
+        ["27a", L("Earned Income Credit (EIC)", "Crédito por Ingreso del Trabajo (EIC)"), c.line_27a_eic],
+        ["28", L("Additional Child Tax Credit (ACTC)", "Crédito Tributario Adicional por Hijos (ACTC Reembolsable)"), c.line_28_actc],
+        ["31", L("Amount from Schedule 3, line 15", "Otros pagos y créditos del Schedule 3, línea 15"), c.line_31_sch3_part2],
+        ["32c", L("Net Refundable Credits & Other Payments (after Sch 3-A L.32b)", "Total Créditos Reembolsables y Otros Pagos (tras Sch 3-A)"), c.line_32c_net_other_payments],
+        ["33", L("Total Payments", "Pagos Totales"), c.line_33_total_payments, true],
+        ["35a", L("Amount Refunded to You", "Reembolso Estimado a Recibir"), c.line_35a_refund, true],
+        ["37", L("Amount You Owe", "Saldo Pendiente a Pagar"), c.line_37_amount_owed, true],
+      ],
+      scha: [
+        ["1 / 4", L(`Medical Expenses (${fmtMoney(sa.line_1_medical_expenses || 0)}) -> Deductible (>7.5% AGI)`, `Gastos Médicos (${fmtMoney(sa.line_1_medical_expenses || 0)}) -> Deducible (>7.5% AGI)`), sa.line_4_deductible_medical || 0],
+        ["5a", L("State & Local Income or General Sales Taxes", "Impuestos Estatales/Locales sobre Ingreso o Ventas"), sa.line_5a_state_local_tax || 0],
+        ["5b / 5c", L("Real Estate Taxes (incl. 1098 Box 10) + Personal Property", "Impuestos Propiedad Inmueble (incl. 1098) + Prop. Personal"), (sa.line_5b_real_estate_tax || 0) + (sa.line_5c_personal_property_tax || 0)],
+        ["5e", L(`Allowable SALT Deduction (Cap ${fmtMoney(sa.salt_effective_cap || 40400)})`, `Deducción SALT Permitida (Tope ${fmtMoney(sa.salt_effective_cap || 40400)})`), sa.line_5e_salt_limited || 0],
+        ["7", L("Total Taxes You Paid (5e + 6)", "Total Impuestos Pagados (5e + 6)"), sa.line_7_total_taxes || 0, true],
+        ["8a", L("Home Mortgage Interest & Points Reported on Form 1098", "Interés Hipotecario y Puntos Reportados en Form 1098"), sa.line_8a_form_1098_interest_points || 0],
+        ["8b / 8c", L("Mortgage Interest / Points Not Reported on Form 1098", "Interés Hipotecario / Puntos No Reportados en Form 1098"), (sa.line_8b_not_1098_interest || 0) + (sa.line_8c_not_1098_points || 0)],
+        ["8d", L("Mortgage Insurance Premiums (Form 1098 Box 5)", "Seguro Hipotecario PMI (Form 1098 Casilla 5)"), sa.line_8d_mortgage_insurance || 0],
+        ["10", L("Total Interest You Paid (8e + 9)", "Total Intereses Pagados (8e + 9)"), sa.line_10_total_interest || 0, true],
+        ["13 / 15", L(`Charity After 0.5% AGI Floor (${fmtMoney(sa.line_13_charity_after_floor || 0)}) + Carryover`, `Donativos tras Piso 0.5% AGI (${fmtMoney(sa.line_13_charity_after_floor || 0)}) + Arrastre`), sa.line_15_total_charity || 0],
+        ["16 / 17z", L("Casualty Losses + Other Itemized Deductions", "Pérdidas por Desastre + Otras Deducciones Detalladas"), (sa.line_16_casualty_loss || 0) + (sa.line_17z_other_total || 0)],
+        ["18", L("Total Itemized Deductions -> 1040 Line 12e (if itemizing)", "Total Deducciones Detalladas -> 1040 Línea 12e"), sa.line_18_total_itemized || 0, true],
+      ],
+      schc: [
+        ["1 / 7", L("Gross Receipts / Sales (1099-NEC/K + Direct)", "Ingresos Brutos del Negocio (1099-NEC/K + Directos)"), sc.line_1_gross_receipts || 0, true],
+        ["8 / 9", L("Advertising + Car & Truck Expenses", "Publicidad + Gastos de Auto y Camión"), (sc.line_8_advertising || 0) + (sc.line_9_car_truck || 0)],
+        ["11 / 15", L("Contract Labor + Business Insurance", "Contratistas / Subcontrato + Seguros"), (sc.line_11_contract_labor || 0) + (sc.line_15_insurance || 0)],
+        ["17 / 18", L("Legal & Professional + Office Expense", "Servicios Legales/Profesionales + Oficina"), (sc.line_17_legal_prof || 0) + (sc.line_18_office || 0)],
+        ["22 / 24a", L("Supplies + Travel", "Suministros / Materiales + Viajes"), (sc.line_22_supplies || 0) + (sc.line_24a_travel || 0)],
+        ["24b", L("Deductible Business Meals (50% limit)", "Comidas de Negocio Deducibles (límite 50%)"), sc.line_24b_meals_deductible || 0],
+        ["25 / 27b", L("Utilities + Other Expenses", "Utilidades / Servicios + Otros Gastos"), (sc.line_25_utilities || 0) + (sc.line_27b_other_expenses || 0)],
+        ["28", L("Total Business Expenses", "Total Gastos del Negocio"), sc.line_28_total_expenses || 0, true],
+        ["29", L("Tentative Profit or (Loss) (Line 7 minus Line 28)", "Ganancia o Pérdida Tentativa (Línea 7 menos 28)"), sc.line_29_tentative_profit || 0],
+        ["30", L("Business Use of Home (Form 8829)", "Deducción Oficina en Casa (Form 8829)"), sc.line_30_home_office || 0],
+        ["31", L("Net Profit or (Loss) -> Sch 1 Line 3 & Sch SE", "Ganancia Neta o (Pérdida) -> Sch 1 Lín. 3 y Sch SE"), sc.line_31_net_profit_or_loss || 0, true],
+      ],
+      schd: [
+        ["1a / 2", L("Short-Term Reported Proceeds / Basis", "Corto Plazo Reportado: Venta vs. Costo Base"), (sd.st_reported_proceeds || 0) - (sd.st_reported_basis || 0)],
+        ["3 / 6", L(`Short-Term Unreported Net + Prior Carryover (-${fmtMoney(sd.line_6_st_carryover || 0)})`, `Corto Plazo No Reportado + Arrastre (-${fmtMoney(sd.line_6_st_carryover || 0)})`), (sd.st_unreported_gain || 0) - (sd.line_6_st_carryover || 0)],
+        ["7", L("Net Short-Term Capital Gain or (Loss)", "Ganancia o Pérdida Neta Corto Plazo"), sd.line_7_net_st || 0, true],
+        ["8a / 13", L(`Long-Term Net + Cap Gain Dist. (${fmtMoney(sd.line_13_cap_gain_dist || 0)})`, `Largo Plazo Neto + Dist. Gan. Capital (${fmtMoney(sd.line_13_cap_gain_dist || 0)})`), (sd.lt_reported_gain || 0) + (sd.lt_unreported_gain || 0) + (sd.line_13_cap_gain_dist || 0)],
+        ["14", L("Long-Term Loss Carryover from Prior Year", "Pérdida Largo Plazo Arrastrada Año Anterior"), -(sd.line_14_lt_carryover || 0)],
+        ["15", L("Net Long-Term Capital Gain or (Loss)", "Ganancia o Pérdida Neta Largo Plazo"), sd.line_15_net_lt || 0, true],
+        ["16", L("Combined Net Gain or (Loss) (Line 7 + Line 15)", "Resultado Combinado Corto + Largo Plazo"), sd.line_16_combined || 0],
+        ["21", L("Allowable Net Gain or Loss ($3,000 limit) -> 1040 L.7a", "Monto Permitido al Form 1040 Lín. 7a (límite -$3,000)"), sd.line_21_allowable_to_1040 || 0, true],
+      ],
+      schse: [
+        ["2", L("Net Profit from Schedule C / 1099-NEC", "Ganancia Neta de Schedule C / 1099-NEC"), sse.line_2_net_profit || 0],
+        ["4a / 6", L("Taxable SE Earnings (92.35% of Net Profit)", "Ingresos Tributables Trabajo Propio (92.35%)"), sse.line_6_total_se_earnings || 0, true],
+        ["7 / 8a", L(`SS Wage Base (${fmtMoney(sse.line_7_ss_wage_base || 0)}) minus W-2 SS Wages`, `Tope Salarial SS (${fmtMoney(sse.line_7_ss_wage_base || 0)}) menos W-2`), sse.line_9_remaining_ss_base || 0],
+        ["10", L("Social Security Tax (12.4% up to remaining base)", "Impuesto Seguro Social (12.4% hasta el tope)"), sse.line_10_ss_tax || 0],
+        ["11", L("Medicare Tax (2.9% of all SE earnings)", "Impuesto Medicare (2.9% sobre total SE)"), sse.line_11_medicare_tax || 0],
+        ["12", L("Total Self-Employment Tax -> Schedule 2 Line 4", "Impuesto Total Cuenta Propia -> Schedule 2 Línea 4"), sse.line_12_total_se_tax || 0, true],
+        ["13", L("Deductible Part (50%) -> Schedule 1 Line 15", "Parte Deducible (50%) -> Schedule 1 Línea 15"), sse.line_13_half_deduction || 0, true],
+      ],
+      sch1: [
+        ["1", L("Taxable refunds of state/local income taxes", "Reembolsos tributables de impuestos estatales/locales"), s1.line_1_taxable_refunds],
+        ["3", L("Business income or (loss) (Schedule C / 1099-NEC)", "Ingresos o pérdida de negocio (Schedule C / 1099-NEC)"), s1.line_3_business_income],
+        ["5 / 6", L("Rental / Partnership (Sch E) + Farm (Sch F)", "Alquileres / Sociedades (Sch E) + Granja (Sch F)"), s1.line_5_rental_royalties_sch_e + s1.line_6_farm_income],
+        ["7", L("Unemployment compensation", "Compensación por desempleo"), s1.line_7_unemployment],
+        ["8s", L("Nontaxable Medicaid waiver payments excluded", "Pagos exentos por exención Medicaid"), s1.line_8s_medicaid_nontaxable],
+        ["9", L("Total Other Income", "Total Otros Ingresos"), s1.line_9_total_other_income],
+        ["10", L("Total Additional Income -> Form 1040 Line 8", "Total Ingresos Adicionales -> Form 1040 Línea 8"), s1.line_10_additional_income, true],
+        ["11", L("Educator expenses", "Gastos de educador"), s1.line_11_educator_expenses],
+        ["13", L("Health savings account (HSA) deduction", "Deducción Cuenta de Ahorro Médico (HSA)"), s1.line_13_hsa_8889],
+        ["15", L("Deductible part of self-employment tax (50%)", "Parte deducible impuesto trabajo por cuenta propia (50%)"), s1.line_15_se_tax_deduction],
+        ["16 / 17", L("SEP/SIMPLE + Self-employed health insurance", "SEP/SIMPLE + Seguro médico cuenta propia"), s1.line_16_se_retirement + s1.line_17_se_health_insurance],
+        ["20", L("Traditional IRA deduction", "Deducción IRA Tradicional"), s1.line_20_ira_deduction],
+        ["21", L("Student loan interest deduction", "Deducción intereses préstamo estudiantil"), s1.line_21_student_loan_interest],
+        ["26", L("Total Adjustments to Income -> Form 1040 Line 10", "Total Ajustes al Ingreso -> Form 1040 Línea 10"), s1.line_26_total_adjustments, true],
+      ],
+      sch1a: [
+        ["1", L("Form 1040 Line 11b (AGI)", "Form 1040 Línea 11b (AGI)"), s1a.line_1_agi],
+        ["3", L("Modified Adjusted Gross Income (MAGI)", "Ingreso Bruto Ajustado Modificado (MAGI)"), s1a.line_3_magi, true],
+        ["5 / 7", L("Qualified Tips (W-2 Employee + Business)", "Propinas Calificadas (W-2 + Negocio)"), s1a.line_8_total_tips],
+        ["15", L("Part II: Qualified Tips Deduction", "Parte II: Deducción por Propinas Calificadas"), s1a.line_15_tips_deduction, true],
+        ["17 / 19", L("Qualified Overtime (W-2 + 1099)", "Horas Extra Calificadas (W-2 + 1099)"), s1a.line_20_total_ot],
+        ["27", L("Part III: Qualified Overtime Deduction", "Parte III: Deducción por Horas Extra Calificadas"), s1a.line_27_overtime_deduction, true],
+        ["29", L("Qualifying U.S. Car Loan Interest", "Intereses Préstamo Auto Ensamblado en EE.UU."), s1a.line_29_total_car_interest],
+        ["36", L("Part IV: Car Loan Interest Deduction", "Parte IV: Deducción Intereses de Auto"), s1a.line_36_car_interest_deduction, true],
+        ["42a / 42b", L("Seniors 65+ Bonus (Taxpayer + Spouse)", "Bono Adultos Mayores 65+ (Contribuyente + Cónyuge)"), s1a.line_43_senior_deduction],
+        ["44", L("Part VI: Total Additional Deductions -> 1040 Line 13a", "Parte VI: Total Deducciones Adicionales -> 1040 Lín. 13a"), s1a.line_44_total_additional_deductions, true],
+      ],
+      sch2: [
+        ["1a", L("Excess advance premium tax credit repayment", "Reembolso exceso Crédito Prima Salud adelantado (8962)"), s2.line_1a_excess_aptc],
+        ["2", L("Alternative minimum tax (Form 6251)", "Impuesto Mínimo Alternativo AMT (Form 6251)"), s2.line_2_amt],
+        ["3", L("Part I Total -> Form 1040 Line 17", "Total Parte I -> Form 1040 Línea 17"), s2.line_3_to_1040_line17, true],
+        ["4", L("Self-employment tax (Schedule SE)", "Impuesto trabajo por cuenta propia (Schedule SE)"), s2.line_4_se_tax],
+        ["5", L("Additional tax on IRAs / early distributions (10%)", "Impuesto adicional retiros anticipados IRA/401k (10%)"), s2.line_5_early_ira_tax],
+        ["6", L("Net investment income tax (Form 8960)", "Impuesto sobre ingresos netos de inversión NIIT (8960)"), s2.line_6_niit],
+        ["11 / 17b", L("Additional Medicare Tax (Form 8959)", "Impuesto Medicare Adicional (Form 8959)"), s2.line_11_addl_medicare_se + s2.line_17b_addl_medicare_wages],
+        ["21", L("Part II Total -> Form 1040 Line 23", "Total Parte II -> Form 1040 Línea 23"), s2.line_21_to_1040_line23, true],
+      ],
+      sch3: [
+        ["1", L("Foreign tax credit", "Crédito por impuestos pagados en el extranjero"), s3.line_1_foreign_tax_credit],
+        ["2 / 3 / 4", L("Child Care + Education + Saver's Credits", "Cuido Hijos + Educación + Crédito Ahorrador"), s3.line_2_child_dep_care + s3.line_3_education_nonref + s3.line_4_savers_credit],
+        ["8", L("Part I Total Nonrefundable Credits -> 1040 Line 20", "Total Parte I Créditos No Reembolsables -> 1040 Lín. 20"), s3.line_8_to_1040_line20, true],
+        ["9", L("Net premium tax credit (Form 8962)", "Crédito neto Prima de Salud (Form 8962)"), s3.line_9_net_ptc],
+        ["10", L("Extension payment (Form 4868)", "Pago con prórroga (Form 4868)"), s3.line_10_extension_payment],
+        ["11", L("Excess Social Security tax withheld", "Exceso de Seguro Social retenido (2+ empleos)"), s3.line_11_excess_ss_withheld],
+        ["15", L("Part II Total Other Payments -> 1040 Line 31", "Total Parte II Otros Pagos -> 1040 Línea 31"), s3.line_15_to_1040_line31, true],
+      ],
+      f8962: [
+        ["1", L("Tax Family Size", "Tamaño del Grupo Familiar Tributario"), f8.line_1_family_size || 1],
+        ["2a / 3", L(`Household Income (MAGI) — ${f8.line_5_fpl_pct || 0}% of FPL`, `Ingreso Familiar (MAGI) — ${f8.line_5_fpl_pct || 0}% del FPL`), f8.line_3_household_income || 0],
+        ["4", L(`Federal Poverty Line (${f8.fpl_table_used || "48_states"})`, `Nivel Federal de Pobreza (${f8.fpl_table_used || "48_states"})`), f8.line_4_fpl_amount || 0],
+        ["8a / 8b", L(`Annual Contribution (${f8.line_7_applicable_figure ? (f8.line_7_applicable_figure * 100).toFixed(2) + "%" : "0%"}) -> Monthly ${fmtMoney(f8.line_8b_monthly_contribution || 0)}`, `Contribución Anual (${f8.line_7_applicable_figure ? (f8.line_7_applicable_figure * 100).toFixed(2) + "%" : "0%"}) -> Mensual ${fmtMoney(f8.line_8b_monthly_contribution || 0)}`), f8.line_8a_annual_contribution || 0],
+        ["24", L("Total Premium Tax Credit (PTC)", "Crédito Total Prima de Salud (PTC)"), f8.line_24_total_ptc || 0, true],
+        ["25", L("Total Advance Payment of PTC (APTC from 1095-A Col C)", "Total Adelantos Recibidos (APTC de 1095-A Col C)"), f8.line_25_total_aptc || 0],
+        ["26", L("Net PTC -> Schedule 3 Line 9", "Crédito Neto a Favor -> Schedule 3 Línea 9"), f8.line_26_net_ptc_to_sch3_9 || 0, true],
+        ["27", L(`Excess APTC Repayment (no cap in ${yr}) -> Schedule 2 Line 1a`, `Devolución Exceso APTC (sin tope en ${yr}) -> Schedule 2 Línea 1a`), f8.line_27_excess_aptc_to_sch2_1a || 0, true],
+      ],
+    };
+
+    const agi = Number(c.line_11a_agi || 0);
+    const agiAdviceEl = document.getElementById("freeFileAgiAdvice");
+    if (agiAdviceEl) {
+      const guidedLimit = 89000;
+      if (agi <= guidedLimit) {
+        agiAdviceEl.innerHTML = esLang
+          ? `Tu AGI (Línea 11a) es <strong>${fmtMoney(agi)}</strong>: calificas para <strong>IRS Free File Software Guiado</strong> (límite típico ~$89,000) y también para <strong>Free File Fillable Forms</strong> (sin límite de ingresos).`
+          : `Your AGI (Line 11a) is <strong>${fmtMoney(agi)}</strong>: you qualify for <strong>IRS Free File Guided Software</strong> (typical ~$89,000 limit) as well as <strong>Free File Fillable Forms</strong> (no income limit).`;
+      } else {
+        agiAdviceEl.innerHTML = esLang
+          ? `Tu AGI (Línea 11a) es <strong>${fmtMoney(agi)}</strong> (supera el tope típico guiado ~$89,000): usa <strong>IRS Free File Fillable Forms</strong> (100% gratis para cualquier ingreso) copiando cada línea abajo.`
+          : `Your AGI (Line 11a) is <strong>${fmtMoney(agi)}</strong> (above typical ~$89,000 guided cap): use <strong>IRS Free File Fillable Forms</strong> (100% free at any income) by copying each line below.`;
+      }
+    }
+
+    const activeFormsRow = document.getElementById("freeFileActiveFormsRow");
+    if (activeFormsRow) {
+      const activeForms = ["Form 1040"];
+      const hasS1 = Boolean(
+        s1.top_1099k_error_or_loss || s1.line_10_additional_income || s1.line_26_total_adjustments ||
+        s1.line_3_business_income || s1.line_7_unemployment || s1.line_8s_medicaid_nontaxable
+      );
+      if (hasS1) activeForms.push("Schedule 1");
+      if ((s1a.line_44_total_additional_deductions || 0) > 0) activeForms.push("Schedule 1-A");
+      if ((s2.line_3_to_1040_line17 || 0) > 0 || (s2.line_21_to_1040_line23 || 0) > 0) activeForms.push("Schedule 2");
+      if ((s3.line_8_to_1040_line20 || 0) > 0 || (s3.line_15_to_1040_line31 || 0) > 0) activeForms.push("Schedule 3");
+      if (c.std_ded_detail && c.std_ded_detail.is_itemizing) activeForms.push("Schedule A");
+      if (sc.has_schedule_c) activeForms.push("Schedule C");
+      if (sd.has_schedule_d) activeForms.push("Schedule D");
+      if (sse.has_schedule_se) activeForms.push("Schedule SE");
+      if (f8.has_1095a) activeForms.push("Form 8962");
+      const lbl = L("Forms needed in IRS Free File:", "Formularios necesarios en IRS Free File:");
+      activeFormsRow.innerHTML = `<span class="muted-sm" style="font-weight:600">${lbl}</span>` +
+        activeForms.map((fn) => `<span class="pill parsed">${fn}</span>`).join("");
+    }
+
+    const fmtCopyVal = (v) => {
+      const num = Number(v || 0);
+      if (state.input && !state.input.round_whole_dollars) {
+        return num.toFixed(2);
+      }
+      return String(Math.round(num));
+    };
+    const copyTip = L("Copy clean amount to clipboard", "Copiar monto limpio al portapapeles");
+
+    const rows = maps[state.activeSubtab] || maps.f1040;
+    const body = document.getElementById("ledgerBody");
+    body.innerHTML = rows
+      .map(([line, desc, val, isTotal]) => {
+        const cleanCopy = fmtCopyVal(val);
+        return `
+        <tr class="${isTotal ? "total-row" : ""}">
+          <td class="mono">${line}</td>
+          <td>${desc}</td>
+          <td class="mono" style="text-align:right">${fmtMoney(val)}</td>
+          <td style="text-align:center">
+            <button type="button" class="btn-copy-line" data-copy-val="${cleanCopy}" title="${copyTip}">📋</button>
+          </td>
+        </tr>
+      `;
+      })
+      .join("");
+    body.querySelectorAll(".btn-copy-line").forEach((btn) => {
+      btn.onclick = async () => {
+        const val = btn.dataset.copyVal || "0";
+        try {
+          if (navigator.clipboard && navigator.clipboard.writeText) {
+            await navigator.clipboard.writeText(val);
+          }
+        } catch (_err) {
+          // Ignore DOM error
+        }
+        try {
+          await window.pywebview.api.set_clipboard_text(val);
+        } catch (_err2) {
+          // Ignore bridge error
+        }
+        showToast(esLang ? `📋 Copiado: ${val}` : `📋 Copied: ${val}`);
+      };
+    });
+  }
+
+  function renderW4AndES() {
+    const w4 = state.calcW4;
+    const es = state.calc1040es;
+    const yr = getTaxYear();
+    const esLang = state.lang === "es";
+    const L = (enTxt, esTxt) => (esLang ? esTxt : enTxt);
+    if (w4) {
+      document.getElementById("w4ResultsBox").innerHTML = `
+        <div class="kv-row"><span>${L("Step 2(b) Annual Multiple Jobs Tax", "Paso 2(b) Impuesto Anual Múltiples Empleos")}</span><strong class="mono">${fmtMoney(w4.step2_worksheet_line2c || w4.step2_worksheet_line1)}</strong></div>
+        <div class="kv-row"><span>${L(`Step 2 Extra Per Pay Period (${w4.step2_pay_periods}x)`, `Paso 2 Retención Extra x Cheque (${w4.step2_pay_periods}x)`)}</span><strong class="mono">${fmtMoney(w4.step2_extra_per_period)}</strong></div>
+        <div class="kv-row"><span>${L("Step 3 Dependents Credit Total", "Paso 3 Total Créditos por Dependientes")}</span><strong class="mono">${fmtMoney(w4.step3_total)}</strong></div>
+        <div class="kv-row"><span>${L("Step 4(b) Deductions Worksheet Line 15", "Paso 4(b) Deducciones Extra Hoja Lín. 15")}</span><strong class="mono">${fmtMoney(w4.step4b_deductions)}</strong></div>
+        <div class="kv-row"><span>${L("Step 4(c) Total Extra Withholding / Period", "Paso 4(c) Total Retención Adicional / Cheque")}</span><strong class="mono" style="color:var(--primary)">${fmtMoney(w4.step4c_extra_withholding_per_period)}</strong></div>
+      `;
+    }
+    if (es) {
+      const vRows = (es.vouchers || [])
+        .map((v) => `<div class="kv-row"><span>${v.label} (${v.due_date})</span><strong class="mono">${fmtMoney(v.amount_to_pay)}</strong></div>`)
+        .join("");
+      document.getElementById("esVouchersBox").innerHTML = `
+        <div class="kv-row"><span>${L(`Line 11c Total Estimated ${yr} Tax`, `Línea 11c Impuesto Total Estimado ${yr}`)}</span><strong class="mono">${fmtMoney(es.line_11c_total_estimated_tax)}</strong></div>
+        <div class="kv-row"><span>${L("Line 12c Required Annual Payment", "Línea 12c Pago Anual Requerido (Safe Harbor)")}</span><strong class="mono">${fmtMoney(es.line_12c_required_annual_payment)}</strong></div>
+        <div class="kv-row"><span>${L("Estimated Payments Required?", "¿Requiere Pagos Trimestrales?")}</span><strong>${es.estimated_payments_required ? L("YES", "SÍ") : L("NO (<$1,000 or covered)", "NO (<$1,000 o cubierto)")}</strong></div>
+        ${vRows}
+      `;
+    }
+    const f48 = state.calc4868;
+    const f48Box = document.getElementById("f4868SummaryBox");
+    if (f48 && f48Box) {
+      f48Box.innerHTML = state.lang === "es"
+        ? `
+          <div class="kv-row"><span>Línea 4 Impuesto Total Estimado</span><strong class="mono">${fmtMoney(f48.line_4_total_tax)}</strong></div>
+          <div class="kv-row"><span>Línea 5 Pagos y Retenciones Totales</span><strong class="mono">${fmtMoney(f48.line_5_total_payments)}</strong></div>
+          <div class="kv-row"><span>Línea 6 Saldo Pendiente (Vence ${f48.filing_deadline})</span><strong class="mono">${fmtMoney(f48.line_6_balance_due)}</strong></div>
+          <div class="kv-row"><span>Línea 7 Monto Pagado con Prórroga</span><strong class="mono" style="color:var(--primary)">${fmtMoney(f48.line_7_amount_paying)}</strong></div>
+          <div class="kv-row"><span>Nueva Fecha Límite para Declarar</span><strong>${f48.extended_due_date}</strong></div>
+        `
+        : `
+          <div class="kv-row"><span>Line 4 Estimated Total Tax</span><strong class="mono">${fmtMoney(f48.line_4_total_tax)}</strong></div>
+          <div class="kv-row"><span>Line 5 Total Payments &amp; Credits</span><strong class="mono">${fmtMoney(f48.line_5_total_payments)}</strong></div>
+          <div class="kv-row"><span>Line 6 Balance Due (Due ${f48.filing_deadline})</span><strong class="mono">${fmtMoney(f48.line_6_balance_due)}</strong></div>
+          <div class="kv-row"><span>Line 7 Amount Paying Now</span><strong class="mono" style="color:var(--primary)">${fmtMoney(f48.line_7_amount_paying)}</strong></div>
+          <div class="kv-row"><span>Extended Filing Deadline</span><strong>${f48.extended_due_date}</strong></div>
+        `;
+    }
+    const f94 = state.calc9465;
+    const f94Box = document.getElementById("f9465SummaryBox");
+    if (f94 && f94Box) {
+      const opaTag = f94.eligible_simple_online_opa
+        ? (state.lang === "es" ? "Sí (≤$50k, elegible Online OPA)" : "Yes (≤$50k, Online OPA eligible)")
+        : (state.lang === "es" ? "No (>$50k)" : "No (>$50k)");
+      f94Box.innerHTML = state.lang === "es"
+        ? `
+          <div class="kv-row"><span>Línea 5 Saldo de la Declaración</span><strong class="mono">${fmtMoney(f94.line_5_return_amount_owed)}</strong></div>
+          <div class="kv-row"><span>Línea 9 Saldo Neto tras Pago Inicial</span><strong class="mono">${fmtMoney(f94.line_9_net_amount_owed)}</strong></div>
+          <div class="kv-row"><span>Mínimo Sugerido (72 meses)</span><strong class="mono" style="color:var(--primary)">${fmtMoney(f94.suggested_72_month_min)}/mes</strong></div>
+          <div class="kv-row"><span>Meses Estimados al Pago Propuesto</span><strong>${f94.estimated_months_to_pay || 0}</strong></div>
+          <div class="kv-row"><span>Elegible Online (sin enviar papel)?</span><strong>${opaTag}</strong></div>
+        `
+        : `
+          <div class="kv-row"><span>Line 5 Return Balance Owed</span><strong class="mono">${fmtMoney(f94.line_5_return_amount_owed)}</strong></div>
+          <div class="kv-row"><span>Line 9 Net Owed After Initial Payment</span><strong class="mono">${fmtMoney(f94.line_9_net_amount_owed)}</strong></div>
+          <div class="kv-row"><span>Suggested 72-Mo Minimum</span><strong class="mono" style="color:var(--primary)">${fmtMoney(f94.suggested_72_month_min)}/mo</strong></div>
+          <div class="kv-row"><span>Estimated Months to Pay</span><strong>${f94.estimated_months_to_pay || 0}</strong></div>
+          <div class="kv-row"><span>Online OPA Eligible (No Paper)?</span><strong>${opaTag}</strong></div>
+        `;
+    }
+  }
+
+  function openExtractModal(doc) {
+    state.modalContext = { docId: doc.id, docType: doc.doc_type, originalFilename: doc.original_filename, fields: Object.assign({}, doc.extracted_fields || {}) };
+    document.getElementById("modalTitle").textContent = `${doc.doc_type} — ${doc.original_filename}`;
+    const body = document.getElementById("modalBody");
+    const keysByType = {
+      "W-2": ["owner", "employer_name", "employer_ein", "wages_box1", "fed_withheld_box2", "ss_wages_box3", "ss_tax_box4", "medicare_wages_box5", "medicare_tax_box6", "qualified_tips_tp", "qualified_overtime_tt", "medicaid_waiver_ii"],
+      "1099-INT": ["payer_name", "interest_box1", "early_withdrawal_penalty_box2", "fed_withheld_box4", "foreign_tax_paid_box6", "tax_exempt_interest_box8"],
+      "1099-DIV": ["payer_name", "ordinary_dividends_box1a", "qualified_dividends_box1b", "capital_gain_dist_box2a", "fed_withheld_box4", "foreign_tax_paid_box7"],
+      "1099-R": ["payer_name", "gross_distribution_box1", "taxable_amount_box2a", "fed_withheld_box4", "dist_code_box7", "is_ira"],
+      "1099-NEC": ["payer_name", "payer_tin", "nonemployee_comp_or_gross", "fed_withheld", "qualified_tips"],
+      "1099-MISC": ["payer_name", "payer_tin", "nonemployee_comp_or_gross", "fed_withheld", "qualified_tips"],
+      "1099-K": ["payer_name", "payer_tin", "nonemployee_comp_or_gross", "fed_withheld", "qualified_tips"],
+      "1099-B": ["payer_name", "description", "term", "proceeds", "cost_basis", "wash_sale_adj", "fed_withheld_box4", "basis_reported_to_irs"],
+      "SSA-1099": ["ssa_1099_box5_total", "ssa_fed_withheld"],
+      "1098": ["lender_name", "lender_tin", "mortgage_interest_box1", "outstanding_principal_box2", "origination_date_box3", "mortgage_insurance_premiums_box5", "points_paid_box6", "property_taxes_box10"],
+      "1098-VLI": ["vin", "interest_paid_1098vli"],
+      "1095-A": ["marketplace_id", "policy_number", "coverage_start_date", "annual_enrollment_a", "annual_slcsp_b", "annual_aptc_c", "covered_months"],
+      "1095-B": ["issuer_or_employer", "issuer_tin"],
+      "1095-C": ["issuer_or_employer", "issuer_tin"],
+    };
+    const renderExtractGrid = (ftype) => {
+      const keys = keysByType[ftype] || Object.keys(state.modalContext.fields);
+      const grid = keys.map((k) => {
+        const val = state.modalContext.fields[k] ?? "";
+        return `
+          <div class="field">
+            <label>${k}</label>
+            <input type="text" class="modal-ef-input" data-ef-key="${k}" value="${String(val).replace(/"/g, "&quot;")}" />
+          </div>
+        `;
+      }).join("");
+      const infoBanner = (ftype === "1095-B" || ftype === "1095-C")
+        ? `<div class="alert-box alert-note" style="margin-top:8px">${state.lang === "es" ? "Form " + ftype + " es solo informativo para comprobar cobertura médica; no requiere ingresarse en el Form 1040 federal." : "Form " + ftype + " is informational proof of health coverage only; no Form 1040 entry is required."}</div>`
+        : "";
+      const wrap = document.getElementById("extractFieldsGrid");
+      if (wrap) wrap.innerHTML = grid + infoBanner;
+    };
+    const typeSelect = `
+      <div class="field" style="margin-bottom:12px">
+        <label>Form Type</label>
+        <select id="modalDocTypeSelect" class="input-ctrl">
+          ${["W-2","1099-INT","1099-DIV","1099-R","1099-NEC","1099-MISC","1099-K","1099-B","SSA-1099","1098","1098-VLI","1095-A","1095-B","1095-C"].map(
+            (ft) => `<option value="${ft}" ${ft === doc.doc_type ? "selected" : ""}>${ft}</option>`
+          ).join("")}
+        </select>
+      </div>
+    `;
+    body.innerHTML = `<div class="alert-box alert-note" style="margin-bottom:12px">${t("extractVerifyHint")}</div>${typeSelect}<div id="extractFieldsGrid" class="form-grid cols-2"></div>`;
+    renderExtractGrid(doc.doc_type === "OTHER" ? "1098" : doc.doc_type);
+    document.getElementById("modalDocTypeSelect").onchange = (e) => renderExtractGrid(e.target.value);
+    document.getElementById("extractModal").classList.remove("hidden");
+  }
+
+  function navigateToChecklistTarget(tabName, selector, focusSelector, missingSelectors = []) {
+    document.querySelectorAll(".field-needs-attention").forEach((el) => {
+      el.classList.remove("field-needs-attention");
+    });
+    if (tabName) switchTab(tabName);
+    if (tabName && tabName !== "export") {
+      document.getElementById("checklistReturnBar")?.classList.remove("hidden");
+    }
+    requestAnimationFrame(() => {
+      requestAnimationFrame(() => {
+        const targetEl = selector ? document.querySelector(selector) : null;
+        if (targetEl) {
+          targetEl.scrollIntoView({ behavior: "smooth", block: "center" });
+          targetEl.classList.remove("jump-highlight");
+          void targetEl.offsetWidth;
+          targetEl.classList.add("jump-highlight");
+          setTimeout(() => targetEl.classList.remove("jump-highlight"), 3800);
+        }
+        (missingSelectors || []).forEach((sel) => {
+          const mEl = sel ? document.querySelector(sel) : null;
+          if (mEl) mEl.classList.add("field-needs-attention");
+        });
+        if (focusSelector) {
+          const fEl = document.querySelector(focusSelector);
+          if (fEl && typeof fEl.focus === "function") {
+            try {
+              fEl.focus({ preventScroll: true });
+            } catch (_) {
+              fEl.focus();
+            }
+          }
+        }
+      });
+    });
+  }
+
+  function renderReadinessChecklist() {
+    const box = document.getElementById("readinessChecklist");
+    const badge = document.getElementById("readinessBadge");
+    if (!box || !state.input || !state.calc1040) return;
+    const inp = state.input;
+    const c = state.calc1040;
+    const esLang = state.lang === "es";
+    const L = (enTxt, esTxt) => (esLang ? esTxt : enTxt);
+
+    const tp = inp.taxpayer || {};
+    const tpSsnDigits = String(tp.ssn || "").replace(/\D/g, "");
+    const tpMissing = [];
+    if (!(tp.first_name || "").trim()) tpMissing.push('input[data-bind="taxpayer.first_name"]');
+    if (!(tp.last_name || "").trim()) tpMissing.push('input[data-bind="taxpayer.last_name"]');
+    if (tpSsnDigits.length !== 9) tpMissing.push('input[data-bind="taxpayer.ssn"]');
+    if (!(tp.dob || "").trim()) tpMissing.push('input[data-bind="taxpayer.dob"]');
+    const tpOk = tpMissing.length === 0;
+
+    const needsSpouse = inp.filing_status === "mfj" || inp.filing_status === "mfs";
+    const sp = inp.spouse || {};
+    const spSsnDigits = String(sp.ssn || "").replace(/\D/g, "");
+    const spMissing = [];
+    if (needsSpouse) {
+      if (!(sp.first_name || "").trim()) spMissing.push('input[data-bind="spouse.first_name"]');
+      if (!(sp.last_name || "").trim()) spMissing.push('input[data-bind="spouse.last_name"]');
+      if (spSsnDigits.length !== 9) spMissing.push('input[data-bind="spouse.ssn"]');
+    }
+    const spOk = !needsSpouse || spMissing.length === 0;
+
+    const addrMissing = [];
+    if (!(inp.street_address || "").trim()) addrMissing.push('input[data-bind="street_address"]');
+    if (!(inp.city || "").trim()) addrMissing.push('input[data-bind="city"]');
+    if (!(inp.state || "").trim()) addrMissing.push('input[data-bind="state"]');
+    if (!(inp.zip_code || "").trim()) addrMissing.push('input[data-bind="zip_code"]');
+    const addrOk = addrMissing.length === 0;
+
+    const importedSources = getImportedSourceSet(inp);
+    const pendingDocs = (state.documents || []).filter((d) => getDocImportStatus(d, inp, importedSources) === "pending");
+
+    const hasIncome = (c.line_9_total_income || 0) !== 0;
+    const hasSig = Boolean((inp.tp_signature_image || "").trim() || (inp.tp_signature_text || "").trim());
+    const pendingDocId = pendingDocs[0] ? String(pendingDocs[0].id) : "";
+    const pendingCardSel = pendingDocId ? `#vaultList .vault-card[data-doc-id="${pendingDocId}"]` : "#vaultList";
+
+    const checks = [
+      {
+        ok: tpOk,
+        tab: "personal",
+        target: "#taxpayerCard",
+        focus: tpMissing[0] || 'input[data-bind="taxpayer.first_name"]',
+        missing: tpMissing,
+        text: tpOk
+          ? L("Primary Taxpayer name, 9-digit SSN & DOB complete.", "Nombre, SSN (9 dígitos) y fecha nac. del Contribuyente completos.")
+          : L("Complete Primary Taxpayer full name, 9-digit SSN & Date of Birth.", "Completa nombre, SSN (9 dígitos) y fecha de nacimiento en Datos Personales."),
+      },
+      {
+        ok: spOk,
+        tab: "personal",
+        target: needsSpouse ? "#spouseCard" : 'select[data-bind="filing_status"]',
+        focus: needsSpouse ? (spMissing[0] || 'input[data-bind="spouse.first_name"]') : 'select[data-bind="filing_status"]',
+        missing: spMissing,
+        text: !needsSpouse
+          ? L("Filing status does not require spouse details.", "Tu estado civil no requiere datos de cónyuge.")
+          : (spOk
+              ? L("Spouse name & 9-digit SSN complete.", "Nombre y SSN (9 dígitos) del Cónyuge completos.")
+              : L("Spouse name and 9-digit SSN are required for MFJ / MFS.", "Falta nombre o SSN del Cónyuge para MFJ / MFS.")),
+      },
+      {
+        ok: addrOk,
+        tab: "personal",
+        target: "#addressCard",
+        focus: addrMissing[0] || 'input[data-bind="street_address"]',
+        missing: addrMissing,
+        text: addrOk
+          ? L("U.S. / PR mailing address complete.", "Dirección postal completa.")
+          : L("Enter street address, city, 2-letter state, and ZIP code.", "Falta calle, ciudad, estado (2 letras) o código postal (ZIP)."),
+      },
+      {
+        ok: pendingDocs.length === 0,
+        tab: "vault",
+        target: pendingCardSel,
+        focus: pendingDocId ? `${pendingCardSel} .btn-review-doc` : "",
+        missing: [],
+        text: pendingDocs.length === 0
+          ? L("All Vault documents accounted for.", "Todos los documentos de la Bóveda están procesados.")
+          : L(`${pendingDocs.length} Vault document(s) not yet imported via 'Review & Import'.`, `Tienes ${pendingDocs.length} documento(s) en Bóveda sin importar ('Revisar e Importar').`),
+      },
+      {
+        ok: hasIncome,
+        tab: "income",
+        target: "#tab-income .card",
+        focus: hasIncome ? "" : "#btnAddW2",
+        missing: hasIncome ? [] : ["#btnAddW2"],
+        text: hasIncome
+          ? L(`Total Income recorded: ${fmtMoney(c.line_9_total_income)}`, `Ingreso Total registrado: ${fmtMoney(c.line_9_total_income)}`)
+          : L("No income recorded yet ($0 Total Income).", "Aún no hay ingresos ingresados (Ingreso Total $0)."),
+      },
+      {
+        ok: hasSig,
+        tab: "deductions",
+        target: "#signaturesCard",
+        focus: 'input[data-bind="tp_signature_text"]',
+        missing: hasSig ? [] : ["#tpSignCanvas", 'input[data-bind="tp_signature_text"]'],
+        text: hasSig
+          ? L("Taxpayer signature ready for Form 1040 / W-4.", "Firma del contribuyente lista para Form 1040 / W-4.")
+          : L("Optional: Draw or type signature in Deductions & Signatures (or sign printed paper).", "Opcional: Dibuja o escribe tu firma en Deducciones y Firmas (o firma al imprimir)."),
+      },
+    ];
+
+    const readyCount = checks.filter((x) => x.ok).length;
+    if (badge) {
+      badge.className = readyCount === checks.length ? "pill parsed" : "pill";
+      badge.textContent = L(`${readyCount}/${checks.length} Ready`, `${readyCount}/${checks.length} Listos`);
+    }
+    const jumpTip = L("Click to go directly to this section", "Haz clic para ir directo a esta sección");
+    box.innerHTML = checks.map((x, idx) => `
+      <button type="button" class="chk-item chk-btn ${x.ok ? "chk-ok" : "chk-warn"}" data-chk-idx="${idx}" data-jump-tab="${x.tab}" title="${jumpTip}">
+        <span>${x.ok ? "✅" : "⚠️"}</span>
+        <span class="chk-text">${x.text}</span>
+        <span class="chk-arrow" aria-hidden="true">→</span>
+      </button>
+    `).join("");
+    box.querySelectorAll(".chk-btn").forEach((btn, idx) => {
+      const item = checks[idx];
+      btn.onclick = () => navigateToChecklistTarget(item.tab, item.target, item.focus, item.missing);
+    });
+  }
+
+  function renderTabContent(tabName) {
+    if (!state.input) return;
+    dirtyTabs.delete(tabName);
+    if (tabName === "vault") {
+      renderVault();
+    } else if (tabName === "personal") {
+      renderRepeaters();
+      applySsnPrivacy();
+    } else if (tabName === "income") {
+      renderRepeaters();
+    } else if (tabName === "deductions") {
+      renderSignaturePads();
+    } else if (tabName === "inspector") {
+      renderInspector();
+    } else if (tabName === "w4_es") {
+      renderW4AndES();
+    } else if (tabName === "export") {
+      renderReadinessChecklist();
+    }
+  }
+
+  function renderAll(forceAll = false, preserveLocalInput = false) {
+    renderProfileSelect();
+    updateDynamicYearLabels();
+    updateSpouseVisibility();
+    renderKpisAndAlerts();
+    if (!preserveLocalInput) {
+      syncSimpleInputs();
+    }
+    ["vault", "personal", "income", "sch1_1a", "deductions", "inspector", "w4_es", "export"].forEach((tb) => {
+      dirtyTabs.add(tb);
+    });
+    if (forceAll) {
+      renderVault();
+      renderRepeaters();
+      applySsnPrivacy();
+      renderInspector();
+      renderW4AndES();
+      renderSignaturePads();
+      renderReadinessChecklist();
+      dirtyTabs.clear();
+    } else {
+      renderTabContent(state.activeTab || "vault");
+    }
+    if (!document.getElementById("guideModal").classList.contains("hidden")) {
+      renderGuideModal();
+    }
+    if (!document.getElementById("faqModal").classList.contains("hidden")) {
+      renderFaqModal();
+    }
+  }
+
+  function switchTab(tabName) {
+    state.activeTab = tabName;
+    document.querySelectorAll(".nav-item").forEach((b) => {
+      b.classList.toggle("active", b.dataset.tab === tabName);
+    });
+    document.querySelectorAll(".tab-panel").forEach((p) => {
+      p.classList.toggle("active", p.id === `tab-${tabName}`);
+    });
+    if (dirtyTabs.has(tabName) && state.input) {
+      renderTabContent(tabName);
+    }
+    if (tabName === "export") {
+      document.getElementById("checklistReturnBar")?.classList.add("hidden");
+    }
+    const ws = document.getElementById("workspace");
+    if (ws) ws.scrollTop = 0;
+  }
+
+  function returnToPreExportChecklist() {
+    document.getElementById("checklistReturnBar")?.classList.add("hidden");
+    document.getElementById("vaultReviewedBanner")?.classList.add("hidden");
+    switchTab("export");
+    requestAnimationFrame(() => {
+      requestAnimationFrame(() => {
+        const chkCard = document.querySelector("#tab-export .checklist-card");
+        if (chkCard) {
+          chkCard.scrollIntoView({ behavior: "smooth", block: "start" });
+          chkCard.classList.remove("jump-highlight");
+          void chkCard.offsetWidth;
+          chkCard.classList.add("jump-highlight");
+          setTimeout(() => chkCard.classList.remove("jump-highlight"), 2800);
+        }
+      });
+    });
+  }
+
+  function openSettingsModal() {
+    const settingsModal = document.getElementById("settingsModal");
+    if (!settingsModal) return;
+    document.getElementById("authCurrentPassInput").value = "";
+    document.getElementById("authNewPassInput").value = "";
+    document.getElementById("authConfirmPassInput").value = "";
+    document.getElementById("authUsernameInput").value = state.authUsername || "";
+    document.getElementById("authFeedbackBox").classList.add("hidden");
+    renderSettingsAuthStatus();
+    settingsModal.classList.remove("hidden");
+  }
+
+  function renderGuideModal() {
+    const body = document.getElementById("guideBody");
+    const steps = (window.HELP_CONTENT && window.HELP_CONTENT.guideSteps) || [];
+    const whatLbl = state.lang === "es" ? "Qué ingresar:" : "What to enter:";
+    const autoLbl = state.lang === "es" ? "Qué hace automático:" : "Auto-calculated:";
+    body.innerHTML = `<div class="guide-list">${steps.map((s) => {
+      const txt = s[state.lang] || s.en;
+      return `
+        <div class="guide-step">
+          <div class="guide-step-head">
+            <div><span class="guide-num">${s.step}</span><strong>${txt.title}</strong></div>
+            <button class="btn-secondary btn-jump-step" data-jump-tab="${s.tab}" style="padding:4px 10px;font-size:12px">${t("goToSectionBtn")} →</button>
+          </div>
+          <p class="guide-detail"><strong>${whatLbl}</strong> ${txt.whatToEnter}</p>
+          <p class="guide-detail"><strong>${autoLbl}</strong> ${txt.autoDoes}</p>
+        </div>
+      `;
+    }).join("")}</div>`;
+
+    body.querySelectorAll(".btn-jump-step").forEach((btn) => {
+      btn.onclick = () => {
+        document.getElementById("guideModal").classList.add("hidden");
+        if (btn.dataset.jumpTab === "settings") {
+          openSettingsModal();
+        } else {
+          switchTab(btn.dataset.jumpTab);
+        }
+      };
+    });
+  }
+
+  function renderFaqModal() {
+    const wrap = document.getElementById("faqList");
+    const faqs = (window.HELP_CONTENT && window.HELP_CONTENT.faqs) || [];
+    const filter = state.activeFaqFilter || "all";
+    document.querySelectorAll("#faqFilters .faq-pill").forEach((p) => {
+      p.classList.toggle("active", p.dataset.status === filter);
+    });
+    const visible = filter === "all"
+      ? faqs
+      : (filter === "dates"
+          ? faqs.filter((f) => f.status === "dates")
+          : faqs.filter((f) => f.status === filter || f.status === "all"));
+    wrap.innerHTML = visible.map((f) => {
+      const item = f[state.lang] || f.en;
+      const linksHtml = (item.links && item.links.length)
+        ? `<div class="btn-row" style="margin-top:10px">${item.links.map((lnk) => `<button type="button" class="btn-secondary faq-ext-link-btn" data-url="${lnk.url}" style="padding:5px 10px;font-size:12px">${lnk.label}</button>`).join("")}</div>`
+        : "";
+      return `
+        <div class="faq-card">
+          <span class="pill">${item.tag}</span>
+          <div class="faq-q">${item.q}</div>
+          <p class="faq-a">${item.a}</p>
+          ${linksHtml}
+        </div>
+      `;
+    }).join("");
+    wrap.querySelectorAll(".faq-ext-link-btn").forEach((btn) => {
+      btn.onclick = () => window.pywebview.api.open_external_url(btn.dataset.url);
+    });
+  }
+
+  function bindStaticEvents() {
+    // Navigation tabs & Guided Wizard buttons
+    document.getElementById("navList").addEventListener("click", (e) => {
+      const btn = e.target.closest(".nav-item");
+      if (!btn) return;
+      switchTab(btn.dataset.tab);
+    });
+    document.getElementById("workspace").addEventListener("click", (e) => {
+      const eyeBtn = e.target.closest(".ssn-eye-btn");
+      if (eyeBtn) {
+        const sid = eyeBtn.dataset.ssnToggle;
+        if (sid) {
+          state.revealedSsns[sid] = !state.revealedSsns[sid];
+          applySsnPrivacy();
+        }
+        return;
+      }
+      const nextBtn = e.target.closest(".wizard-next-btn");
+      if (nextBtn) {
+        switchTab(nextBtn.dataset.nextTab);
+        return;
+      }
+      const prevBtn = e.target.closest(".wizard-prev-btn");
+      if (prevBtn) {
+        switchTab(prevBtn.dataset.prevTab);
+      }
+    });
+
+    // Step-by-Step Guide & FAQ Help Modals
+    const closeGuide = () => document.getElementById("guideModal").classList.add("hidden");
+    const closeFaq = () => document.getElementById("faqModal").classList.add("hidden");
+    const closeIrsPay = () => document.getElementById("irsPaymentModal").classList.add("hidden");
+    const btnKpiPay = document.getElementById("btnKpiPaymentHelp");
+    if (btnKpiPay) btnKpiPay.onclick = openIrsPaymentModal;
+    const btnKpiRefundBank = document.getElementById("btnKpiRefundBank");
+    if (btnKpiRefundBank) {
+      btnKpiRefundBank.onclick = () => {
+        const inp = state.input || {};
+        const missingBank = [];
+        let focusSel = 'input[data-bind="routing_number"]';
+        if (!String(inp.routing_number || "").trim()) {
+          missingBank.push('input[data-bind="routing_number"]');
+        }
+        if (inp.account_type !== "checking" && inp.account_type !== "savings") {
+          missingBank.push("#accountTypeGroup");
+          if (missingBank.length === 1) focusSel = '#accountTypeGroup .acct-type-btn[data-acct-type="checking"]';
+        }
+        if (!String(inp.account_number || "").trim()) {
+          missingBank.push('input[data-bind="account_number"]');
+          if (missingBank.length === 1) focusSel = 'input[data-bind="account_number"]';
+        }
+        navigateToChecklistTarget(
+          "deductions",
+          "#directDepositCard",
+          focusSel,
+          missingBank
+        );
+      };
+    }
+    document.querySelectorAll("#accountTypeGroup .acct-type-btn").forEach((btn) => {
+      btn.onclick = () => {
+        if (!state.input) return;
+        state.input.account_type = btn.dataset.acctType;
+        document.getElementById("accountTypeGroup")?.classList.remove("field-needs-attention");
+        syncAccountTypeUi();
+        renderKpisAndAlerts();
+        saveImmediate();
+      };
+    });
+    document.getElementById("btnCloseIrsPay").onclick = closeIrsPay;
+    document.getElementById("btnDoneIrsPay").onclick = closeIrsPay;
+    document.querySelectorAll(".irs-pay-ext-btn").forEach((btn) => {
+      btn.onclick = () => window.pywebview.api.open_external_url(btn.dataset.url);
+    });
+    const btnM9465 = document.getElementById("btnModalExport9465");
+    if (btnM9465) btnM9465.onclick = async () => { closeIrsPay(); await triggerExport("9465"); };
+    const btnM4868 = document.getElementById("btnModalExport4868");
+    if (btnM4868) btnM4868.onclick = async () => { closeIrsPay(); await triggerExport("4868"); };
+    const btnMJmp = document.getElementById("btnModalJumpW4Es");
+    if (btnMJmp) {
+      btnMJmp.onclick = () => {
+        closeIrsPay();
+        document.querySelectorAll(".nav-item").forEach((b) => b.classList.remove("active"));
+        document.querySelectorAll(".tab-panel").forEach((p) => p.classList.remove("active"));
+        const navBtn = document.querySelector('.nav-item[data-tab="w4_es"]');
+        const panel = document.getElementById("tab-w4_es");
+        if (navBtn) navBtn.classList.add("active");
+        if (panel) panel.classList.add("active");
+      };
+    }
+    document.getElementById("btnOpenGuide").onclick = () => {
+      renderGuideModal();
+      document.getElementById("guideModal").classList.remove("hidden");
+    };
+    document.getElementById("btnCloseGuide").onclick = closeGuide;
+    document.getElementById("btnDoneGuide").onclick = closeGuide;
+
+    document.getElementById("btnOpenFaq").onclick = () => {
+      renderFaqModal();
+      document.getElementById("faqModal").classList.remove("hidden");
+    };
+    document.getElementById("btnCloseFaq").onclick = closeFaq;
+    document.getElementById("btnDoneFaq").onclick = closeFaq;
+
+    document.getElementById("faqFilters").addEventListener("click", (e) => {
+      const pill = e.target.closest(".faq-pill");
+      if (!pill) return;
+      state.activeFaqFilter = pill.dataset.status;
+      renderFaqModal();
+    });
+
+    // Close guide/faq modals when clicking backdrop
+    document.getElementById("guideModal").addEventListener("click", (e) => {
+      if (e.target.id === "guideModal") closeGuide();
+    });
+    document.getElementById("faqModal").addEventListener("click", (e) => {
+      if (e.target.id === "faqModal") closeFaq();
+    });
+
+    // Password Peek Buttons (Login & Settings)
+    document.body.addEventListener("click", (e) => {
+      const peek = e.target.closest(".pass-peek-btn");
+      if (!peek) return;
+      const target = document.getElementById(peek.dataset.peekTarget || "");
+      if (!target) return;
+      const show = target.type === "password";
+      target.type = show ? "text" : "password";
+      peek.textContent = show ? "🙈" : "👁️";
+    });
+
+    // Login Screen Actions
+    const performLogin = async () => {
+      const u = (document.getElementById("loginUsername").value || "").trim();
+      const p = document.getElementById("loginPassword").value || "";
+      const errBox = document.getElementById("loginErrorBox");
+      if (errBox) errBox.classList.add("hidden");
+      const res = await window.pywebview.api.login(u, p);
+      if (res && res.ok && res.bundle) {
+        document.getElementById("loginPassword").value = "";
+        applyBootPayload(res.bundle);
+      } else if (errBox) {
+        if (res && res.error === "too_many_attempts") {
+          const sec = res.retry_after || 15;
+          errBox.textContent = state.lang === "es"
+            ? `Demasiados intentos fallidos. Espera ${sec}s antes de reintentar.`
+            : `Too many failed attempts. Wait ${sec}s before retrying.`;
+        } else {
+          errBox.textContent = t("loginBadMsg");
+        }
+        errBox.classList.remove("hidden");
+      }
+    };
+    const btnLogin = document.getElementById("btnLoginSubmit");
+    if (btnLogin) btnLogin.onclick = performLogin;
+    ["loginUsername", "loginPassword"].forEach((id) => {
+      const inp = document.getElementById(id);
+      if (inp) {
+        inp.addEventListener("keydown", (e) => {
+          if (e.key === "Enter") performLogin();
+        });
+      }
+    });
+
+    // Lock Button (Topbar next to Gear)
+    const btnLock = document.getElementById("btnLockApp");
+    if (btnLock) {
+      btnLock.onclick = async () => {
+        await saveImmediate();
+        const res = await window.pywebview.api.lock_session();
+        if (res && res.locked) {
+          closeFloatingPdfViewer();
+          state.locked = true;
+          state.input = null;
+          state.calc1040 = null;
+          state.revealedSsns = {};
+          applySsnPrivacy();
+          document.getElementById("appShell").classList.add("hidden");
+          document.getElementById("loginScreen").classList.remove("hidden");
+          document.getElementById("loginPassword").value = "";
+          document.getElementById("loginErrorBox").classList.add("hidden");
+          setTimeout(() => {
+            const pInp = document.getElementById("loginPassword");
+            if (pInp) pInp.focus();
+          }, 40);
+        }
+      };
+    }
+
+    // Settings Modal (Gear Icon)
+    const settingsModal = document.getElementById("settingsModal");
+    const closeSettings = () => settingsModal.classList.add("hidden");
+    const showAuthFeedback = (msg, isErr) => {
+      const fb = document.getElementById("authFeedbackBox");
+      if (!fb) return;
+      fb.textContent = msg;
+      fb.className = `alert-box ${isErr ? "alert-owe" : "alert-note"}`;
+      fb.classList.remove("hidden");
+    };
+    document.getElementById("btnOpenSettings").onclick = openSettingsModal;
+    document.getElementById("btnCloseSettings").onclick = closeSettings;
+    document.getElementById("btnDoneSettings").onclick = closeSettings;
+    settingsModal.addEventListener("click", (e) => {
+      if (e.target.id === "settingsModal") closeSettings();
+    });
+
+    document.getElementById("btnSetThemeLight").onclick = async () => {
+      state.theme = "light";
+      applyTheme();
+      await window.pywebview.api.set_theme("light");
+    };
+    document.getElementById("btnSetThemeDark").onclick = async () => {
+      state.theme = "dark";
+      applyTheme();
+      await window.pywebview.api.set_theme("dark");
+    };
+    document.getElementById("btnSetLangEn").onclick = async () => {
+      state.lang = "en";
+      await window.pywebview.api.set_language("en");
+      applyI18n();
+    };
+    document.getElementById("btnSetLangEs").onclick = async () => {
+      state.lang = "es";
+      await window.pywebview.api.set_language("es");
+      applyI18n();
+    };
+
+    document.getElementById("btnSaveAuth").onclick = async () => {
+      const curr = document.getElementById("authCurrentPassInput").value || "";
+      const uname = (document.getElementById("authUsernameInput").value || "").trim();
+      const npw = document.getElementById("authNewPassInput").value || "";
+      const cpw = document.getElementById("authConfirmPassInput").value || "";
+      if (!uname) return showAuthFeedback(t("authNoUserMsg"), true);
+      if (npw.length < 4) return showAuthFeedback(t("authWeakMsg"), true);
+      if (npw !== cpw) return showAuthFeedback(t("authMismatchMsg"), true);
+      const res = await window.pywebview.api.configure_auth(uname, npw, curr);
+      if (res && res.ok) {
+        state.authEnabled = true;
+        state.authUsername = res.auth_username;
+        document.getElementById("authCurrentPassInput").value = "";
+        document.getElementById("authNewPassInput").value = "";
+        document.getElementById("authConfirmPassInput").value = "";
+        renderSettingsAuthStatus();
+        showAuthFeedback(t("authSavedMsg"), false);
+      } else {
+        showAuthFeedback(res && res.error === "invalid_current_password" ? t("authBadCurrMsg") : t("authWeakMsg"), true);
+      }
+    };
+    document.getElementById("btnDisableAuth").onclick = async () => {
+      const curr = document.getElementById("authCurrentPassInput").value || "";
+      const res = await window.pywebview.api.disable_auth(curr);
+      if (res && res.ok) {
+        state.authEnabled = false;
+        state.authUsername = "";
+        document.getElementById("authCurrentPassInput").value = "";
+        document.getElementById("authNewPassInput").value = "";
+        document.getElementById("authConfirmPassInput").value = "";
+        document.getElementById("authUsernameInput").value = "";
+        renderSettingsAuthStatus();
+        showAuthFeedback(t("authDisabledMsg"), false);
+      } else {
+        showAuthFeedback(t("authBadCurrMsg"), true);
+      }
+    };
+
+    document.getElementById("btnToggleTerms").onclick = async () => {
+      const box = document.getElementById("settingsTermsText");
+      const btn = document.getElementById("btnToggleTerms");
+      const willShow = box.classList.contains("hidden");
+      if (willShow && !box.textContent.trim()) {
+        const res = await window.pywebview.api.get_terms_and_conditions();
+        box.textContent = (res && res.text) || "";
+      }
+      box.classList.toggle("hidden", !willShow);
+      btn.textContent = t(willShow ? "hideTermsBtn" : "viewTermsBtn");
+    };
+
+    // Inspector subtabs
+    document.getElementById("inspectorSubtabs").addEventListener("click", (e) => {
+      const btn = e.target.closest(".subtab");
+      if (!btn) return;
+      document.querySelectorAll(".subtab").forEach((b) => b.classList.remove("active"));
+      btn.classList.add("active");
+      state.activeSubtab = btn.dataset.subtab;
+      renderInspector();
+    });
+
+    // Profile CRUD & Sidebar Filing Status
+    document.getElementById("profileSelect").onchange = async (e) => {
+      closeFloatingPdfViewer();
+      const res = await window.pywebview.api.select_return(e.target.value);
+      applyBundle(res);
+    };
+    document.getElementById("sidebarFilingStatus").onchange = async (e) => {
+      if (!state.input) return;
+      state.input.filing_status = e.target.value;
+      await saveImmediate();
+    };
+    const closeNewProfileModal = () => document.getElementById("newProfileModal").classList.add("hidden");
+    document.getElementById("btnNewProfile").onclick = () => {
+      const yr = (state.input && state.input.tax_year) || 2026;
+      document.getElementById("newProfileNameInput").value = state.lang === "es" ? `Declaración ${yr}` : `${yr} Return`;
+      const yrSel = document.getElementById("newProfileTaxYearSelect");
+      if (yrSel) yrSel.value = String(yr);
+      document.getElementById("newProfileFsSelect").value = (state.input && state.input.filing_status) || "single";
+      document.getElementById("newProfileModal").classList.remove("hidden");
+    };
+    document.getElementById("btnCloseNewProfile").onclick = closeNewProfileModal;
+    document.getElementById("btnCancelNewProfile").onclick = closeNewProfileModal;
+    document.getElementById("btnConfirmNewProfile").onclick = async () => {
+      const yrEl = document.getElementById("newProfileTaxYearSelect");
+      const taxYear = parseInt((yrEl && yrEl.value) || "2026", 10) || 2026;
+      const name = document.getElementById("newProfileNameInput").value.trim() || `${taxYear} Return`;
+      const fs = document.getElementById("newProfileFsSelect").value || "single";
+      closeNewProfileModal();
+      const res = await window.pywebview.api.create_return(name, fs, taxYear);
+      applyBundle(res);
+    };
+    document.getElementById("btnDeleteProfile").onclick = async () => {
+      if (!state.activeReturnId) return;
+      const res = await window.pywebview.api.delete_return(state.activeReturnId);
+      applyBundle(res);
+    };
+
+    // Simple live input bindings (event delegation)
+    document.getElementById("workspace").addEventListener("input", (e) => {
+      if (!state.input) return;
+      const el = e.target;
+      if (el && el.classList) el.classList.remove("field-needs-attention");
+      if (el.type === "date" && !isValidDateInputValue(el.value)) {
+        // User is mid-typing year digits (e.g. "0002-02-27"); wait until full 19xx/20xx year or clear
+        return;
+      }
+      if (el.dataset.bind) {
+        if (el.dataset.ssnField) el.value = formatSsnValue(el.value);
+        if (el.dataset.phoneField) el.value = formatPhoneValue(el.value);
+        setByPath(state.input, el.dataset.bind, el.value);
+        scheduleSave();
+      } else if (el.dataset.bindNum) {
+        setByPath(state.input, el.dataset.bindNum, parseFloat(el.value || "0") || 0);
+        scheduleSave();
+      } else if (el.dataset.bindInt) {
+        setByPath(state.input, el.dataset.bindInt, parseInt(el.value || "0", 10) || 0);
+        scheduleSave();
+      } else if (el.dataset.list) {
+        if (el.dataset.ssnField) el.value = formatSsnValue(el.value);
+        const list = state.input[el.dataset.list];
+        const idx = Number(el.dataset.idx);
+        const key = el.dataset.field;
+        if (list && list[idx]) {
+          list[idx][key] = el.type === "number" ? (parseFloat(el.value || "0") || 0) : el.value;
+          scheduleSave();
+        }
+      } else if (el.dataset.mktIdx !== undefined) {
+        const idx = Number(el.dataset.mktIdx);
+        const m = Number(el.dataset.mktM);
+        const col = el.dataset.mktCol;
+        const item = (state.input.form_1095as || [])[idx];
+        if (item && item.monthly_rows && item.monthly_rows[m]) {
+          item.monthly_rows[m][col] = parseFloat(el.value || "0") || 0;
+          scheduleSave();
+        }
+      }
+    });
+
+    document.getElementById("workspace").addEventListener("focusout", (e) => {
+      const listWrap = e.target && e.target.closest ? e.target.closest(".repeater-list") : null;
+      if (listWrap && (!e.relatedTarget || !listWrap.contains(e.relatedTarget))) {
+        setTimeout(() => renderRepeaters(), 40);
+      }
+    });
+
+    document.getElementById("workspace").addEventListener("change", (e) => {
+      if (!state.input) return;
+      const el = e.target;
+      if (el && el.classList) el.classList.remove("field-needs-attention");
+      if (el.type === "date") {
+        if (!isValidDateInputValue(el.value)) return;
+        if (el.dataset.bind) {
+          setByPath(state.input, el.dataset.bind, el.value);
+          saveImmediate();
+        } else if (el.dataset.list) {
+          const list = state.input[el.dataset.list];
+          const idx = Number(el.dataset.idx);
+          if (list && list[idx]) {
+            list[idx][el.dataset.field] = el.value;
+            saveImmediate();
+          }
+        }
+        return;
+      }
+      if (el.dataset.bindCheck) {
+        setByPath(state.input, el.dataset.bindCheck, el.checked);
+        saveImmediate();
+      } else if (el.dataset.bindBool) {
+        setByPath(state.input, el.dataset.bindBool, el.value === "true");
+        saveImmediate();
+      } else if (el.dataset.bind && el.tagName === "SELECT") {
+        setByPath(state.input, el.dataset.bind, el.value);
+        saveImmediate();
+      } else if (el.dataset.bindInt && el.tagName === "SELECT") {
+        setByPath(state.input, el.dataset.bindInt, parseInt(el.value || "0", 10) || 0);
+        saveImmediate();
+      } else if (el.dataset.listChk) {
+        const list = state.input[el.dataset.listChk];
+        const idx = Number(el.dataset.idx);
+        if (list && list[idx]) {
+          list[idx][el.dataset.field] = el.checked;
+          saveImmediate();
+        }
+      } else if (el.dataset.list && el.tagName === "SELECT") {
+        const list = state.input[el.dataset.list];
+        const idx = Number(el.dataset.idx);
+        if (list && list[idx]) {
+          list[idx][el.dataset.field] = el.value;
+          saveImmediate();
+        }
+      }
+    });
+
+    // Remove item buttons
+    document.getElementById("workspace").addEventListener("click", (e) => {
+      const rem = e.target.closest("[data-remove]");
+      if (rem && state.input) {
+        const listName = rem.dataset.remove;
+        const idx = Number(rem.dataset.idx);
+        state.input[listName].splice(idx, 1);
+        saveImmediate();
+        return;
+      }
+      const exp = e.target.closest(".export-trigger");
+      if (exp) {
+        triggerExport(exp.dataset.target);
+      }
+    });
+
+    // Add item buttons
+    document.getElementById("btnAddDependent").onclick = () => {
+      state.input.dependents.push({
+        first_name: "", last_name: "", second_last_name: "", ssn: "", relationship: "Child", dob: "",
+        has_valid_ssn: true, is_us_citizen_national_resident: true,
+        lived_with_taxpayer_more_than_half_2026: true, lived_in_us_more_than_half_2026: true,
+        full_time_student: false, permanently_totally_disabled: false,
+        qualifies_ctc: false, qualifies_odc: false, qualifies_eic: false,
+      });
+      saveImmediate();
+    };
+    document.getElementById("btnAddW2").onclick = () => {
+      state.input.w2s.push({
+        id: "", owner: "taxpayer", employer_name: "", employer_ein: "",
+        wages_box1: 0, fed_withheld_box2: 0, ss_wages_box3: 0, ss_tax_box4: 0,
+        medicare_wages_box5: 0, medicare_tax_box6: 0, dependent_care_box10: 0, nonqualified_plan_box11: 0,
+        qualified_tips_tp: 0, qualified_overtime_tt: 0, medicaid_waiver_ii: 0,
+        combat_pay_q: 0, adoption_benefits_t: 0, trump_account_ta: 0, elective_deferrals: 0,
+        retirement_plan_box13: false, statutory_employee_box13: false, ttoc_box14b: "",
+        is_household_employee: false, include_medicaid_in_earned_income: false, source_file: "",
+      });
+      saveImmediate();
+    };
+    document.getElementById("btnAddNec").onclick = () => {
+      state.input.form_1099_necs.push({
+        id: "", form_type: "1099-NEC", owner: "taxpayer", payer_name: "", payer_tin: "",
+        business_name: "", business_ein: "", nonemployee_comp_or_gross: 0, other_expenses: 0,
+        fed_withheld: 0, qualified_tips: 0, ttoc_code: "", qualified_overtime: 0,
+        is_personal_item_loss_or_error_1099k: 0, source_file: "",
+      });
+      saveImmediate();
+    };
+    document.getElementById("btnAddInt").onclick = () => {
+      state.input.form_1099_ints.push({
+        id: "", payer_name: "", interest_box1: 0, early_withdrawal_penalty_box2: 0,
+        us_savings_bond_box3: 0, fed_withheld_box4: 0, foreign_tax_paid_box6: 0,
+        tax_exempt_interest_box8: 0, source_file: "",
+      });
+      saveImmediate();
+    };
+    document.getElementById("btnAddDiv").onclick = () => {
+      state.input.form_1099_divs.push({
+        id: "", payer_name: "", ordinary_dividends_box1a: 0, qualified_dividends_box1b: 0,
+        capital_gain_dist_box2a: 0, unrecap_1250_box2b: 0, sec_1202_box2c: 0, collectibles_28_box2d: 0,
+        fed_withheld_box4: 0, foreign_tax_paid_box7: 0, exempt_interest_dividends_box12: 0, source_file: "",
+      });
+      saveImmediate();
+    };
+    document.getElementById("btnAdd1099R").onclick = () => {
+      state.input.form_1099_rs.push({
+        id: "", owner: "taxpayer", payer_name: "", is_ira: false, gross_distribution_box1: 0,
+        taxable_amount_box2a: 0, taxable_not_determined: false, fed_withheld_box4: 0, dist_code_box7: "",
+        is_rollover: false, is_qcd: false, is_hfd: false, is_pso_exclusion: false, pso_premiums_paid: 0,
+        early_distribution_subject_to_10pct: false, source_file: "",
+      });
+      saveImmediate();
+    };
+    document.getElementById("btnAddVehicle").onclick = () => {
+      state.input.vehicle_loans.push({
+        id: "", vin: "", interest_paid_1098vli: 0, deducted_elsewhere: 0,
+        original_use_with_taxpayer: true, final_assembly_in_us: true,
+        originated_after_2024: true, personal_use_over_50pct: true, secured_by_first_lien: true,
+        source_file: "",
+      });
+      saveImmediate();
+    };
+    document.getElementById("btnAdd1098").onclick = () => {
+      if (!state.input.form_1098_mortgages) state.input.form_1098_mortgages = [];
+      state.input.form_1098_mortgages.push({
+        id: "", lender_name: "", lender_tin: "", mortgage_interest_box1: 0,
+        outstanding_principal_box2: 0, origination_date_box3: "", refund_of_overpaid_interest_box4: 0,
+        mortgage_insurance_premiums_box5: 0, points_paid_box6: 0, property_taxes_box10: 0,
+        all_used_to_buy_build_improve: true, source_file: "",
+      });
+      saveImmediate();
+    };
+    document.getElementById("btnAdd1095A").onclick = () => {
+      if (!state.input.form_1095as) state.input.form_1095as = [];
+      state.input.form_1095as.push({
+        id: "", marketplace_id: "", policy_number: "", recipient_name: "",
+        coverage_start_date: "", coverage_termination_date: "",
+        monthly_rows: Array.from({ length: 12 }, () => ({ a: 0, b: 0, c: 0 })),
+        source_file: "",
+      });
+      saveImmediate();
+    };
+    const btnAddB = document.getElementById("btnAdd1099B");
+    if (btnAddB) {
+      btnAddB.onclick = () => {
+        if (!state.input.form_1099_bs) state.input.form_1099_bs = [];
+        state.input.form_1099_bs.push({
+          id: "", payer_name: "", description: "", term: "short",
+          proceeds: 0, cost_basis: 0, wash_sale_adj: 0, fed_withheld_box4: 0,
+          basis_reported_to_irs: true, source_file: "",
+        });
+        saveImmediate();
+      };
+    }
+
+    // Portable Backup (.zip) Export & Restore
+    const btnExpZip = document.getElementById("btnExportBackup");
+    if (btnExpZip) {
+      btnExpZip.onclick = async () => {
+        await saveImmediate();
+        const res = await window.pywebview.api.export_backup_zip(true);
+        if (res && !res.cancelled) {
+          showToast(`${t("backupSavedMsg")} ${res.path}`);
+        }
+      };
+    }
+    const btnImpZip = document.getElementById("btnImportBackup");
+    if (btnImpZip) {
+      btnImpZip.onclick = async () => {
+        const res = await window.pywebview.api.import_backup_zip();
+        if (res && !res.cancelled) {
+          applyBundle(res);
+          showToast(`${t("backupRestoredMsg")} ${res.imported_count || 0}`);
+        }
+      };
+    }
+
+    // Document Attach (Reference PDF without PowerShell OCR subprocesses)
+    const btnAttachRefPdf = document.getElementById("btnAttachRefPdf");
+    if (btnAttachRefPdf) {
+      btnAttachRefPdf.onclick = async () => {
+        const hint = document.getElementById("attachHintSelect").value;
+        const res = await window.pywebview.api.pick_and_attach_document(state.activeReturnId, hint, "reference");
+        if (!res || res.cancelled) return;
+        state.documents = res.documents || [];
+        renderVault();
+        renderReadinessChecklist();
+        if (res.attached && res.attached.length === 1) {
+          openFloatingPdfViewer(res.attached[0].document.id);
+        }
+      };
+    }
+
+    // Income & Forms Card -> Open Attached PDF Picker
+    document.querySelectorAll(".btn-card-view-pdf").forEach((btn) => {
+      btn.onclick = () => openPdfPickerModal(btn.dataset.pdfFilter || "");
+    });
+    const chkShowAllPdf = document.getElementById("pdfPickerShowAllToggle");
+    if (chkShowAllPdf) {
+      chkShowAllPdf.onchange = () => renderPdfPickerList();
+    }
+    const closePdfPicker = () => document.getElementById("pdfPickerModal")?.classList.add("hidden");
+    const btnClosePicker = document.getElementById("btnClosePdfPicker");
+    const btnCancelPicker = document.getElementById("btnCancelPdfPicker");
+    if (btnClosePicker) btnClosePicker.onclick = closePdfPicker;
+    if (btnCancelPicker) btnCancelPicker.onclick = closePdfPicker;
+    document.getElementById("pdfPickerModal")?.addEventListener("click", (e) => {
+      if (e.target.id === "pdfPickerModal") closePdfPicker();
+    });
+    const btnPickerAttach = document.getElementById("btnPdfPickerAttachNew");
+    if (btnPickerAttach) {
+      btnPickerAttach.onclick = async () => {
+        const firstType = (state.pdfPickerFilter || "").split(",")[0].trim() || "AUTO";
+        const res = await window.pywebview.api.pick_and_attach_document(state.activeReturnId, firstType, "reference");
+        if (!res || res.cancelled) return;
+        state.documents = res.documents || [];
+        renderVault();
+        renderReadinessChecklist();
+        closePdfPicker();
+        if (res.attached && res.attached.length >= 1) {
+          openFloatingPdfViewer(res.attached[0].document.id);
+        }
+      };
+    }
+
+    // Floating PDF Viewer Controls & Dragging
+    initFloatingPdfViewerEvents();
+    initCustomContextMenu();
+
+    // Quick Export, Bilingual Waiver, Folder & Official IRS Portal Links
+    document.getElementById("btnQuickExport").onclick = () => triggerExport("packet");
+    document.getElementById("btnOpenExports").onclick = () => window.pywebview.api.open_exports_folder();
+
+    const closeWaiverModal = () => document.getElementById("waiverModal").classList.add("hidden");
+    const openWaiverModal = () => {
+      document.getElementById("waiverModal").classList.remove("hidden");
+      setTimeout(() => {
+        const inp = document.getElementById("waiverAssistantNameInput");
+        if (inp) inp.focus();
+      }, 30);
+    };
+    document.getElementById("btnSidebarWaiver").onclick = openWaiverModal;
+    document.querySelectorAll(".waiver-open-modal-btn").forEach((btn) => {
+      btn.onclick = openWaiverModal;
+    });
+    document.getElementById("btnCloseWaiver").onclick = closeWaiverModal;
+    document.getElementById("btnCancelWaiver").onclick = closeWaiverModal;
+    document.getElementById("waiverModal").addEventListener("click", (e) => {
+      if (e.target.id === "waiverModal") closeWaiverModal();
+    });
+    document.getElementById("btnConfirmWaiver").onclick = async () => {
+      if (!state.activeReturnId) return;
+      const assistantName = (document.getElementById("waiverAssistantNameInput").value || "").trim();
+      closeWaiverModal();
+      await saveImmediate();
+      const res = await window.pywebview.api.export_waiver_pdf(
+        state.activeReturnId,
+        assistantName,
+        true,
+        true
+      );
+      if (!res.cancelled) {
+        showToast(`${t("waiverSavedMsg")} ${res.path}`);
+      }
+    };
+
+    const IRS_1040_URL = "https://www.irs.gov/forms-pubs/about-form-1040";
+    const IRS_FREE_FILE_URL = "https://www.irs.gov/freefile";
+    const IRS_IP_PIN_URL = "https://www.irs.gov/identity-theft-fraud-scams/get-an-identity-protection-pin";
+
+    const copyUrlSafe = async (targetUrl) => {
+      try {
+        await window.pywebview.api.set_clipboard_text(targetUrl);
+      } catch (_e) {
+        // Ignore bridge error
+      }
+      try {
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          await navigator.clipboard.writeText(targetUrl);
+        } else {
+          const tmp = document.createElement("textarea");
+          tmp.value = targetUrl;
+          document.body.appendChild(tmp);
+          tmp.select();
+          document.execCommand("copy");
+          tmp.remove();
+        }
+        showToast(t("linkCopiedMsg"));
+      } catch (_err) {
+        showToast(targetUrl);
+      }
+    };
+
+    document.querySelectorAll(".irs-open-btn").forEach((btn) => {
+      btn.onclick = () => window.pywebview.api.open_external_url(IRS_1040_URL);
+    });
+    document.querySelectorAll(".irs-freefile-open-btn").forEach((btn) => {
+      btn.onclick = () => window.pywebview.api.open_external_url(IRS_FREE_FILE_URL);
+    });
+    document.querySelectorAll(".irs-ippin-open-btn").forEach((btn) => {
+      btn.onclick = () => window.pywebview.api.open_external_url(IRS_IP_PIN_URL);
+    });
+    const btnCopyFF = document.getElementById("btnCopyFreeFileLink");
+    if (btnCopyFF) btnCopyFF.onclick = () => copyUrlSafe(IRS_FREE_FILE_URL);
+    document.querySelectorAll(".irs-copy-btn").forEach((btn) => {
+      btn.onclick = () => copyUrlSafe(IRS_1040_URL);
+    });
+    const btnToggleFF = document.getElementById("btnToggleFreeFileGuide");
+    if (btnToggleFF) {
+      btnToggleFF.onclick = () => {
+        document.getElementById("freeFileMiniGuide")?.classList.toggle("hidden");
+      };
+    }
+
+    // Signature Pads (Draw + Today + Clear)
+    initSignaturePad("tpSignCanvas", "tp_signature_image");
+    initSignaturePad("spSignCanvas", "sp_signature_image");
+    document.querySelectorAll(".sign-clear-btn").forEach((btn) => {
+      btn.onclick = () => {
+        if (!state.input) return;
+        const isTp = btn.dataset.target === "tp";
+        const canvas = document.getElementById(isTp ? "tpSignCanvas" : "spSignCanvas");
+        const ctx = canvas.getContext("2d");
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+        canvas.dataset.loadedSig = "";
+        state.input[isTp ? "tp_signature_image" : "sp_signature_image"] = "";
+        saveImmediate();
+      };
+    });
+    document.querySelectorAll(".sign-today-btn").forEach((btn) => {
+      btn.onclick = () => {
+        if (!state.input) return;
+        const today = new Date();
+        const yyyy = today.getFullYear();
+        const mm = String(today.getMonth() + 1).padStart(2, "0");
+        const dd = String(today.getDate()).padStart(2, "0");
+        state.input[btn.dataset.dateField] = `${yyyy}-${mm}-${dd}`;
+        saveImmediate();
+      };
+    });
+
+    // Modal Actions
+    const closeModal = () => document.getElementById("extractModal").classList.add("hidden");
+    document.getElementById("btnCloseModal").onclick = closeModal;
+    document.getElementById("btnModalCancel").onclick = closeModal;
+    document.getElementById("btnModalClear").onclick = () => {
+      document.querySelectorAll(".modal-ef-input").forEach((inp) => {
+        inp.value = "";
+      });
+      const firstInp = document.querySelector(".modal-ef-input");
+      if (firstInp) firstInp.focus();
+    };
+    const hideReviewedBanner = () => document.getElementById("vaultReviewedBanner")?.classList.add("hidden");
+    const btnBannerClose = document.getElementById("btnCloseReviewedBanner");
+    if (btnBannerClose) btnBannerClose.onclick = hideReviewedBanner;
+    const btnBannerChecklist = document.getElementById("btnBannerGoChecklist");
+    if (btnBannerChecklist) btnBannerChecklist.onclick = returnToPreExportChecklist;
+    const btnReturnChecklist = document.getElementById("btnReturnToChecklist");
+    if (btnReturnChecklist) btnReturnChecklist.onclick = returnToPreExportChecklist;
+    const btnCloseReturn = document.getElementById("btnCloseReturnBar");
+    if (btnCloseReturn) btnCloseReturn.onclick = () => document.getElementById("checklistReturnBar")?.classList.add("hidden");
+    const btnBannerIncome = document.getElementById("btnBannerGoIncome");
+    if (btnBannerIncome) {
+      btnBannerIncome.onclick = () => {
+        hideReviewedBanner();
+        switchTab("income");
+      };
+    }
+    document.getElementById("btnModalMarkReviewed").onclick = async () => {
+      if (!state.modalContext) return;
+      const fname = state.modalContext.originalFilename || "document";
+      const resp = await window.pywebview.api.mark_document_reviewed(
+        state.activeReturnId,
+        state.modalContext.docId
+      );
+      closeModal();
+      applyBundle(resp);
+      const banner = document.getElementById("vaultReviewedBanner");
+      const bannerTxt = document.getElementById("vaultReviewedBannerText");
+      if (banner && bannerTxt) {
+        bannerTxt.textContent = state.lang === "es"
+          ? `✅ "${fname}" marcado como revisado (sin agregar montos automáticos). Vuelve a la Lista Pre-Exportación para generar tu PDF 1040 o ve a Ingresos y Formularios:`
+          : `✅ "${fname}" marked as reviewed (no auto-imported numbers added). Return to the Pre-Export Checklist to generate your 1040 PDF or go to Income & Forms:`;
+        banner.classList.remove("hidden");
+      }
+    };
+    document.getElementById("btnModalApply").onclick = async () => {
+      if (!state.modalContext) return;
+      const ftype = document.getElementById("modalDocTypeSelect").value;
+      const fields = Object.assign({}, state.modalContext.fields);
+      document.querySelectorAll(".modal-ef-input").forEach((inp) => {
+        const k = inp.dataset.efKey;
+        const v = inp.value.trim();
+        if (["owner", "employer_name", "employer_ein", "payer_name", "payer_tin", "dist_code_box7", "vin", "lender_name", "lender_tin", "origination_date_box3", "marketplace_id", "policy_number", "coverage_start_date", "issuer_or_employer", "issuer_tin", "description", "term"].includes(k)) {
+          fields[k] = v;
+        } else if (k === "is_ira" || k === "basis_reported_to_irs") {
+          fields[k] = v.toLowerCase() === "true" || v === "1";
+        } else if (v === "") {
+          fields[k] = 0.0;
+        } else {
+          const num = Number(v.replace(/[$,]/g, ""));
+          fields[k] = Number.isNaN(num) ? v : num;
+        }
+      });
+      const resp = await window.pywebview.api.apply_document_to_return(
+        state.activeReturnId,
+        state.modalContext.docId,
+        ftype,
+        fields
+      );
+      closeModal();
+      applyBundle(resp);
+      showToast(t("appliedMsg"));
+    };
+  }
+
+  function initSignaturePad(canvasId, stateKey) {
+    const canvas = document.getElementById(canvasId);
+    if (!canvas) return;
+    const ctx = canvas.getContext("2d");
+    let drawing = false;
+    let lastPt = null;
+
+    function getPt(e) {
+      const rect = canvas.getBoundingClientRect();
+      return {
+        x: ((e.clientX - rect.left) / rect.width) * canvas.width,
+        y: ((e.clientY - rect.top) / rect.height) * canvas.height,
+      };
+    }
+
+    canvas.addEventListener("pointerdown", (e) => {
+      canvas.classList.remove("field-needs-attention");
+      drawing = true;
+      lastPt = getPt(e);
+      canvas.setPointerCapture(e.pointerId);
+    });
+    canvas.addEventListener("pointermove", (e) => {
+      if (!drawing || !lastPt) return;
+      const pt = getPt(e);
+      ctx.strokeStyle = "#0a1c40";
+      ctx.lineWidth = 2.4;
+      ctx.lineCap = "round";
+      ctx.lineJoin = "round";
+      ctx.beginPath();
+      ctx.moveTo(lastPt.x, lastPt.y);
+      ctx.lineTo(pt.x, pt.y);
+      ctx.stroke();
+      lastPt = pt;
+    });
+    const finishStroke = () => {
+      if (!drawing) return;
+      drawing = false;
+      lastPt = null;
+      if (state.input) {
+        const dataUrl = canvas.toDataURL("image/png");
+        canvas.dataset.loadedSig = dataUrl;
+        state.input[stateKey] = dataUrl;
+        scheduleSave();
+      }
+    };
+    canvas.addEventListener("pointerup", finishStroke);
+    canvas.addEventListener("pointercancel", finishStroke);
+  }
+
+  function renderSignaturePads() {
+    if (!state.input) return;
+    [
+      ["tpSignCanvas", "tp_signature_image"],
+      ["spSignCanvas", "sp_signature_image"],
+    ].forEach(([canvasId, key]) => {
+      const canvas = document.getElementById(canvasId);
+      if (!canvas) return;
+      const sig = state.input[key] || "";
+      if (canvas.dataset.loadedSig === sig) return;
+      canvas.dataset.loadedSig = sig;
+      const ctx = canvas.getContext("2d");
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+      if (sig.startsWith("data:image/")) {
+        const img = new Image();
+        img.onload = () => ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+        img.src = sig;
+      }
+    });
+  }
+
+  async function triggerExport(target) {
+    if (!state.activeReturnId) return;
+    await saveImmediate();
+    const res = await window.pywebview.api.export_pdf(state.activeReturnId, target, true, true);
+    if (!res.cancelled) {
+      showToast(`${t("pdfSavedMsg")} ${res.path}`);
+    }
+  }
+
+  function applyBootPayload(boot) {
+    if (boot.supported_tax_years) state.supportedTaxYears = boot.supported_tax_years;
+    if (boot.tax_year_meta) state.taxYearMeta = boot.tax_year_meta;
+    if (boot.app_version) {
+      const vb = document.getElementById("appVersionBadge");
+      if (vb) vb.textContent = `v${boot.app_version}`;
+    }
+    state.lang = boot.language || "en";
+    state.theme = boot.theme || "light";
+    state.authEnabled = Boolean(boot.auth_enabled);
+    state.authUsername = boot.auth_username || "";
+    state.locked = Boolean(boot.locked);
+    state.revealedSsns = {};
+    applyTheme();
+    populateTaxYearSelects();
+
+    const shell = document.getElementById("appShell");
+    const login = document.getElementById("loginScreen");
+    if (state.locked) {
+      if (shell) shell.classList.add("hidden");
+      if (login) login.classList.remove("hidden");
+      const uInp = document.getElementById("loginUsername");
+      if (uInp) uInp.value = state.authUsername || "";
+      applyI18n();
+      setTimeout(() => {
+        const focusEl = (uInp && uInp.value) ? document.getElementById("loginPassword") : uInp;
+        if (focusEl) focusEl.focus();
+      }, 40);
+      return;
+    }
+
+    if (login) login.classList.add("hidden");
+    if (shell) shell.classList.remove("hidden");
+    applyBundle(boot);
+    applyI18n();
+  }
+
+  async function initApp() {
+    bindStaticEvents();
+    const boot = await window.pywebview.api.bootstrap();
+    applyBootPayload(boot);
+  }
+
+  function updatePdfDockBtnLabel() {
+    const btn = document.getElementById("btnPdfDockToggle");
+    if (!btn) return;
+    btn.textContent = state.pdfViewer.docked ? t("pdfFloatBtn") : t("pdfDockBtn");
+  }
+
+  function applyPdfCursorMode() {
+    const bodyEl = document.getElementById("floatingPdfBody");
+    const btnPan = document.getElementById("btnPdfModePan");
+    const btnSel = document.getElementById("btnPdfModeSelect");
+    const noTxt = document.getElementById("floatingPdfNoTextNotice");
+    const isSelect = state.pdfViewer.cursorMode === "select";
+    if (bodyEl) {
+      bodyEl.classList.toggle("mode-pan", !isSelect);
+      bodyEl.classList.toggle("mode-select", isSelect);
+      bodyEl.classList.remove("is-panning");
+    }
+    if (btnPan) btnPan.classList.toggle("active", !isSelect);
+    if (btnSel) btnSel.classList.toggle("active", isSelect);
+    if (noTxt) {
+      noTxt.classList.toggle("hidden", !(isSelect && state.pdfViewer.docId && !state.pdfViewer.hasTextLayer));
+    }
+  }
+
+  function renderPdfTextLayer(textBoxes) {
+    const layer = document.getElementById("floatingPdfTextLayer");
+    if (!layer) return;
+    layer.innerHTML = "";
+    const boxes = Array.isArray(textBoxes) ? textBoxes : [];
+    state.pdfViewer.hasTextLayer = boxes.length > 0;
+    if (!boxes.length) {
+      applyPdfCursorMode();
+      return;
+    }
+    const frag = document.createDocumentFragment();
+    let prevY = null;
+    boxes.forEach((box, idx) => {
+      const [xPct, yPct, wPct, hPct, fsCqw, txt] = box;
+      if (idx > 0) {
+        if (prevY !== null && Math.abs(yPct - prevY) > 0.65) {
+          frag.appendChild(document.createTextNode("\n"));
+        } else {
+          frag.appendChild(document.createTextNode(" "));
+        }
+      }
+      const sp = document.createElement("span");
+      sp.className = "pdf-w";
+      sp.style.left = `${xPct}%`;
+      sp.style.top = `${yPct}%`;
+      sp.style.width = `${wPct}%`;
+      sp.style.height = `${hPct}%`;
+      sp.style.fontSize = `${fsCqw}cqw`;
+      sp.textContent = txt;
+      frag.appendChild(sp);
+      prevY = yPct;
+    });
+    layer.appendChild(frag);
+    applyPdfCursorMode();
+  }
+
+  function syncFloatingPdfDocSelect() {
+    const sel = document.getElementById("floatingPdfDocSelect");
+    if (!sel) return;
+    sel.innerHTML = "";
+    state.documents.forEach((doc) => {
+      const opt = document.createElement("option");
+      opt.value = doc.id;
+      opt.textContent = `[${doc.doc_type}] ${doc.original_filename}`;
+      opt.selected = doc.id === state.pdfViewer.docId;
+      sel.appendChild(opt);
+    });
+  }
+
+  function closeFloatingPdfViewer() {
+    const el = document.getElementById("floatingPdfViewer");
+    if (el) el.classList.add("hidden");
+    document.body.classList.remove("pdf-docked-open");
+    state.pdfViewer.docId = null;
+  }
+
+  async function loadFloatingPdfPage() {
+    const viewer = document.getElementById("floatingPdfViewer");
+    const stageEl = document.getElementById("floatingPdfStage");
+    const imgEl = document.getElementById("floatingPdfImg");
+    const statusEl = document.getElementById("floatingPdfStatus");
+    const pageLbl = document.getElementById("floatingPdfPageLbl");
+    const zoomLbl = document.getElementById("floatingPdfZoomLbl");
+    const titleEl = document.getElementById("floatingPdfFilename");
+    const pillEl = document.getElementById("floatingPdfTypePill");
+    if (!viewer || !state.pdfViewer.docId) return;
+
+    if (statusEl) {
+      statusEl.textContent = state.lang === "es" ? "Cargando vista..." : "Loading preview...";
+      statusEl.classList.remove("hidden");
+    }
+    const renderScale = Math.max(1.5, state.pdfViewer.zoom * 1.4);
+    const res = await window.pywebview.api.get_document_preview(
+      state.pdfViewer.docId,
+      state.pdfViewer.pageIndex,
+      renderScale
+    );
+    if (!res || !res.ok) {
+      if (statusEl) {
+        statusEl.textContent = state.lang === "es" ? "No se pudo abrir el archivo." : "Unable to load preview.";
+        statusEl.classList.remove("hidden");
+      }
+      if (imgEl) imgEl.removeAttribute("src");
+      renderPdfTextLayer([]);
+      return;
+    }
+    state.pdfViewer.pageIndex = res.page_index;
+    state.pdfViewer.pageCount = res.page_count;
+    if (statusEl) statusEl.classList.add("hidden");
+    if (stageEl) {
+      stageEl.style.width = `${Math.round(state.pdfViewer.zoom * 100)}%`;
+    }
+    if (imgEl) {
+      imgEl.src = res.data_url;
+    }
+    renderPdfTextLayer(res.text_boxes || []);
+    if (titleEl) titleEl.textContent = res.filename || t("pdfViewerTitle");
+    if (pillEl) pillEl.textContent = res.doc_type || "PDF";
+    if (pageLbl) pageLbl.textContent = `${res.page_index + 1} / ${res.page_count}`;
+    if (zoomLbl) zoomLbl.textContent = `${Math.round(state.pdfViewer.zoom * 100)}%`;
+  }
+
+  async function openFloatingPdfViewer(docId) {
+    const viewer = document.getElementById("floatingPdfViewer");
+    if (!viewer || !docId) return;
+    state.pdfViewer.docId = docId;
+    state.pdfViewer.pageIndex = 0;
+    state.pdfViewer.minimized = false;
+    viewer.classList.remove("hidden", "minimized");
+    viewer.classList.toggle("docked", Boolean(state.pdfViewer.docked));
+    document.body.classList.toggle("pdf-docked-open", Boolean(state.pdfViewer.docked));
+    updatePdfDockBtnLabel();
+    syncFloatingPdfDocSelect();
+    await loadFloatingPdfPage();
+  }
+
+  function renderPdfPickerList() {
+    const listEl = document.getElementById("pdfPickerList");
+    const showAll = Boolean(document.getElementById("pdfPickerShowAllToggle")?.checked);
+    if (!listEl) return;
+    const esLang = state.lang === "es";
+    const L = (enTxt, esTxt) => (esLang ? esTxt : enTxt);
+    const allowed = new Set(
+      (state.pdfPickerFilter || "")
+        .split(",")
+        .map((s) => s.trim().toUpperCase())
+        .filter(Boolean)
+    );
+    const matched = showAll || !allowed.size
+      ? state.documents
+      : state.documents.filter((d) => allowed.has(String(d.doc_type || "").toUpperCase()));
+
+    listEl.innerHTML = "";
+    if (!state.documents.length) {
+      listEl.innerHTML = `<div class="muted-sm" style="padding:12px;text-align:center">${L("No PDFs or documents are attached yet. Click '+ Attach PDF' above to add one.", "Aún no hay PDFs ni documentos adjuntos. Pulsa '+ Adjuntar PDF' arriba para agregar uno.")}</div>`;
+      return;
+    }
+    if (!matched.length) {
+      listEl.innerHTML = `<div class="alert-box alert-warn" style="margin:0;font-size:12.5px">${L("No documents matched this form type. Check 'Show all PDFs / Documents' above to pick any attached PDF.", "No se encontró ningún documento clasificado para este formulario. Marca 'Ver todos los PDFs / Documentos' arriba para elegir cualquiera.")}</div>`;
+      return;
+    }
+    matched.forEach((doc) => {
+      const row = document.createElement("div");
+      row.className = "pdf-picker-item";
+      row.innerHTML = `
+        <div class="pdf-picker-item-meta">
+          <div style="display:flex;gap:6px;align-items:center;margin-bottom:3px;flex-wrap:wrap">
+            <span class="pill">${doc.doc_type}</span>
+            <span class="muted-sm">${(doc.size_bytes / 1024).toFixed(1)} KB</span>
+          </div>
+          <div class="pdf-picker-item-name">${doc.original_filename}</div>
+        </div>
+        <button type="button" class="btn-primary btn-pick-open" style="padding:6px 12px;font-size:12px">${t("viewPdfBtn")}</button>
+      `;
+      row.querySelector(".btn-pick-open").onclick = () => {
+        document.getElementById("pdfPickerModal")?.classList.add("hidden");
+        openFloatingPdfViewer(doc.id);
+      };
+      listEl.appendChild(row);
+    });
+  }
+
+  function openPdfPickerModal(filterCsv) {
+    state.pdfPickerFilter = filterCsv || "";
+    const chk = document.getElementById("pdfPickerShowAllToggle");
+    if (chk) {
+      const allowed = new Set(
+        state.pdfPickerFilter.split(",").map((s) => s.trim().toUpperCase()).filter(Boolean)
+      );
+      const hasMatch = state.documents.some((d) => allowed.has(String(d.doc_type || "").toUpperCase()));
+      chk.checked = !hasMatch && state.documents.length > 0;
+    }
+    const titleEl = document.getElementById("pdfPickerTitle");
+    if (titleEl) {
+      const base = t("pdfPickerTitle");
+      titleEl.textContent = filterCsv ? `${base} (${filterCsv.replace(/,/g, " / ")})` : base;
+    }
+    renderPdfPickerList();
+    document.getElementById("pdfPickerModal")?.classList.remove("hidden");
+  }
+
+  function initFloatingPdfViewerEvents() {
+    const viewer = document.getElementById("floatingPdfViewer");
+    const header = document.getElementById("floatingPdfHeader");
+    if (!viewer || !header) return;
+
+    document.getElementById("btnPdfClose").onclick = closeFloatingPdfViewer;
+    document.getElementById("btnPdfMinimize").onclick = () => {
+      state.pdfViewer.minimized = !state.pdfViewer.minimized;
+      viewer.classList.toggle("minimized", state.pdfViewer.minimized);
+      if (state.pdfViewer.minimized) {
+        document.body.classList.remove("pdf-docked-open");
+      } else if (state.pdfViewer.docked) {
+        document.body.classList.add("pdf-docked-open");
+      }
+    };
+    document.getElementById("btnPdfDockToggle").onclick = () => {
+      state.pdfViewer.docked = !state.pdfViewer.docked;
+      state.pdfViewer.minimized = false;
+      viewer.classList.remove("minimized");
+      viewer.classList.toggle("docked", state.pdfViewer.docked);
+      document.body.classList.toggle("pdf-docked-open", state.pdfViewer.docked);
+      if (!state.pdfViewer.docked) {
+        viewer.style.left = "";
+        viewer.style.top = "84px";
+        viewer.style.right = "18px";
+      }
+      updatePdfDockBtnLabel();
+    };
+    document.getElementById("floatingPdfDocSelect").onchange = async (e) => {
+      if (!e.target.value) return;
+      state.pdfViewer.docId = e.target.value;
+      state.pdfViewer.pageIndex = 0;
+      await loadFloatingPdfPage();
+    };
+    document.getElementById("btnPdfPrevPage").onclick = async () => {
+      if (state.pdfViewer.pageIndex <= 0) return;
+      state.pdfViewer.pageIndex -= 1;
+      await loadFloatingPdfPage();
+    };
+    document.getElementById("btnPdfNextPage").onclick = async () => {
+      if (state.pdfViewer.pageIndex + 1 >= state.pdfViewer.pageCount) return;
+      state.pdfViewer.pageIndex += 1;
+      await loadFloatingPdfPage();
+    };
+    document.getElementById("btnPdfZoomOut").onclick = () => {
+      state.pdfViewer.zoom = Math.max(0.5, +(state.pdfViewer.zoom - 0.25).toFixed(2));
+      const stageEl = document.getElementById("floatingPdfStage");
+      const zoomLbl = document.getElementById("floatingPdfZoomLbl");
+      if (stageEl) stageEl.style.width = `${Math.round(state.pdfViewer.zoom * 100)}%`;
+      if (zoomLbl) zoomLbl.textContent = `${Math.round(state.pdfViewer.zoom * 100)}%`;
+    };
+    document.getElementById("btnPdfZoomIn").onclick = async () => {
+      state.pdfViewer.zoom = Math.min(2.5, +(state.pdfViewer.zoom + 0.25).toFixed(2));
+      await loadFloatingPdfPage();
+    };
+    document.getElementById("btnPdfModePan")?.addEventListener("click", () => {
+      state.pdfViewer.cursorMode = "pan";
+      applyPdfCursorMode();
+    });
+    document.getElementById("btnPdfModeSelect")?.addEventListener("click", () => {
+      state.pdfViewer.cursorMode = "select";
+      applyPdfCursorMode();
+    });
+    document.getElementById("floatingPdfTextLayer")?.addEventListener("copy", () => {
+      showToast(t("pdfTextCopiedMsg"));
+    });
+    document.getElementById("btnPdfOpenExternal").onclick = () => {
+      if (state.pdfViewer.docId) {
+        window.pywebview.api.open_document(state.pdfViewer.docId);
+      }
+    };
+
+    // Hand-tool drag-to-pan inside PDF viewport without touching scrollbars
+    const bodyEl = document.getElementById("floatingPdfBody");
+    if (bodyEl) {
+      let panState = null;
+      bodyEl.addEventListener("pointerdown", (e) => {
+        if (state.pdfViewer.cursorMode !== "pan" || e.button !== 0) return;
+        panState = {
+          x: e.clientX,
+          y: e.clientY,
+          sl: bodyEl.scrollLeft,
+          st: bodyEl.scrollTop,
+        };
+        bodyEl.classList.add("is-panning");
+        bodyEl.setPointerCapture(e.pointerId);
+      });
+      bodyEl.addEventListener("pointermove", (e) => {
+        if (!panState) return;
+        bodyEl.scrollLeft = panState.sl - (e.clientX - panState.x);
+        bodyEl.scrollTop = panState.st - (e.clientY - panState.y);
+      });
+      const endPan = () => {
+        panState = null;
+        bodyEl.classList.remove("is-panning");
+      };
+      bodyEl.addEventListener("pointerup", endPan);
+      bodyEl.addEventListener("pointercancel", endPan);
+    }
+
+    // Smart paste cleanup into numeric inputs (allows pasting "$52,544.60" or "52,544.60" cleanly)
+    document.getElementById("workspace")?.addEventListener("paste", (e) => {
+      const inp = e.target;
+      if (!inp || inp.tagName !== "INPUT" || inp.type !== "number") return;
+      const raw = (e.clipboardData && e.clipboardData.getData("text")) || "";
+      if (!raw || !/[$,\s]/.test(raw)) return;
+      const cleaned = raw.replace(/[$,\s]/g, "");
+      if (/^-?\d*\.?\d+$/.test(cleaned)) {
+        e.preventDefault();
+        inp.value = cleaned;
+        inp.dispatchEvent(new Event("input", { bubbles: true }));
+      }
+    });
+
+    // Dragging in floating mode
+    let dragState = null;
+    header.addEventListener("pointerdown", (e) => {
+      if (e.target.closest("button") || state.pdfViewer.docked) return;
+      const rect = viewer.getBoundingClientRect();
+      dragState = { dx: e.clientX - rect.left, dy: e.clientY - rect.top };
+      header.setPointerCapture(e.pointerId);
+    });
+    header.addEventListener("pointermove", (e) => {
+      if (!dragState) return;
+      const maxX = Math.max(8, window.innerWidth - viewer.offsetWidth - 8);
+      const maxY = Math.max(8, window.innerHeight - 48);
+      const nextX = Math.min(maxX, Math.max(8, e.clientX - dragState.dx));
+      const nextY = Math.min(maxY, Math.max(8, e.clientY - dragState.dy));
+      viewer.style.left = `${nextX}px`;
+      viewer.style.top = `${nextY}px`;
+      viewer.style.right = "auto";
+    });
+    const endDrag = () => { dragState = null; };
+    header.addEventListener("pointerup", endDrag);
+    header.addEventListener("pointercancel", endDrag);
+  }
+
+  function initCustomContextMenu() {
+    const menu = document.getElementById("appContextMenu");
+    if (!menu) return;
+    let ctxTarget = null;
+    let ctxKind = null; // "pdf" | "input"
+    let ctxPdfText = "";
+    let lastCopiedFallback = "";
+
+    const hideMenu = () => {
+      menu.classList.add("hidden");
+      ctxTarget = null;
+      ctxKind = null;
+      ctxPdfText = "";
+    };
+
+    const writeClipboard = async (txt) => {
+      const val = String(txt || "");
+      if (!val) return;
+      lastCopiedFallback = val;
+      try {
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          await navigator.clipboard.writeText(val);
+        }
+      } catch (_err2) {
+        // Ignore DOM fallback
+      }
+      try {
+        await window.pywebview.api.set_clipboard_text(val);
+      } catch (_err) {
+        // Ignore if bridge unavailable
+      }
+    };
+
+    const readClipboard = async () => {
+      try {
+        const res = await window.pywebview.api.get_clipboard_text();
+        if (res && res.ok && res.text) return res.text;
+      } catch (_err) {
+        // Fallback below
+      }
+      try {
+        if (navigator.clipboard && navigator.clipboard.readText) {
+          const domTxt = await navigator.clipboard.readText();
+          if (domTxt) return domTxt;
+        }
+      } catch (_err2) {
+        // Unavailable
+      }
+      return lastCopiedFallback || "";
+    };
+
+    const showMenuAt = (x, y, showActions) => {
+      menu.querySelectorAll(".ctx-menu-item").forEach((btn) => {
+        const act = btn.dataset.ctxAction;
+        const cfg = showActions[act];
+        if (!cfg || !cfg.visible) {
+          btn.classList.add("hidden");
+        } else {
+          btn.classList.remove("hidden");
+          btn.disabled = Boolean(cfg.disabled);
+        }
+      });
+      menu.classList.remove("hidden");
+      const mw = menu.offsetWidth || 180;
+      const mh = menu.offsetHeight || 120;
+      const clampedX = Math.max(8, Math.min(window.innerWidth - mw - 8, x));
+      const clampedY = Math.max(8, Math.min(window.innerHeight - mh - 8, y));
+      menu.style.left = `${clampedX}px`;
+      menu.style.top = `${clampedY}px`;
+    };
+
+    // Prevent clicking menu buttons from clearing PDF text selection
+    menu.addEventListener("mousedown", (e) => {
+      e.preventDefault();
+    });
+
+    document.addEventListener("contextmenu", (e) => {
+      const pdfLayer = e.target.closest("#floatingPdfTextLayer, #floatingPdfBody");
+      if (pdfLayer && state.pdfViewer.cursorMode === "select") {
+        e.preventDefault();
+        const sel = window.getSelection();
+        let selStr = sel ? sel.toString().trim() : "";
+        if (!selStr && e.target.classList && e.target.classList.contains("pdf-w")) {
+          const range = document.createRange();
+          range.selectNodeContents(e.target);
+          sel.removeAllRanges();
+          sel.addRange(range);
+          selStr = (e.target.textContent || "").trim();
+        }
+        if (!selStr) {
+          hideMenu();
+          return;
+        }
+        ctxKind = "pdf";
+        ctxTarget = pdfLayer;
+        ctxPdfText = selStr;
+        showMenuAt(e.clientX, e.clientY, {
+          copy: { visible: true, disabled: false },
+          cut: { visible: false },
+          paste: { visible: false },
+          select_all: { visible: false },
+        });
+        return;
+      }
+
+      const inp = e.target.closest("input, textarea");
+      if (inp && !["checkbox", "radio", "date", "file", "button", "submit"].includes(inp.type)) {
+        e.preventDefault();
+        ctxKind = "input";
+        ctxTarget = inp;
+        const isPassword = inp.type === "password";
+        const hasVal = Boolean(inp.value);
+        let hasSel = false;
+        try {
+          hasSel = typeof inp.selectionStart === "number" && inp.selectionEnd > inp.selectionStart;
+        } catch (_err) {
+          hasSel = hasVal;
+        }
+        showMenuAt(e.clientX, e.clientY, {
+          copy: { visible: true, disabled: isPassword || (!hasSel && !hasVal) },
+          cut: { visible: true, disabled: isPassword || inp.readOnly || (!hasSel && !hasVal) },
+          paste: { visible: true, disabled: inp.readOnly },
+          select_all: { visible: true, disabled: !hasVal },
+        });
+        return;
+      }
+
+      hideMenu();
+    });
+
+    menu.addEventListener("click", async (e) => {
+      const btn = e.target.closest(".ctx-menu-item");
+      if (!btn || btn.disabled) return;
+      const act = btn.dataset.ctxAction;
+      const target = ctxTarget;
+      const kind = ctxKind;
+      const pdfText = ctxPdfText;
+      hideMenu();
+
+      if (kind === "pdf" && act === "copy") {
+        await writeClipboard(pdfText);
+        showToast(t("pdfTextCopiedMsg"));
+        return;
+      }
+
+      if (kind === "input" && target) {
+        target.focus();
+        if (act === "select_all") {
+          target.select();
+          return;
+        }
+        if (act === "copy" || act === "cut") {
+          let selected = "";
+          let s = 0;
+          let end = target.value.length;
+          try {
+            if (typeof target.selectionStart === "number") {
+              s = target.selectionStart;
+              end = target.selectionEnd;
+              selected = end > s ? target.value.slice(s, end) : target.value;
+            } else {
+              selected = target.value;
+            }
+          } catch (_err) {
+            selected = target.value;
+          }
+          await writeClipboard(selected);
+          if (act === "cut" && !target.readOnly) {
+            if (typeof target.selectionStart === "number" && end > s) {
+              target.value = target.value.slice(0, s) + target.value.slice(end);
+              target.setSelectionRange(s, s);
+            } else {
+              target.value = "";
+            }
+            target.dispatchEvent(new Event("input", { bubbles: true }));
+          } else {
+            showToast(t("pdfTextCopiedMsg"));
+          }
+          return;
+        }
+        if (act === "paste" && !target.readOnly) {
+          const clip = await readClipboard();
+          if (!clip) return;
+          if (target.type === "number") {
+            const cleaned = clip.replace(/[$,\s]/g, "");
+            if (/^-?\d*\.?\d+$/.test(cleaned)) {
+              target.value = cleaned;
+              target.dispatchEvent(new Event("input", { bubbles: true }));
+            }
+          } else {
+            try {
+              if (typeof target.selectionStart === "number") {
+                const s = target.selectionStart;
+                const end = target.selectionEnd;
+                target.value = target.value.slice(0, s) + clip + target.value.slice(end);
+                const caret = s + clip.length;
+                target.setSelectionRange(caret, caret);
+              } else {
+                target.value = clip;
+              }
+            } catch (_err) {
+              target.value = clip;
+            }
+            target.dispatchEvent(new Event("input", { bubbles: true }));
+          }
+        }
+      }
+    });
+
+    document.addEventListener("mousedown", (e) => {
+      if (!e.target.closest("#appContextMenu")) hideMenu();
+    });
+    document.addEventListener("keydown", (e) => {
+      if (e.key === "Escape") hideMenu();
+    });
+    window.addEventListener("blur", hideMenu);
+  }
+
+  window.addEventListener("pywebviewready", initApp);
+})();

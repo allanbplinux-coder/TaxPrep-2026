@@ -1,0 +1,1431 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>TaxPrep 2026 — Federal Income Tax</title>
+  <link rel="icon" type="image/png" href="logo.png" />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <!-- Lock / Login Gate Screen (shown only if local username & password are enabled) -->
+  <div id="loginScreen" class="login-screen hidden">
+    <div class="login-card">
+      <div class="login-brand">
+        <img src="logo.png" alt="TaxPrep 1040" />
+        <div>
+          <h2 style="margin:0" data-i18n="loginTitle">TaxPrep 2026 — Sign In</h2>
+          <p class="muted-sm" data-i18n="loginSub">Protected local access for sensitive tax &amp; SSN profiles.</p>
+        </div>
+      </div>
+      <div class="form-grid" style="gap:12px">
+        <div class="field">
+          <label data-i18n="loginUserLbl">Username</label>
+          <input type="text" id="loginUsername" autocomplete="username" />
+        </div>
+        <div class="field">
+          <label data-i18n="loginPassLbl">Password</label>
+          <div class="ssn-input-wrap">
+            <input type="password" id="loginPassword" autocomplete="current-password" />
+            <button type="button" class="ssn-eye-btn pass-peek-btn" data-peek-target="loginPassword" title="Show/Hide Password">👁️</button>
+          </div>
+        </div>
+      </div>
+      <div id="loginErrorBox" class="alert-box alert-owe hidden" style="margin-top:12px; font-size:12.5px"></div>
+      <button type="button" id="btnLoginSubmit" class="btn-primary" style="width:100%; margin-top:14px; padding:10px" data-i18n="loginBtn">Unlock Application</button>
+    </div>
+  </div>
+
+  <div class="app-shell" id="appShell">
+    <!-- Left Navigation Sidebar -->
+    <aside class="sidebar">
+      <div class="brand">
+        <img src="logo.png" alt="TaxPrep 1040" class="brand-logo" />
+        <div>
+          <div class="brand-title">TaxPrep 2026 <span id="appVersionBadge" style="font-size:11px; color:#38bdf8; font-weight:600">v1.3.14</span> <span id="activeTaxYearBadge" style="font-size:10px; padding:1px 6px; border-radius:999px; background:#1e3a8a; color:#bae6fd; font-weight:600; vertical-align:middle">2026</span></div>
+          <div class="brand-sub" data-i18n="appSubtitle">100% Local • IRS 1040</div>
+        </div>
+      </div>
+
+      <div class="profile-box">
+        <label class="field-label-sm" data-i18n="activeProfile">Return Profile</label>
+        <div class="profile-actions" style="margin-top:0; margin-bottom:8px">
+          <button id="btnNewProfile" class="btn-ghost-sm tip-left" data-i18n="newBtn" data-tooltip-i18n="tipNewProfile">+ New Profile</button>
+          <button id="btnDeleteProfile" class="btn-ghost-sm danger-text tip-right" data-i18n="deleteBtn" data-tooltip-i18n="tipDeleteProfile">Delete</button>
+        </div>
+        <select id="profileSelect" class="select-dark"></select>
+        <label class="field-label-sm" style="margin-top:10px" data-i18n="filingStatusLbl">Filing Status (Form 1040)</label>
+        <select id="sidebarFilingStatus" class="select-dark" data-bind="filing_status">
+          <option value="single" data-i18n="fsSingle">Single</option>
+          <option value="mfj" data-i18n="fsMfj">Married Filing Jointly (MFJ)</option>
+          <option value="mfs" data-i18n="fsMfs">Married Filing Separately (MFS)</option>
+          <option value="hoh" data-i18n="fsHoh">Head of Household (HOH)</option>
+          <option value="qss" data-i18n="fsQss">Qualifying Surviving Spouse (QSS)</option>
+        </select>
+      </div>
+
+      <nav class="nav-list" id="navList">
+        <button class="nav-item active" data-tab="vault">
+          <span class="nav-icon">📁</span>
+          <span data-i18n="navVault">Documents</span>
+        </button>
+        <button class="nav-item" data-tab="personal">
+          <span class="nav-icon">👤</span>
+          <span data-i18n="navPersonal">Personal & Dependents</span>
+        </button>
+        <button class="nav-item" data-tab="income">
+          <span class="nav-icon">💵</span>
+          <span data-i18n="navIncome">Income &amp; Forms</span>
+        </button>
+        <button class="nav-item" data-tab="sch1_1a">
+          <span class="nav-icon">✨</span>
+          <span data-i18n="navSch1_1A">Schedule 1 & 1-A (2026)</span>
+        </button>
+        <button class="nav-item" data-tab="deductions">
+          <span class="nav-icon">🧾</span>
+          <span data-i18n="navDeductions">Deductions, Credits & Pay</span>
+        </button>
+        <button class="nav-item" data-tab="inspector">
+          <span class="nav-icon">📊</span>
+          <span data-i18n="navInspector">Form 1040 Line Summary</span>
+        </button>
+        <button class="nav-item" data-tab="w4_es">
+          <span class="nav-icon">🗓️</span>
+          <span data-i18n="navW4ES">W-4, 1040-ES &amp; Extensions</span>
+        </button>
+        <button class="nav-item" data-tab="export">
+          <span class="nav-icon">🖨️</span>
+          <span data-i18n="navExport">Official IRS PDFs</span>
+        </button>
+      </nav>
+
+      <div class="sidebar-footer">
+        <div class="sidebar-help-stack">
+          <button id="btnOpenGuide" class="sidebar-help-btn">
+            <span>📖</span>
+            <span data-i18n="btnGuideLabel">How to Use Step-by-Step</span>
+          </button>
+          <button id="btnOpenFaq" class="sidebar-help-btn">
+            <span>❓</span>
+            <span data-i18n="btnFaqLabel">Common 1040 FAQs</span>
+          </button>
+          <button id="btnSidebarWaiver" class="sidebar-help-btn">
+            <span>🛡️</span>
+            <span data-i18n="btnWaiverSidebar">Liability Waiver (PDF)</span>
+          </button>
+        </div>
+        <div class="offline-pill">
+          <span class="dot-green"></span>
+          <span data-i18n="offlineBadge">Offline Local Storage Only</span>
+        </div>
+        <div id="copyrightFooter" class="sidebar-copyright" data-i18n="copyrightNotice">
+          © 2026 Bastidas TaxPrep Local. All rights reserved.
+        </div>
+      </div>
+    </aside>
+
+    <!-- Main Content Area -->
+    <div class="main-area">
+      <!-- Top Live Calculation KPI Header -->
+      <header class="topbar">
+        <div class="kpi-strip">
+          <div class="kpi-card">
+            <span class="kpi-label" data-i18n="kpiIncome">Total Income (L.9)</span>
+            <span class="kpi-val mono" id="kpiTotalIncome">$0</span>
+          </div>
+          <div class="kpi-card kpi-secondary">
+            <span class="kpi-label" data-i18n="kpiAgi">Adjusted Gross (L.11a)</span>
+            <span class="kpi-val mono" id="kpiAgi">$0</span>
+          </div>
+          <div class="kpi-card kpi-secondary">
+            <span class="kpi-label" data-i18n="kpiTaxable">Taxable Income (L.15)</span>
+            <span class="kpi-val mono" id="kpiTaxable">$0</span>
+          </div>
+          <div class="kpi-card">
+            <span class="kpi-label" data-i18n="kpiTax">Total Tax (L.24c)</span>
+            <span class="kpi-val mono" id="kpiTax">$0</span>
+          </div>
+          <div class="kpi-card">
+            <span class="kpi-label" data-i18n="kpiPayments">Payments & Credits (L.33)</span>
+            <span class="kpi-val mono" id="kpiPayments">$0</span>
+          </div>
+          <div class="kpi-card outcome-card" id="kpiOutcomeCard">
+            <span class="kpi-label" id="kpiOutcomeLabel">Estimated Refund</span>
+            <span class="kpi-val mono" id="kpiOutcomeVal">$0</span>
+            <button type="button" id="btnKpiPaymentHelp" class="kpi-owe-link hidden" data-i18n="kpiOweHelpLink">Can't pay in full? IRS options →</button>
+            <button type="button" id="btnKpiRefundBank" class="kpi-refund-link hidden" data-i18n="kpiRefundBankLink">Add Bank (Direct Deposit) →</button>
+          </div>
+        </div>
+
+        <div class="topbar-actions">
+          <button id="btnQuickExport" class="btn-primary tip-right" data-i18n="quickExportBtn" data-tooltip-i18n="tipQuickExport">Generate 1040 PDF</button>
+          <button type="button" id="btnLockApp" class="icon-action-btn hidden tip-right" data-tooltip-i18n="tipLockApp" aria-label="Lock Application">🔒</button>
+          <button type="button" id="btnOpenSettings" class="icon-action-btn tip-right" data-tooltip-i18n="tipOpenSettings" aria-label="Application Settings">⚙️</button>
+        </div>
+      </header>
+
+      <!-- Workspace Panels -->
+      <main class="workspace" id="workspace">
+        <div class="alerts-area" id="alertsArea"></div>
+
+        <div id="checklistReturnBar" class="checklist-return-bar hidden">
+          <span data-i18n="checklistReturnHint">Reviewing item from Pre-Export Checklist. Ready to finish &amp; export?</span>
+          <div class="btn-row" style="gap:8px;align-items:center">
+            <button type="button" id="btnReturnToChecklist" class="btn-primary" style="padding:5px 12px;font-size:12px" data-i18n="backToChecklistBtn">← Back to Pre-Export Checklist</button>
+            <button type="button" id="btnCloseReturnBar" class="btn-secondary" style="padding:4px 9px;font-size:12px" aria-label="Close">✕</button>
+          </div>
+        </div>
+
+        <!-- TAB 1: DOCUMENT VAULT & PARSER -->
+        <section class="tab-panel active" id="tab-vault">
+          <div class="section-head">
+            <div>
+              <h1 data-i18n="vaultTitle">Document Vault & Auto-Extract</h1>
+              <p class="muted" data-i18n="vaultDesc">Attach W-2, 1099-INT, 1099-DIV, 1099-R, 1099-NEC, 1099-MISC, 1099-K, SSA-1099, or 1098-VLI files. Files stay 100% locally in your encrypted/private Windows folder and extracted box fields can be imported with one click.</p>
+            </div>
+            <div class="btn-row">
+              <select id="attachHintSelect" class="input-ctrl" style="width:155px">
+                <option value="AUTO" data-i18n="autoDetect">Auto-Detect Form</option>
+                <option value="W-2">Form W-2</option>
+                <option value="1099-INT">Form 1099-INT</option>
+                <option value="1099-DIV">Form 1099-DIV</option>
+                <option value="1099-R">Form 1099-R</option>
+                <option value="1099-NEC">Form 1099-NEC</option>
+                <option value="1099-MISC">Form 1099-MISC</option>
+                <option value="1099-K">Form 1099-K</option>
+                <option value="1099-B">Form 1099-B (Stocks/Crypto)</option>
+                <option value="SSA-1099">SSA-1099</option>
+                <option value="1098">Form 1098 (Mortgage)</option>
+                <option value="1098-VLI">Form 1098-VLI</option>
+                <option value="1095-A">Form 1095-A (Marketplace)</option>
+                <option value="1095-B">Form 1095-B (Health Coverage)</option>
+                <option value="1095-C">Form 1095-C (Employer Health)</option>
+              </select>
+              <button id="btnAttachRefPdf" class="btn-primary tip-right" data-i18n="attachPdfOnlyBtn" data-tooltip-i18n="tipAttachPdfOnly">+ Attach PDF</button>
+            </div>
+          </div>
+
+          <div id="vaultReviewedBanner" class="vault-review-banner hidden">
+            <span id="vaultReviewedBannerText"></span>
+            <div class="btn-row" style="gap:8px;align-items:center">
+              <button type="button" id="btnBannerGoChecklist" class="btn-primary" style="padding:5px 12px;font-size:12px" data-i18n="backToChecklistBtn">← Back to Pre-Export Checklist</button>
+              <button type="button" id="btnBannerGoIncome" class="btn-secondary" style="padding:5px 12px;font-size:12px" data-i18n="goIncomeFormsBtn">Go to Income &amp; Forms →</button>
+              <button type="button" id="btnCloseReviewedBanner" class="btn-secondary" style="padding:4px 9px;font-size:12px" aria-label="Close">✕</button>
+            </div>
+          </div>
+
+          <div id="vaultList" class="card-grid"></div>
+          <div class="wizard-nav">
+            <span></span>
+            <button type="button" class="btn-primary wizard-next-btn" data-next-tab="personal" data-i18n="wizNextBtn">Next Step →</button>
+          </div>
+        </section>
+
+        <!-- TAB 2: PERSONAL INFO & DEPENDENTS -->
+        <section class="tab-panel" id="tab-personal">
+          <div class="section-head">
+            <h1 data-i18n="personalTitle">Personal Information, Filing Status & Dependents</h1>
+          </div>
+
+          <div class="card">
+            <h2 data-i18n="returnSettingsHead">Return & Filing Status</h2>
+            <div class="form-grid cols-4">
+              <div class="field">
+                <label data-i18n="taxYearLbl">Tax Year (IRS Rules)</label>
+                <select id="taxYearSelect" data-bind-int="tax_year">
+                  <option value="2026">2026</option>
+                  <option value="2027">2027 (Provisional)</option>
+                </select>
+              </div>
+              <div class="field">
+                <label data-i18n="profileNameLbl">Profile Name</label>
+                <input type="text" data-bind="profile_name" />
+              </div>
+              <div class="field">
+                <label data-i18n="filingStatusLbl">Filing Status (Form 1040)</label>
+                <select data-bind="filing_status" id="filingStatusSelect">
+                  <option value="single" data-i18n="fsSingle">Single</option>
+                  <option value="mfj" data-i18n="fsMfj">Married Filing Jointly (MFJ)</option>
+                  <option value="mfs" data-i18n="fsMfs">Married Filing Separately (MFS)</option>
+                  <option value="hoh" data-i18n="fsHoh">Head of Household (HOH)</option>
+                  <option value="qss" data-i18n="fsQss">Qualifying Surviving Spouse (QSS)</option>
+                </select>
+              </div>
+              <div class="field">
+                <label data-i18n="roundingLbl">IRS Rounding Mode</label>
+                <select data-bind-bool="round_whole_dollars">
+                  <option value="true" data-i18n="roundWhole">Whole Dollars (IRS Standard)</option>
+                  <option value="false" data-i18n="roundCents">Exact Cents</option>
+                </select>
+              </div>
+              <div class="field check-stack">
+                <label><input type="checkbox" data-bind-check="main_home_in_us_over_half_2026" /> <span data-i18n="mainHomeUs">Main home in U.S. &gt; 1/2 of 2026</span></label>
+                <label><input type="checkbox" data-bind-check="digital_assets_yes" /> <span data-i18n="digitalAssets">Digital Assets (Crypto) Yes</span></label>
+              </div>
+            </div>
+          </div>
+
+          <div class="two-col">
+            <div class="card" id="taxpayerCard">
+              <h2 data-i18n="taxpayerHead">Primary Taxpayer</h2>
+              <div class="form-grid cols-4">
+                <div class="field"><label data-i18n="firstName">First Name</label><input type="text" data-bind="taxpayer.first_name" /></div>
+                <div class="field"><label data-i18n="middleInit">M.I.</label><input type="text" maxlength="2" data-bind="taxpayer.middle_initial" /></div>
+                <div class="field"><label data-i18n="lastName">Last Name (Paternal)</label><input type="text" data-bind="taxpayer.last_name" /></div>
+                <div class="field"><label data-i18n="secondLastName">Second Last Name (Mat., Opt.)</label><input type="text" data-bind="taxpayer.second_last_name" /></div>
+                <div class="field"><label data-i18n="ssnLbl">SSN (XXX-XX-XXXX)</label><div class="ssn-input-wrap"><input type="password" maxlength="11" placeholder="123-45-6789" data-ssn-field="1" data-ssn-id="taxpayer" data-bind="taxpayer.ssn" /><button type="button" class="ssn-eye-btn" data-ssn-toggle="taxpayer" title="Show/Hide SSN">👁️</button></div></div>
+                <div class="field"><label data-i18n="dobLbl">Date of Birth</label><input type="date" min="1900-01-01" max="2099-12-31" data-bind="taxpayer.dob" /></div>
+                <div class="field"><label data-i18n="occupationLbl">Occupation</label><input type="text" data-bind="taxpayer.occupation" /></div>
+                <div class="field"><label data-i18n="ipPinLbl">IRS IP PIN (Optional)</label><input type="text" maxlength="6" data-bind="taxpayer.ip_pin" /></div>
+              </div>
+              <p class="muted-sm" style="margin:8px 0 4px 0" data-i18n="ssnNameHint">Enter name and last name(s) (paternal first, maternal second) exactly as printed on the Social Security card.</p>
+              <div class="check-row">
+                <label><input type="checkbox" data-bind-check="taxpayer.has_valid_ssn" /> <span data-i18n="validSsn">Valid Work SSN</span></label>
+                <label><input type="checkbox" data-bind-check="taxpayer.is_prwora_eligible" /> <span data-i18n="prworaElig">Citizen / Qualified Resident (Sch 3-A)</span></label>
+                <label><input type="checkbox" data-bind-check="taxpayer.is_blind" /> <span data-i18n="blindLbl">Blind (Line 12d)</span></label>
+                <label><input type="checkbox" data-bind-check="taxpayer.can_be_claimed_as_dependent" /> <span data-i18n="canClaimDep">Claimed as Dependent (12a)</span></label>
+                <label><input type="checkbox" data-bind-check="taxpayer.covered_by_retirement_plan" /> <span data-i18n="retPlanCov">Workplace Retirement Plan</span></label>
+                <label><input type="checkbox" data-bind-check="taxpayer.presidential_fund" /> <span data-i18n="presFund">$3 Presidential Fund</span></label>
+              </div>
+            </div>
+
+            <div class="card" id="spouseCard">
+              <h2 data-i18n="spouseHead">Spouse (If MFJ or MFS)</h2>
+              <div class="form-grid cols-4">
+                <div class="field"><label data-i18n="firstName">First Name</label><input type="text" data-bind="spouse.first_name" /></div>
+                <div class="field"><label data-i18n="middleInit">M.I.</label><input type="text" maxlength="2" data-bind="spouse.middle_initial" /></div>
+                <div class="field"><label data-i18n="lastName">Last Name (Paternal)</label><input type="text" data-bind="spouse.last_name" /></div>
+                <div class="field"><label data-i18n="secondLastName">Second Last Name (Mat., Opt.)</label><input type="text" data-bind="spouse.second_last_name" /></div>
+                <div class="field"><label data-i18n="ssnLbl">SSN (XXX-XX-XXXX)</label><div class="ssn-input-wrap"><input type="password" maxlength="11" placeholder="987-65-4321" data-ssn-field="1" data-ssn-id="spouse" data-bind="spouse.ssn" /><button type="button" class="ssn-eye-btn" data-ssn-toggle="spouse" title="Show/Hide SSN">👁️</button></div></div>
+                <div class="field"><label data-i18n="dobLbl">Date of Birth</label><input type="date" min="1900-01-01" max="2099-12-31" data-bind="spouse.dob" /></div>
+                <div class="field"><label data-i18n="occupationLbl">Occupation</label><input type="text" data-bind="spouse.occupation" /></div>
+                <div class="field"><label data-i18n="ipPinLbl">IRS IP PIN (Optional)</label><input type="text" maxlength="6" data-bind="spouse.ip_pin" /></div>
+              </div>
+              <p class="muted-sm" style="margin:8px 0 4px 0" data-i18n="ssnNameHint">Enter name and last name(s) (paternal first, maternal second) exactly as printed on the Social Security card.</p>
+              <div class="check-row">
+                <label><input type="checkbox" data-bind-check="spouse.has_valid_ssn" /> <span data-i18n="validSsn">Valid Work SSN</span></label>
+                <label><input type="checkbox" data-bind-check="spouse.is_prwora_eligible" /> <span data-i18n="prworaElig">Citizen / Qualified Resident</span></label>
+                <label><input type="checkbox" data-bind-check="spouse.is_blind" /> <span data-i18n="blindLbl">Blind (Line 12d)</span></label>
+                <label><input type="checkbox" data-bind-check="mfs_lived_apart_all_year" /> <span data-i18n="mfsLivedApart">MFS Lived Apart All 2026</span></label>
+                <label><input type="checkbox" data-bind-check="mfs_spouse_itemizes" /> <span data-i18n="mfsSpouseItemizes">MFS Spouse Itemizes (12b)</span></label>
+                <label><input type="checkbox" data-bind-check="spouse.presidential_fund" /> <span data-i18n="presFund">$3 Presidential Fund</span></label>
+              </div>
+            </div>
+          </div>
+
+          <div class="card" id="addressCard">
+            <h2 data-i18n="addressHead">Home Address & Contact</h2>
+            <div class="form-grid cols-4">
+              <div class="field span-2"><label data-i18n="streetLbl">Street Address / P.O. Box</label><input type="text" data-bind="street_address" /></div>
+              <div class="field"><label data-i18n="aptLbl">Apt. No.</label><input type="text" data-bind="apt_no" /></div>
+              <div class="field"><label data-i18n="cityLbl">City</label><input type="text" data-bind="city" /></div>
+              <div class="field"><label data-i18n="stateLbl">State (2-letter)</label><input type="text" maxlength="2" data-bind="state" /></div>
+              <div class="field"><label data-i18n="zipLbl">ZIP Code</label><input type="text" data-bind="zip_code" /></div>
+              <div class="field"><label data-i18n="phoneLbl">Daytime Phone</label><input type="text" maxlength="12" data-phone-field="1" placeholder="787-555-0100" data-bind="daytime_phone" /></div>
+              <div class="field"><label data-i18n="emailLbl">Email Address</label><input type="email" data-bind="email" /></div>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-head-row">
+              <h2 data-i18n="dependentsHead">Dependents (CTC $2,200 / ODC $500 / EIC)</h2>
+              <button id="btnAddDependent" class="btn-secondary">+ <span data-i18n="addDependentBtn">Add Dependent</span></button>
+            </div>
+            <div id="dependentsList" class="repeater-list"></div>
+          </div>
+          <div class="wizard-nav">
+            <button type="button" class="btn-secondary wizard-prev-btn" data-prev-tab="vault" data-i18n="wizPrevBtn">← Previous</button>
+            <button type="button" class="btn-primary wizard-next-btn" data-next-tab="income" data-i18n="wizNextBtn">Next Step →</button>
+          </div>
+        </section>
+
+        <!-- TAB 3: INCOME & FORMS -->
+        <section class="tab-panel" id="tab-income">
+          <div class="section-head">
+            <h1 data-i18n="incomeTitle">Income &amp; Forms (W-2, 1098, 1098-VLI, 1095-A &amp; 1099s)</h1>
+          </div>
+
+          <!-- W-2s (Priority #1: Standard Employee Wages) -->
+          <div class="card">
+            <div class="card-head-row">
+              <div>
+                <h2 data-i18n="w2Head">Form(s) W-2 — Wages, Tips (Code TP), Overtime (Code TT)</h2>
+                <p class="muted-sm" data-i18n="w2Sub">2026 Box 12 codes TP (Qualified Tips) and TT (Qualified Overtime) feed automatically into Schedule 1-A.</p>
+              </div>
+              <div class="btn-row">
+                <button type="button" class="btn-secondary btn-card-view-pdf" data-pdf-filter="W-2" data-i18n="viewPdfBtn">👁️ View PDF</button>
+                <button id="btnAddW2" class="btn-secondary">+ <span data-i18n="addW2Btn">Add W-2</span></button>
+              </div>
+            </div>
+            <div id="w2List" class="repeater-list"></div>
+          </div>
+
+          <!-- Form 1098 Mortgage Interest (Priority over 1099s) -->
+          <div class="card">
+            <div class="card-head-row">
+              <div>
+                <h2 data-i18n="income1098Head">Form 1098 — Home Mortgage Interest &amp; Escrow Property Taxes</h2>
+                <p class="muted-sm" data-i18n="income1098Sub">Common employee deduction: mortgage interest (Box 1), points (Box 6), PMI (Box 5), and property taxes (Box 10) feed automatically into Schedule A.</p>
+              </div>
+              <div class="btn-row">
+                <button type="button" class="btn-secondary btn-card-view-pdf" data-pdf-filter="1098" data-i18n="viewPdfBtn">👁️ View PDF</button>
+                <button id="btnAdd1098" class="btn-secondary" data-i18n="add1098Btn">+ Add Form 1098</button>
+              </div>
+            </div>
+            <div id="mortgage1098List" class="repeater-list"></div>
+          </div>
+
+          <!-- Form 1098-VLI Vehicle Loan Interest (Priority over 1099s) -->
+          <div class="card">
+            <div class="card-head-row">
+              <div>
+                <h2 data-i18n="vehicleHead">Form 1098-VLI — Qualifying U.S.-Assembled Vehicle Loans (Schedule 1-A Part IV)</h2>
+                <p class="muted-sm" data-i18n="vehicleSub">Common employee deduction (up to $10,000 for new U.S.-assembled vehicles); feeds automatically into Schedule 1-A.</p>
+              </div>
+              <div class="btn-row">
+                <button type="button" class="btn-secondary btn-card-view-pdf" data-pdf-filter="1098-VLI" data-i18n="viewPdfBtn">👁️ View PDF</button>
+                <button id="btnAddVehicle" class="btn-secondary">+ <span data-i18n="addVehicleBtn">Add Vehicle Loan</span></button>
+              </div>
+            </div>
+            <div id="vehicleList" class="repeater-list"></div>
+          </div>
+
+          <!-- Form 1095-A Marketplace Health Insurance (Priority over 1099s) -->
+          <div class="card">
+            <div class="card-head-row">
+              <div>
+                <h2 data-i18n="f1095Head">Form 1095-A — Health Insurance Marketplace &amp; Form 8962 PTC</h2>
+                <p class="muted-sm" data-i18n="f1095Sub">Add Form 1095-A monthly amounts (Cols A, B, C) to auto-compute Form 8962 and reconcile Net PTC (Schedule 3 L.9) or Excess APTC (Schedule 2 L.1a). Form 1095-B and 1095-C are informational only on federal Form 1040 (store them in Vault).</p>
+              </div>
+              <div class="btn-row">
+                <span id="f8962StatusBadge" class="pill">—</span>
+                <button type="button" class="btn-secondary btn-card-view-pdf" data-pdf-filter="1095-A" data-i18n="viewPdfBtn">👁️ View PDF</button>
+                <button id="btnAdd1095A" class="btn-secondary" data-i18n="add1095ABtn">+ Add Form 1095-A</button>
+              </div>
+            </div>
+            <div id="f1095aList" class="repeater-list" style="margin-bottom:12px"></div>
+            <div class="form-grid cols-4">
+              <div class="field">
+                <label data-i18n="f8962RegionLbl">FPL Table Region (Line 4)</label>
+                <select data-bind="f8962_fpl_region">
+                  <option value="auto" data-i18n="f8962RegAuto">Auto (by Address State)</option>
+                  <option value="48_states" data-i18n="f8962Reg48">48 Contiguous States &amp; DC</option>
+                  <option value="alaska">Alaska</option>
+                  <option value="hawaii">Hawaii</option>
+                </select>
+              </div>
+              <div class="field"><label data-i18n="f8962DepMagiLbl">Line 2b. Dependents' Modified AGI</label><input type="number" step="0.01" data-bind-num="f8962_dependents_magi" /></div>
+              <div class="field"><label data-i18n="f8962FamOverrideLbl">Line 1. Family Size Override (Optional)</label><input type="number" min="0" step="1" data-bind-int="f8962_family_size_override" /></div>
+              <div class="field check-stack">
+                <label><input type="checkbox" data-bind-check="f8962_mfs_exception" /> <span data-i18n="f8962MfsExcLbl">Line A: MFS Domestic Abuse / Abandonment Exception</span></label>
+              </div>
+            </div>
+          </div>
+
+          <!-- 1099-NEC / MISC / K -->
+          <div class="card">
+            <div class="card-head-row">
+              <div>
+                <h2 data-i18n="necHead">1099-NEC / 1099-MISC / 1099-K (Self-Employment & Gig Income)</h2>
+                <p class="muted-sm" data-i18n="necSub">Automatically computes Schedule 1 line 3 net profit, Schedule SE 15.3% tax, and 50% SE deduction.</p>
+              </div>
+              <div class="btn-row">
+                <button type="button" class="btn-secondary btn-card-view-pdf" data-pdf-filter="1099-NEC,1099-MISC,1099-K" data-i18n="viewPdfBtn">👁️ View PDF</button>
+                <button id="btnAddNec" class="btn-secondary">+ <span data-i18n="addNecBtn">Add 1099-NEC/MISC/K</span></button>
+              </div>
+            </div>
+            <div id="necList" class="repeater-list"></div>
+          </div>
+
+          <!-- Schedule C Business & Detailed Expenses -->
+          <div class="card">
+            <div class="card-head-row">
+              <div>
+                <h2 data-i18n="schCHead">Schedule C — Business Income &amp; Detailed Expenses (Optional / Direct)</h2>
+                <p class="muted-sm" data-i18n="schCSub">Add cash/non-1099 business gross receipts and itemized Schedule C expenses (feeds Schedule C PDF, Schedule 1 L.3 &amp; Schedule SE). Meals are automatically limited to 50%.</p>
+              </div>
+              <button type="button" class="btn-secondary btn-card-view-pdf" data-pdf-filter="1099-NEC,1099-MISC,1099-K" data-i18n="viewPdfBtn">👁️ View PDF</button>
+            </div>
+            <div class="form-grid cols-4">
+              <div class="field"><label data-i18n="schCBizName">Line C. Business Name</label><input type="text" data-bind="sch_c_business_name" /></div>
+              <div class="field"><label data-i18n="schCProf">Line A. Principal Business / Profession</label><input type="text" data-bind="sch_c_profession" /></div>
+              <div class="field"><label data-i18n="schCCode">Line B. 6-Digit Business Code</label><input type="text" maxlength="6" data-bind="sch_c_business_code" /></div>
+              <div class="field"><label data-i18n="schCEin">Line D. Business EIN (Optional)</label><input type="text" data-bind="sch_c_ein" /></div>
+              <div class="field"><label data-i18n="schCGross">Line 1. Direct Gross Receipts (non-1099)</label><input type="number" step="0.01" data-bind-num="sch_c_gross_receipts" /></div>
+              <div class="field"><label data-i18n="schCAdv">Line 8. Advertising</label><input type="number" step="0.01" data-bind-num="sch_c_advertising" /></div>
+              <div class="field"><label data-i18n="schCCar">Line 9. Car &amp; Truck Expenses</label><input type="number" step="0.01" data-bind-num="sch_c_car_truck" /></div>
+              <div class="field"><label data-i18n="schCContract">Line 11. Contract Labor</label><input type="number" step="0.01" data-bind-num="sch_c_contract_labor" /></div>
+              <div class="field"><label data-i18n="schCIns">Line 15. Business Insurance</label><input type="number" step="0.01" data-bind-num="sch_c_insurance" /></div>
+              <div class="field"><label data-i18n="schCLegal">Line 17. Legal &amp; Professional Services</label><input type="number" step="0.01" data-bind-num="sch_c_legal_prof" /></div>
+              <div class="field"><label data-i18n="schCOffice">Line 18. Office Expense</label><input type="number" step="0.01" data-bind-num="sch_c_office" /></div>
+              <div class="field"><label data-i18n="schCSupplies">Line 22. Supplies</label><input type="number" step="0.01" data-bind-num="sch_c_supplies" /></div>
+              <div class="field"><label data-i18n="schCTravel">Line 24a. Travel</label><input type="number" step="0.01" data-bind-num="sch_c_travel" /></div>
+              <div class="field"><label data-i18n="schCMeals">Line 24b. Meals Gross (50% allowed)</label><input type="number" step="0.01" data-bind-num="sch_c_meals_gross" /></div>
+              <div class="field"><label data-i18n="schCUtils">Line 25. Utilities</label><input type="number" step="0.01" data-bind-num="sch_c_utilities" /></div>
+              <div class="field"><label data-i18n="schCOther">Line 27. Other Business Expenses</label><input type="number" step="0.01" data-bind-num="sch_c_other_expenses" /></div>
+              <div class="field"><label data-i18n="schCHomeOff">Line 30. Home Office (Form 8829 / Simp.)</label><input type="number" step="0.01" data-bind-num="sch_c_home_office" /></div>
+            </div>
+          </div>
+
+          <!-- Form 1099-B Stock / Crypto / Capital Gains (Schedule D) -->
+          <div class="card">
+            <div class="card-head-row">
+              <div>
+                <h2 data-i18n="f1099bHead">Form 1099-B — Stocks, ETFs, Crypto &amp; Capital Gains (Schedule D)</h2>
+                <p class="muted-sm" data-i18n="f1099bSub">Enter sales transactions or import Form 1099-B from Vault. Automatically computes Short-Term / Long-Term gains, applies wash sales &amp; prior-year loss carryovers, and caps net capital loss at $3,000/yr ($1,500 MFS).</p>
+              </div>
+              <div class="btn-row">
+                <button type="button" class="btn-secondary btn-card-view-pdf" data-pdf-filter="1099-B" data-i18n="viewPdfBtn">👁️ View PDF</button>
+                <button id="btnAdd1099B" class="btn-secondary">+ <span data-i18n="add1099BBtn">Add 1099-B Sale</span></button>
+              </div>
+            </div>
+            <div id="f1099bList" class="repeater-list" style="margin-bottom:10px"></div>
+            <div class="form-grid cols-2">
+              <div class="field"><label data-i18n="capCarryStLbl">Schedule D Line 6. Short-Term Loss Carryover (enter positive)</label><input type="number" step="0.01" data-bind-num="cap_loss_carryover_st" /></div>
+              <div class="field"><label data-i18n="capCarryLtLbl">Schedule D Line 14. Long-Term Loss Carryover (enter positive)</label><input type="number" step="0.01" data-bind-num="cap_loss_carryover_lt" /></div>
+            </div>
+          </div>
+
+          <!-- 1099-INT & 1099-DIV -->
+          <div class="two-col">
+            <div class="card">
+              <div class="card-head-row">
+                <h2 data-i18n="intHead">Form 1099-INT (Interest)</h2>
+                <div class="btn-row">
+                  <button type="button" class="btn-secondary btn-card-view-pdf" data-pdf-filter="1099-INT" data-i18n="viewPdfBtn">👁️ View PDF</button>
+                  <button id="btnAddInt" class="btn-secondary">+ <span data-i18n="addBtn">Add</span></button>
+                </div>
+              </div>
+              <div id="intList" class="repeater-list"></div>
+            </div>
+            <div class="card">
+              <div class="card-head-row">
+                <h2 data-i18n="divHead">Form 1099-DIV (Dividends)</h2>
+                <div class="btn-row">
+                  <button type="button" class="btn-secondary btn-card-view-pdf" data-pdf-filter="1099-DIV" data-i18n="viewPdfBtn">👁️ View PDF</button>
+                  <button id="btnAddDiv" class="btn-secondary">+ <span data-i18n="addBtn">Add</span></button>
+                </div>
+              </div>
+              <div id="divList" class="repeater-list"></div>
+            </div>
+          </div>
+
+          <!-- 1099-R -->
+          <div class="card">
+            <div class="card-head-row">
+              <h2 data-i18n="retireHead">Form 1099-R (IRA, 401(k), Pensions & Annuities)</h2>
+              <div class="btn-row">
+                <button type="button" class="btn-secondary btn-card-view-pdf" data-pdf-filter="1099-R" data-i18n="viewPdfBtn">👁️ View PDF</button>
+                <button id="btnAdd1099R" class="btn-secondary">+ <span data-i18n="add1099RBtn">Add 1099-R</span></button>
+              </div>
+            </div>
+            <div id="rList" class="repeater-list"></div>
+          </div>
+
+          <!-- SSA, Capital Gains & Other Line 1 -->
+          <div class="two-col">
+            <div class="card">
+              <div class="card-head-row">
+                <h2 data-i18n="ssaCapHead">Social Security (SSA-1099) & Capital Gains (Line 7a)</h2>
+                <button type="button" class="btn-secondary btn-card-view-pdf" data-pdf-filter="SSA-1099" data-i18n="viewPdfBtn">👁️ View PDF</button>
+              </div>
+              <div class="form-grid cols-2">
+                <div class="field"><label data-i18n="ssaBox5">SSA-1099 Box 5 Total (Line 6a)</label><input type="number" step="0.01" data-bind-num="ssa_1099_box5_total" /></div>
+                <div class="field"><label data-i18n="ssaWithheld">SSA Federal Tax Withheld (Box 6)</label><input type="number" step="0.01" data-bind-num="ssa_fed_withheld" /></div>
+                <div class="field"><label data-i18n="capGainNet">Net Capital Gain or Loss (Line 7a)</label><input type="number" step="0.01" data-bind-num="capital_gain_or_loss_net" /></div>
+                <div class="field"><label data-i18n="schDLine15">Schedule D Line 15 (Net LTCG, opt.)</label><input type="number" step="0.01" data-bind-num="schedule_d_line15_ltcg" /></div>
+              </div>
+              <div class="check-row">
+                <label><input type="checkbox" data-bind-check="schedule_d_not_required" /> <span data-i18n="noSchD">Schedule D not required (7b)</span></label>
+                <label><input type="checkbox" data-bind-check="ssa_lump_sum_election" /> <span data-i18n="ssaLump">SSA Lump-Sum Election (6c)</span></label>
+              </div>
+            </div>
+
+            <div class="card">
+              <h2 data-i18n="otherWagesHead">Other Line 1 Wages / Tips / Combat Pay</h2>
+              <div class="form-grid cols-2">
+                <div class="field"><label data-i18n="l1b">1b. Household Wages (not on W-2)</label><input type="number" step="0.01" data-bind-num="household_wages_not_w2" /></div>
+                <div class="field"><label data-i18n="l1c">1c. Unreported Tips</label><input type="number" step="0.01" data-bind-num="unreported_tips" /></div>
+                <div class="field"><label data-i18n="l1d">1d. Medicaid Waiver (not on W-2)</label><input type="number" step="0.01" data-bind-num="medicaid_waiver_not_w2" /></div>
+                <div class="field"><label data-i18n="l1h">1h. Other Earned Income</label><input type="number" step="0.01" data-bind-num="other_earned_income" /></div>
+              </div>
+              <div class="check-row">
+                <label><input type="checkbox" data-bind-check="elect_combat_pay_eic" /> <span data-i18n="combatEic">Include Nontaxable Combat Pay (1i) in EIC</span></label>
+              </div>
+            </div>
+          </div>
+          <div class="wizard-nav">
+            <button type="button" class="btn-secondary wizard-prev-btn" data-prev-tab="personal" data-i18n="wizPrevBtn">← Previous</button>
+            <button type="button" class="btn-primary wizard-next-btn" data-next-tab="sch1_1a" data-i18n="wizNextBtn">Next Step →</button>
+          </div>
+        </section>
+
+        <!-- TAB 4: SCHEDULE 1 & SCHEDULE 1-A (2026) -->
+        <section class="tab-panel" id="tab-sch1_1a">
+          <div class="section-head">
+            <h1 data-i18n="sch1_1aTitle">Schedule 1 & Schedule 1-A (New 2026 Deductions)</h1>
+          </div>
+
+          <!-- Schedule 1-A Summary & Vehicle Loans -->
+          <div class="card accent-card">
+            <div class="card-head-row">
+              <div>
+                <h2 data-i18n="sch1aLiveHead">2026 Schedule 1-A — Additional Deductions (Feeds Form 1040 Line 13a)</h2>
+                <p class="muted-sm" data-i18n="sch1aSub">Auto-calculated from your W-2/1099 tips & overtime, 1098-VLI vehicle loans, and Date of Birth (Senior 65+).</p>
+              </div>
+              <div class="big-badge mono" id="badgeSch1ATotal">$0</div>
+            </div>
+            <div class="four-mini-cards">
+              <div class="mini-stat"><span data-i18n="s1aTips">Part II: No Tax on Tips</span><strong class="mono" id="s1aTipsVal">$0</strong></div>
+              <div class="mini-stat"><span data-i18n="s1aOT">Part III: No Tax on Overtime</span><strong class="mono" id="s1aOtVal">$0</strong></div>
+              <div class="mini-stat"><span data-i18n="s1aCar">Part IV: Car Loan Interest</span><strong class="mono" id="s1aCarVal">$0</strong></div>
+              <div class="mini-stat"><span data-i18n="s1aSenior">Part V: Seniors 65+ Bonus</span><strong class="mono" id="s1aSeniorVal">$0</strong></div>
+            </div>
+            <p class="muted-sm" style="margin-top:12px" data-i18n="vehicleMovedHint">Manage your Form 1098-VLI vehicle loans under Income &amp; Forms in the left sidebar.</p>
+          </div>
+
+          <div class="two-col">
+            <div class="card">
+              <h2 data-i18n="sch1Part1Head">Schedule 1 Part I — Additional Income</h2>
+              <div class="form-grid cols-2">
+                <div class="field"><label data-i18n="s1_1">1. Taxable State/Local Refunds</label><input type="number" step="0.01" data-bind-num="sch1_taxable_state_refunds" /></div>
+                <div class="field"><label data-i18n="s1_7">7. Unemployment Compensation</label><input type="number" step="0.01" data-bind-num="sch1_unemployment_comp" /></div>
+                <div class="field"><label data-i18n="s1_5">5. Rental / Partnership (Sch E)</label><input type="number" step="0.01" data-bind-num="sch1_rental_partnership_sch_e" /></div>
+                <div class="field"><label data-i18n="s1_6">6. Farm Income / Loss (Sch F)</label><input type="number" step="0.01" data-bind-num="sch1_farm_sch_f" /></div>
+                <div class="field"><label data-i18n="s1_8b">8b. Gambling Winnings (W-2G)</label><input type="number" step="0.01" data-bind-num="sch1_gambling_winnings" /></div>
+                <div class="field"><label data-i18n="s1_8c">8c. Canceled Debt (1099-C)</label><input type="number" step="0.01" data-bind-num="sch1_canceled_debt" /></div>
+                <div class="field"><label data-i18n="s1_8r">8r. Taxable Scholarships (not W-2)</label><input type="number" step="0.01" data-bind-num="sch1_scholarships_not_w2" /></div>
+                <div class="field"><label data-i18n="s1_8z">8z. Other Taxable Income</label><input type="number" step="0.01" data-bind-num="sch1_other_income_8z" /></div>
+              </div>
+            </div>
+
+            <div class="card">
+              <h2 data-i18n="sch1Part2Head">Schedule 1 Part II — Adjustments to Income</h2>
+              <div class="form-grid cols-2">
+                <div class="field"><label data-i18n="s1_11tp">11. Educator Expenses (Taxpayer, max $300)</label><input type="number" step="0.01" data-bind-num="sch1_educator_expenses_taxpayer" /></div>
+                <div class="field"><label data-i18n="s1_11sp">11. Educator Expenses (Spouse, max $300)</label><input type="number" step="0.01" data-bind-num="sch1_educator_expenses_spouse" /></div>
+                <div class="field"><label data-i18n="s1_13">13. HSA Deduction (Form 8889)</label><input type="number" step="0.01" data-bind-num="sch1_hsa_deduction_8889" /></div>
+                <div class="field"><label data-i18n="s1_16">16. SEP / SIMPLE / Qualified Plans</label><input type="number" step="0.01" data-bind-num="sch1_se_retirement_sep_simple" /></div>
+                <div class="field"><label data-i18n="s1_17">17. Self-Employed Health Insurance</label><input type="number" step="0.01" data-bind-num="sch1_se_health_insurance_paid" /></div>
+                <div class="field"><label data-i18n="s1_20tp">20. Traditional IRA Contrib (Taxpayer)</label><input type="number" step="0.01" data-bind-num="sch1_trad_ira_contrib_taxpayer" /></div>
+                <div class="field"><label data-i18n="s1_20sp">20. Traditional IRA Contrib (Spouse)</label><input type="number" step="0.01" data-bind-num="sch1_trad_ira_contrib_spouse" /></div>
+                <div class="field"><label data-i18n="s1_21">21. Student Loan Interest Paid (max $2,500)</label><input type="number" step="0.01" data-bind-num="sch1_student_loan_interest_paid" /></div>
+              </div>
+            </div>
+          </div>
+          <div class="wizard-nav">
+            <button type="button" class="btn-secondary wizard-prev-btn" data-prev-tab="income" data-i18n="wizPrevBtn">← Previous</button>
+            <button type="button" class="btn-primary wizard-next-btn" data-next-tab="deductions" data-i18n="wizNextBtn">Next Step →</button>
+          </div>
+        </section>
+
+        <!-- TAB 5: DEDUCTIONS, CREDITS & PAYMENTS -->
+        <section class="tab-panel" id="tab-deductions">
+          <div class="section-head">
+            <h1 data-i18n="deductionsTitle">Deductions, Credits, Other Taxes & Direct Deposit</h1>
+          </div>
+
+          <div class="two-col">
+            <div class="card">
+              <div class="card-head-row">
+                <h2 data-i18n="stdItemHead">Standard vs. Itemized Deductions & 2026 Charity (Line 12f)</h2>
+                <span id="dedComparisonBadge" class="pill">—</span>
+              </div>
+              <div class="check-row">
+                <label><input type="checkbox" data-bind-check="sch_a_auto_optimize" /> <span data-i18n="autoCompareDed">Auto-pick higher deduction (Standard vs. Schedule A)</span></label>
+                <label><input type="checkbox" data-bind-check="use_itemized_deductions" /> <span data-i18n="useItemized">Force Itemized Deductions (Schedule A)</span></label>
+              </div>
+              <div class="form-grid cols-2">
+                <div class="field"><label data-i18n="itemizedAmt">Manual Schedule A Override (only if detail blank)</label><input type="number" step="0.01" data-bind-num="itemized_deductions_amount" /></div>
+                <div class="field"><label data-i18n="charity12f">12f. Non-Itemizer Cash Charity ($1k/$2k max)</label><input type="number" step="0.01" data-bind-num="non_itemizer_cash_charity" /></div>
+                <div class="field"><label data-i18n="qbiTot">Qualified Business Income (Override/Extra)</label><input type="number" step="0.01" data-bind-num="qualified_business_income_total" /></div>
+                <div class="field"><label data-i18n="disasterLoss">Net Qualified Disaster Loss</label><input type="number" step="0.01" data-bind-num="net_qualified_disaster_loss" /></div>
+              </div>
+            </div>
+
+            <div class="card">
+              <h2 data-i18n="creditsHead">Schedule 3 & Refundable Credits</h2>
+              <div class="form-grid cols-2">
+                <div class="field"><label data-i18n="s3_2">Sch 3 L.2 Child & Dep Care (Form 2441)</label><input type="number" step="0.01" data-bind-num="sch3_child_dep_care_2441" /></div>
+                <div class="field"><label data-i18n="s3_3">Sch 3 L.3 Education Nonref (Form 8863)</label><input type="number" step="0.01" data-bind-num="sch3_education_nonrefundable_8863" /></div>
+                <div class="field"><label data-i18n="s3_4">Sch 3 L.4 Saver's Credit (Form 8880)</label><input type="number" step="0.01" data-bind-num="sch3_savers_credit_8880" /></div>
+                <div class="field"><label data-i18n="aotc29">1040 L.29 Refundable AOTC (Form 8863)</label><input type="number" step="0.01" data-bind-num="aotc_refundable_line29" /></div>
+                <div class="field"><label data-i18n="s3_9">Sch 3 L.9 Net Premium Tax Credit (8962)</label><input type="number" step="0.01" data-bind-num="sch3_net_ptc_8962" /></div>
+                <div class="field"><label data-i18n="s3_10">Sch 3 L.10 Extension Payment (4868)</label><input type="number" step="0.01" data-bind-num="sch3_extension_payment_4868" /></div>
+              </div>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-head-row">
+              <div>
+                <h2 data-i18n="mortgage1098Head">Schedule A Breakdown (Other Itemized Expenses)</h2>
+                <p class="muted-sm" data-i18n="mortgage1098Sub">Your Form 1098 mortgages and Form 1095-A policies are entered in Income &amp; Forms. Add additional Schedule A items below (SALT $40,400 cap, medical, charity) to auto-compare vs. Standard Deduction.</p>
+              </div>
+            </div>
+            <div class="form-grid cols-4">
+              <div class="field"><label data-i18n="saSaltIncome">5a. State/Local Income or Sales Tax</label><input type="number" step="0.01" data-bind-num="sch_a_state_local_income_or_sales_tax" /></div>
+              <div class="field"><label data-i18n="saRealEstate">5b. Real Estate Taxes (outside 1098)</label><input type="number" step="0.01" data-bind-num="sch_a_real_estate_taxes" /></div>
+              <div class="field"><label data-i18n="saPersProp">5c. Personal Property Taxes</label><input type="number" step="0.01" data-bind-num="sch_a_personal_property_taxes" /></div>
+              <div class="field"><label data-i18n="saMedical">1. Medical &amp; Dental Expenses (&gt;7.5% AGI)</label><input type="number" step="0.01" data-bind-num="sch_a_medical_expenses" /></div>
+              <div class="field"><label data-i18n="saNot1098">8b. Mortgage Int. Not on Form 1098</label><input type="number" step="0.01" data-bind-num="sch_a_mortgage_interest_not_1098" /></div>
+              <div class="field"><label data-i18n="saPointsNot1098">8c. Points Not on Form 1098</label><input type="number" step="0.01" data-bind-num="sch_a_points_not_1098" /></div>
+              <div class="field"><label data-i18n="saCharityCash">11. Charity Cash/Check (0.5% AGI floor)</label><input type="number" step="0.01" data-bind-num="sch_a_charity_cash" /></div>
+              <div class="field"><label data-i18n="saCharityNoncash">12. Charity Other Than Cash</label><input type="number" step="0.01" data-bind-num="sch_a_charity_noncash" /></div>
+              <div class="field"><label data-i18n="saInvInt">9. Investment Interest (Form 4952)</label><input type="number" step="0.01" data-bind-num="sch_a_investment_interest" /></div>
+              <div class="field"><label data-i18n="saOtherTaxes">6. Other Deductible Taxes</label><input type="number" step="0.01" data-bind-num="sch_a_other_taxes" /></div>
+              <div class="field"><label data-i18n="saCarryover">14. Prior-Year Charity Carryover</label><input type="number" step="0.01" data-bind-num="sch_a_charity_carryover" /></div>
+              <div class="field"><label data-i18n="saOther17">16/17. Casualty Disaster / Other Sch A</label><input type="number" step="0.01" data-bind-num="sch_a_other_deductions_17z" /></div>
+            </div>
+            <div class="check-row" style="margin-top:8px">
+              <label><input type="checkbox" data-bind-check="sch_a_elect_sales_tax" /> <span data-i18n="saElectSales">Line 5a: Elect general sales tax instead of state income tax</span></label>
+            </div>
+          </div>
+
+          <div class="two-col">
+            <div class="card">
+              <h2 data-i18n="sch2Head">Schedule 2 Taxes & 2026 Estimated Payments</h2>
+              <div class="form-grid cols-2">
+                <div class="field"><label data-i18n="estPaid26">1040 L.26 2026 Estimated Tax Paid</label><input type="number" step="0.01" data-bind-num="estimated_tax_payments_2026" /></div>
+                <div class="field"><label data-i18n="otherWh">1040 L.25c Other Withholding (W-2G/8959)</label><input type="number" step="0.01" data-bind-num="other_withholding_w2g_8959_k1" /></div>
+                <div class="field"><label data-i18n="s2_1a">Sch 2 L.1a Excess APTC Repayment (8962)</label><input type="number" step="0.01" data-bind-num="sch2_excess_aptc_repayment" /></div>
+                <div class="field"><label data-i18n="s2_2">Sch 2 L.2 Alternative Minimum Tax (6251)</label><input type="number" step="0.01" data-bind-num="sch2_amt_6251" /></div>
+                <div class="field"><label data-i18n="apply2027">1040 L.36 Apply Overpayment to 2027</label><input type="number" step="0.01" data-bind-num="apply_overpayment_to_2027" /></div>
+                <div class="field"><label data-i18n="penalty38">1040 L.38 Estimated Tax Penalty</label><input type="number" step="0.01" data-bind-num="estimated_tax_penalty_line38" /></div>
+              </div>
+            </div>
+
+            <div class="card" id="directDepositCard">
+              <h2 data-i18n="ddHead">Direct Deposit (Lines 35b–35d) & Third Party Designee</h2>
+              <div class="form-grid cols-2">
+                <div class="field"><label data-i18n="routingLbl">35b. Routing Number (9 digits)</label><input type="text" maxlength="9" data-bind="routing_number" /></div>
+                <div class="field">
+                  <label data-i18n="acctTypeLbl">35c. Account Type</label>
+                  <div id="accountTypeGroup" class="acct-type-group" role="radiogroup" aria-label="35c Account Type">
+                    <button type="button" class="acct-type-btn" data-acct-type="checking" aria-checked="false">
+                      <span class="acct-box" aria-hidden="true">☐</span>
+                      <span data-i18n="checking">Checking</span>
+                    </button>
+                    <button type="button" class="acct-type-btn" data-acct-type="savings" aria-checked="false">
+                      <span class="acct-box" aria-hidden="true">☐</span>
+                      <span data-i18n="savings">Savings</span>
+                    </button>
+                  </div>
+                </div>
+                <div class="field span-2"><label data-i18n="acctNumLbl">35d. Account Number</label><input type="text" maxlength="17" data-bind="account_number" /></div>
+              </div>
+              <div class="check-row">
+                <label><input type="checkbox" data-bind-check="third_party_designee" /> <span data-i18n="designeeYes">Authorize Third Party Designee</span></label>
+              </div>
+              <div class="form-grid cols-3">
+                <div class="field"><label data-i18n="desName">Designee Name</label><input type="text" data-bind="third_party_name" /></div>
+                <div class="field"><label data-i18n="desPhone">Phone</label><input type="text" data-bind="third_party_phone" /></div>
+                <div class="field"><label data-i18n="desPin">5-digit PIN</label><input type="text" maxlength="5" data-bind="third_party_pin" /></div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Sign Here Section -->
+          <div class="card" id="signaturesCard">
+            <h2 data-i18n="signHead">Sign Here — Signature & Date (Printed on Form 1040 & W-4)</h2>
+            <p class="muted-sm" style="margin-bottom:12px" data-i18n="signDesc">Draw your signature below or type your full name, then set the date. Both will be stamped cleanly onto the generated Form 1040 PDF.</p>
+            <div class="two-col">
+              <div class="sign-box">
+                <div class="card-head-row" style="margin-bottom:6px">
+                  <strong data-i18n="tpSignLbl">Primary Taxpayer Signature</strong>
+                  <div class="btn-row">
+                    <button type="button" class="btn-ghost-sm sign-today-btn" data-date-field="tp_signature_date" data-i18n="todayBtn">Today</button>
+                    <button type="button" class="btn-danger-sm sign-clear-btn" data-target="tp" data-i18n="clearBtn">Clear</button>
+                  </div>
+                </div>
+                <canvas id="tpSignCanvas" class="sign-canvas" width="380" height="90"></canvas>
+                <div class="form-grid cols-2" style="margin-top:8px">
+                  <div class="field"><label data-i18n="typedSignLbl">Or Type Signature</label><input type="text" data-bind="tp_signature_text" placeholder="Alex M Rivera" /></div>
+                  <div class="field"><label data-i18n="signDateLbl">Date</label><input type="date" min="1900-01-01" max="2099-12-31" data-bind="tp_signature_date" /></div>
+                </div>
+              </div>
+
+              <div class="sign-box">
+                <div class="card-head-row" style="margin-bottom:6px">
+                  <strong data-i18n="spSignLbl">Spouse Signature (If Joint / MFJ)</strong>
+                  <div class="btn-row">
+                    <button type="button" class="btn-ghost-sm sign-today-btn" data-date-field="sp_signature_date" data-i18n="todayBtn">Today</button>
+                    <button type="button" class="btn-danger-sm sign-clear-btn" data-target="sp" data-i18n="clearBtn">Clear</button>
+                  </div>
+                </div>
+                <canvas id="spSignCanvas" class="sign-canvas" width="380" height="90"></canvas>
+                <div class="form-grid cols-2" style="margin-top:8px">
+                  <div class="field"><label data-i18n="typedSignLbl">Or Type Signature</label><input type="text" data-bind="sp_signature_text" placeholder="Jamie L Rivera" /></div>
+                  <div class="field"><label data-i18n="signDateLbl">Date</label><input type="date" min="1900-01-01" max="2099-12-31" data-bind="sp_signature_date" /></div>
+                </div>
+              </div>
+            </div>
+            <div class="muted-sm" style="margin-top:10px" data-i18n="signPaperNote">Tip: If you mail a paper copy to the IRS by post, the IRS normally recommends signing in original ink; digital signatures on the PDF are ideal for electronic records or Form W-4 copies.</div>
+          </div>
+          <div class="wizard-nav">
+            <button type="button" class="btn-secondary wizard-prev-btn" data-prev-tab="sch1_1a" data-i18n="wizPrevBtn">← Previous</button>
+            <button type="button" class="btn-primary wizard-next-btn" data-next-tab="inspector" data-i18n="wizNextBtn">Next Step →</button>
+          </div>
+        </section>
+
+        <!-- TAB 6: LINE-BY-LINE INSPECTOR -->
+        <section class="tab-panel" id="tab-inspector">
+          <div class="section-head">
+            <div>
+              <h1 data-i18n="inspectorTitle">2026 Form 1040 & Schedules — Complete Line-by-Line Breakdown</h1>
+              <p class="muted" id="taxRateBadgeRow"></p>
+            </div>
+            <div class="btn-row">
+              <button type="button" class="btn-primary irs-freefile-open-btn" data-i18n="openFreeFileBtn">🚀 Open IRS Free File (E-File Free)</button>
+              <button type="button" class="btn-secondary irs-ippin-open-btn" data-i18n="openIpPinBtn">🔐 Get / View IP PIN</button>
+              <button type="button" class="btn-secondary irs-open-btn" data-i18n="openIrsLinkBtn">🌐 Open IRS.gov Form 1040</button>
+            </div>
+          </div>
+
+          <div class="card freefile-card" id="inspectorFreeFileCard">
+            <div class="card-head-row" style="margin-bottom:8px">
+              <div>
+                <h2 style="margin:0 0 4px 0" data-i18n="freeFileCardHead">🚀 Ready to E-File Free on IRS.gov? (Step-by-Step Helper)</h2>
+                <p class="muted-sm" id="freeFileAgiAdvice" style="margin:0"></p>
+              </div>
+              <div class="btn-row">
+                <button type="button" id="btnToggleFreeFileGuide" class="btn-secondary" style="padding:6px 12px;font-size:12px" data-i18n="freeFileGuideToggleBtn">📖 5-Step E-File Guide</button>
+              </div>
+            </div>
+            <div id="freeFileActiveFormsRow" class="freefile-forms-pill-row"></div>
+            <div id="freeFileMiniGuide" class="freefile-guide hidden">
+              <ol class="freefile-steps">
+                <li data-i18n="ffStep1">Always enter through <strong>IRS.gov/freefile</strong> (never directly via commercial partner websites) to keep federal e-file $0.</li>
+                <li data-i18n="ffStep2">Pick <strong>Free File Guided Software</strong> (if your AGI qualifies) or <strong>Free File Fillable Forms</strong> (100% free at ANY AGI, line-by-line electronic 1040).</li>
+                <li data-i18n="ffStep3">Create/sign in on the IRS portal and add only the active forms listed above (Form 1040 + your active Schedules). Note: Fillable Forms covers federal IRS only, not state/PR returns.</li>
+                <li data-i18n="ffStep4">Use the <strong>📋 Copy</strong> buttons on each line below to copy clean numbers straight from TaxPrep 2026 into your browser (plus bank routing/account 35b–35d if receiving a refund).</li>
+                <li data-i18n="ffStep5">To sign electronically on the IRS portal, have your <strong>Prior-Year AGI</strong> (from your IRS Online Account) or your 6-digit <strong>IP PIN</strong> ready (click 🔐 Get / View IP PIN above if you need one).</li>
+              </ol>
+            </div>
+          </div>
+
+          <div class="subtabs" id="inspectorSubtabs">
+            <button class="subtab active" data-subtab="f1040">Form 1040</button>
+            <button class="subtab" data-subtab="scha">Schedule A</button>
+            <button class="subtab" data-subtab="schc">Schedule C</button>
+            <button class="subtab" data-subtab="schd">Schedule D</button>
+            <button class="subtab" data-subtab="schse">Schedule SE</button>
+            <button class="subtab" data-subtab="sch1">Schedule 1</button>
+            <button class="subtab" data-subtab="sch1a">Schedule 1-A</button>
+            <button class="subtab" data-subtab="sch2">Schedule 2</button>
+            <button class="subtab" data-subtab="sch3">Schedule 3</button>
+            <button class="subtab" data-subtab="f8962">Form 8962 (1095-A)</button>
+          </div>
+          <div class="card table-card">
+            <table class="ledger-table" id="ledgerTable">
+              <thead>
+                <tr>
+                  <th style="width:90px" data-i18n="colLine">Line</th>
+                  <th data-i18n="colDesc">Official IRS Description</th>
+                  <th style="width:150px; text-align:right" data-i18n="colAmt">Amount (USD)</th>
+                  <th style="width:74px; text-align:center" data-i18n="colCopy">Copy</th>
+                </tr>
+              </thead>
+              <tbody id="ledgerBody"></tbody>
+            </table>
+          </div>
+          <div class="wizard-nav">
+            <button type="button" class="btn-secondary wizard-prev-btn" data-prev-tab="deductions" data-i18n="wizPrevBtn">← Previous</button>
+            <button type="button" class="btn-primary wizard-next-btn" data-next-tab="w4_es" data-i18n="wizNextBtn">Next Step →</button>
+          </div>
+        </section>
+
+        <!-- TAB 7: W-4 & 1040-ES PLANNER -->
+        <section class="tab-panel" id="tab-w4_es">
+          <div class="section-head">
+            <h1 data-i18n="w4esTitle">2026 Form W-4 Withholding & Form 1040-ES Quarterly Estimated Tax</h1>
+          </div>
+          <div class="two-col">
+            <div class="card">
+              <div class="card-head-row">
+                <h2 data-i18n="w4Head">2026 Form W-4 Calculator</h2>
+                <button class="btn-secondary export-trigger" data-target="w4" data-i18n="dlW4Btn">Export W-4 PDF</button>
+              </div>
+              <div class="form-grid cols-2">
+                <div class="field"><label data-i18n="w4Job1">Highest-Paying Job Annual Wages</label><input type="number" data-bind-num="w4_job1_annual_wages" /></div>
+                <div class="field"><label data-i18n="w4Job2">2nd Job / Spouse Annual Wages</label><input type="number" data-bind-num="w4_job2_annual_wages" /></div>
+                <div class="field"><label data-i18n="w4Job3">3rd Job Annual Wages (Optional)</label><input type="number" data-bind-num="w4_job3_annual_wages" /></div>
+                <div class="field"><label data-i18n="w4Periods">Pay Periods Per Year (26=Biweekly)</label><input type="number" data-bind-int="w4_pay_periods_per_year" /></div>
+                <div class="field"><label data-i18n="w4Step4a">Step 4(a) Non-Job Other Income</label><input type="number" data-bind-num="w4_other_income_step4a" /></div>
+                <div class="field"><label data-i18n="w4Step4c">Step 4(c) Extra Voluntary / Period</label><input type="number" data-bind-num="w4_extra_withholding_step4c" /></div>
+              </div>
+              <div class="check-row">
+                <label><input type="checkbox" data-bind-check="w4_two_jobs_only_checkbox" /> <span data-i18n="w4Step2c">Step 2(c) Checkbox (2 similar-pay jobs)</span></label>
+                <label><input type="checkbox" data-bind-check="w4_exempt" /> <span data-i18n="w4Exempt">Claim Exempt</span></label>
+              </div>
+              <div id="w4ResultsBox" class="summary-kv"></div>
+            </div>
+
+            <div class="card">
+              <div class="card-head-row">
+                <h2 data-i18n="esHead">2026 Form 1040-ES & Payment Vouchers</h2>
+                <button class="btn-secondary export-trigger" data-target="1040es" data-i18n="dlEsBtn">Export 1040-ES PDF</button>
+              </div>
+              <div class="form-grid cols-2">
+                <div class="field"><label data-i18n="esPriorTax">2025 Prior Year Total Tax</label><input type="number" data-bind-num="es_prior_year_2025_tax" /></div>
+                <div class="field"><label data-i18n="esPriorAgi">2025 Prior Year AGI (110% if &gt;$150k)</label><input type="number" data-bind-num="es_prior_year_2025_agi" /></div>
+                <div class="field"><label data-i18n="esOverpay">2025 Overpayment Applied to 2026</label><input type="number" data-bind-num="es_2025_overpayment_applied" /></div>
+                <div class="field check-stack">
+                  <label><input type="checkbox" data-bind-check="es_farming_or_fishing" /> <span data-i18n="esFarm">Qualified Farmer / Fisherman (66⅔%)</span></label>
+                </div>
+              </div>
+              <div id="esVouchersBox" class="summary-kv"></div>
+            </div>
+          </div>
+
+          <div class="two-col" style="margin-top:16px">
+            <div class="card">
+              <div class="card-head-row">
+                <h2 data-i18n="f4868Head">Form 4868 — Filing Extension (Oct 15)</h2>
+                <button class="btn-secondary export-trigger" data-target="4868" data-i18n="dl4868Btn">Export 4868 PDF</button>
+              </div>
+              <div class="form-grid cols-2">
+                <div class="field span-2">
+                  <label data-i18n="f4868PayingLbl">Line 7: Amount You Are Paying Now with Extension ($)</label>
+                  <input type="number" data-bind-num="f4868_amount_paying" />
+                </div>
+              </div>
+              <div class="check-row">
+                <label><input type="checkbox" data-bind-check="f4868_out_of_country" /> <span data-i18n="f4868OutCountry">Line 8: Out of country U.S. citizen/resident</span></label>
+                <label><input type="checkbox" data-bind-check="f4868_form_1040nr_no_withholding" /> <span data-i18n="f4868NrNoWh">Line 9: Form 1040-NR without wage withholding</span></label>
+              </div>
+              <div id="f4868SummaryBox" class="summary-kv"></div>
+            </div>
+
+            <div class="card">
+              <div class="card-head-row">
+                <h2 data-i18n="f9465Head">Form 9465 — Installment Agreement (Monthly Plan)</h2>
+                <button class="btn-secondary export-trigger" data-target="9465" data-i18n="dl9465Btn">Export 9465 PDF</button>
+              </div>
+              <div class="form-grid cols-2">
+                <div class="field"><label data-i18n="f9465FormsLbl">Form(s) Covered</label><input type="text" data-bind="f9465_forms_text" placeholder="Form 1040" /></div>
+                <div class="field"><label data-i18n="f9465InitPayLbl">Line 8: Initial Payment Enclosed ($)</label><input type="number" data-bind-num="f9465_initial_payment_line8" /></div>
+                <div class="field"><label data-i18n="f9465MonthlyLbl">Line 10: Proposed Monthly Payment ($)</label><input type="number" data-bind-num="f9465_monthly_payment_line10" /></div>
+                <div class="field"><label data-i18n="f9465DayLbl">Line 11: Monthly Due Day (1–28)</label><input type="number" min="1" max="28" data-bind-int="f9465_payment_day_line11" /></div>
+                <div class="field"><label data-i18n="f9465BestTimeLbl">Line 3: Best Time to Call (Home)</label><input type="text" data-bind="f9465_best_time_home_3" placeholder="e.g. 6pm-8pm" /></div>
+                <div class="field"><label data-i18n="f9465WorkPhoneLbl">Line 4: Work Phone (Optional)</label><input type="text" data-bind="f9465_work_phone_4" /></div>
+                <div class="field"><label data-i18n="f9465RoutingLbl">Line 12a: Routing # (Direct Debit)</label><input type="text" maxlength="9" data-bind="f9465_routing_12a" placeholder="9 digits (optional)" /></div>
+                <div class="field"><label data-i18n="f9465AccountLbl">Line 12b: Checking Account #</label><input type="text" maxlength="17" data-bind="f9465_account_12b" placeholder="Account # (optional)" /></div>
+              </div>
+              <div class="check-row">
+                <label><input type="checkbox" data-bind-check="f9465_new_address_1b" /> <span data-i18n="f9465NewAddrLbl">Line 1b: New address since last return</span></label>
+                <label><input type="checkbox" data-bind-check="f9465_low_income_12c" /> <span data-i18n="f9465LowIncomeLbl">Line 12c: Low-income fee waiver</span></label>
+              </div>
+              <div id="f9465SummaryBox" class="summary-kv"></div>
+            </div>
+          </div>
+          <div class="wizard-nav">
+            <button type="button" class="btn-secondary wizard-prev-btn" data-prev-tab="inspector" data-i18n="wizPrevBtn">← Previous</button>
+            <button type="button" class="btn-primary wizard-next-btn" data-next-tab="export" data-i18n="wizNextBtn">Next Step →</button>
+          </div>
+        </section>
+
+        <!-- TAB 8: OFFICIAL PDF EXPORT -->
+        <section class="tab-panel" id="tab-export">
+          <div class="section-head">
+            <div>
+              <h1 data-i18n="exportTitle">Generate Official Filled 2026 IRS PDFs</h1>
+              <p class="muted" data-i18n="exportDesc">Stamped directly onto the official 2026 IRS PDF templates using exact field coordinates. Choose the complete filing packet or any individual form.</p>
+            </div>
+            <button id="btnOpenExports" class="btn-secondary" data-i18n="openFolderBtn">Open Exports Folder</button>
+          </div>
+
+          <!-- Pre-Export Readiness Checklist -->
+          <div class="card checklist-card">
+            <div class="card-head-row" style="margin-bottom:4px">
+              <div>
+                <h2 style="margin:0" data-i18n="chkHead">Pre-Export Readiness Checklist</h2>
+                <p class="muted-sm" style="margin:2px 0 0 0" data-i18n="chkSub">Quick automated check before generating your final IRS Form 1040 PDFs.</p>
+              </div>
+              <span id="readinessBadge" class="pill">—</span>
+            </div>
+            <div id="readinessChecklist" class="checklist-items"></div>
+          </div>
+
+          <div class="export-grid">
+            <div class="card export-hero">
+              <div class="export-badge">RECOMMENDED</div>
+              <h2 data-i18n="pktTitle">Complete 2026 Federal Return Packet</h2>
+              <p class="muted-sm" data-i18n="pktDesc">Form 1040 (pp. 1–2) + all applicable Schedules (1, 1-A, 2, 3) merged in IRS Attachment Sequence order.</p>
+              <div class="btn-row" style="margin-top:14px">
+                <button class="btn-primary export-trigger" data-target="packet" data-i18n="genPacketBtn">Save & Open Return Packet</button>
+                <button class="btn-secondary export-trigger" data-target="packet_all" data-i18n="genPacketAllBtn">Include All Schedules</button>
+              </div>
+            </div>
+
+            <div class="card export-item">
+              <h3>Form 1040 (2026)</h3>
+              <p class="muted-sm" data-i18n="f1040Desc">U.S. Individual Income Tax Return (Pages 1 & 2).</p>
+              <button class="btn-secondary export-trigger" data-target="1040" data-i18n="generatePdfBtn">Generate PDF</button>
+            </div>
+            <div class="card export-item">
+              <h3>Schedule A (Form 1040)</h3>
+              <p class="muted-sm" data-i18n="saDesc">Itemized Deductions (Form 1098 Mortgage, SALT, Medical, Charity).</p>
+              <button class="btn-secondary export-trigger" data-target="schedule_a" data-i18n="generatePdfBtn">Generate PDF</button>
+            </div>
+            <div class="card export-item">
+              <h3>Schedule C (Form 1040)</h3>
+              <p class="muted-sm" data-i18n="schcDesc">Profit or Loss From Business (1099-NEC/K &amp; Detailed Expenses).</p>
+              <button class="btn-secondary export-trigger" data-target="schedule_c" data-i18n="generatePdfBtn">Generate PDF</button>
+            </div>
+            <div class="card export-item">
+              <h3>Schedule D (Form 1040)</h3>
+              <p class="muted-sm" data-i18n="schdDesc">Capital Gains and Losses (Form 1099-B, Carryovers &amp; Net Gain/Loss).</p>
+              <button class="btn-secondary export-trigger" data-target="schedule_d" data-i18n="generatePdfBtn">Generate PDF</button>
+            </div>
+            <div class="card export-item">
+              <h3>Schedule SE (Form 1040)</h3>
+              <p class="muted-sm" data-i18n="schseDesc">Self-Employment Tax (15.3% Social Security &amp; Medicare on Net Profit).</p>
+              <button class="btn-secondary export-trigger" data-target="schedule_se" data-i18n="generatePdfBtn">Generate PDF</button>
+            </div>
+            <div class="card export-item">
+              <h3>Schedule 1 (Form 1040)</h3>
+              <p class="muted-sm" data-i18n="s1Desc">Additional Income and Adjustments to Income.</p>
+              <button class="btn-secondary export-trigger" data-target="schedule_1" data-i18n="generatePdfBtn">Generate PDF</button>
+            </div>
+            <div class="card export-item">
+              <h3>Schedule 1-A (Form 1040)</h3>
+              <p class="muted-sm" data-i18n="s1aDesc">Tips, Overtime, Car Loan Interest & Seniors 65+ Deductions.</p>
+              <button class="btn-secondary export-trigger" data-target="schedule_1a" data-i18n="generatePdfBtn">Generate PDF</button>
+            </div>
+            <div class="card export-item">
+              <h3>Schedule 2 (Form 1040)</h3>
+              <p class="muted-sm" data-i18n="s2Desc">Additional Taxes (SE Tax, NIIT, Addl Medicare, Early IRA).</p>
+              <button class="btn-secondary export-trigger" data-target="schedule_2" data-i18n="generatePdfBtn">Generate PDF</button>
+            </div>
+            <div class="card export-item">
+              <h3>Schedule 3 (Form 1040)</h3>
+              <p class="muted-sm" data-i18n="s3Desc">Additional Credits and Payments (FTC, Excess SS, etc.).</p>
+              <button class="btn-secondary export-trigger" data-target="schedule_3" data-i18n="generatePdfBtn">Generate PDF</button>
+            </div>
+            <div class="card export-item">
+              <h3>Form 8962 (2026)</h3>
+              <p class="muted-sm" data-i18n="f8962Desc">Premium Tax Credit reconciliation from Form(s) 1095-A.</p>
+              <button class="btn-secondary export-trigger" data-target="8962" data-i18n="generatePdfBtn">Generate PDF</button>
+            </div>
+            <div class="card export-item">
+              <h3>Form W-4 (2026)</h3>
+              <p class="muted-sm" data-i18n="w4Desc">Employee's Withholding Certificate filled for your employer.</p>
+              <button class="btn-secondary export-trigger" data-target="w4" data-i18n="generatePdfBtn">Generate PDF</button>
+            </div>
+            <div class="card export-item">
+              <h3>Form 1040-ES (2026)</h3>
+              <p class="muted-sm" data-i18n="esDesc">2026 Estimated Tax Worksheet & Payment Vouchers 1–4.</p>
+              <button class="btn-secondary export-trigger" data-target="1040es" data-i18n="generatePdfBtn">Generate PDF</button>
+            </div>
+            <div class="card export-item">
+              <h3>Form 4868 (Extension)</h3>
+              <p class="muted-sm" data-i18n="f4868Desc">Automatic 6-month extension to file Form 1040 (until October 15).</p>
+              <button class="btn-secondary export-trigger" data-target="4868" data-i18n="generatePdfBtn">Generate PDF</button>
+            </div>
+            <div class="card export-item">
+              <h3>Form 9465 (Payment Plan)</h3>
+              <p class="muted-sm" data-i18n="f9465Desc">Monthly IRS Installment Agreement Request prefilled from Form 1040.</p>
+              <button class="btn-secondary export-trigger" data-target="9465" data-i18n="generatePdfBtn">Generate PDF</button>
+            </div>
+            <div class="card export-hero export-waiver-card">
+              <div class="card-head-row" style="margin-bottom:4px">
+                <div>
+                  <div class="export-badge" data-i18n="waiverBadge">BILINGUAL EN + ES</div>
+                  <h2 style="margin:6px 0 4px 0" data-i18n="waiverCardTitle">Unpaid Assistance &amp; Liability Waiver (PDF)</h2>
+                  <p class="muted-sm" data-i18n="waiverCardDesc">Ready-to-sign bilingual agreement (English + Spanish) when assisting another person with Form 1040. Confirms free technical help (non-CPA), 100% taxpayer verification duty, and corroboration with a licensed CPA before filing.</p>
+                </div>
+                <button type="button" class="btn-primary waiver-open-modal-btn" data-i18n="waiverOpenBtn">🛡️ Generate Waiver PDF</button>
+              </div>
+            </div>
+            <div class="card export-hero export-portal-card">
+              <div class="card-head-row" style="margin-bottom:8px">
+                <div>
+                  <h2 style="margin:0" data-i18n="irsPortalHead">Official IRS Filing, Free File &amp; IP PIN Links (irs.gov)</h2>
+                  <p class="muted-sm" data-i18n="irsPortalDesc">After reviewing your Form 1040, go straight to IRS Free File to submit electronically for free, request an IP PIN, or view official Form 1040 instructions:</p>
+                </div>
+                <div class="btn-row">
+                  <button type="button" class="btn-primary irs-freefile-open-btn" data-i18n="openFreeFileBtn">🚀 Open IRS Free File (E-File Free)</button>
+                  <button type="button" class="btn-secondary irs-ippin-open-btn" data-i18n="openIpPinBtn">🔐 Get / View IP PIN</button>
+                  <button type="button" id="btnCopyFreeFileLink" class="btn-secondary" data-i18n="copyFreeFileLinkBtn">📋 Copy Free File Link</button>
+                  <button type="button" class="btn-secondary irs-open-btn" data-i18n="openIrsLinkBtn">🌐 Open IRS.gov Form 1040</button>
+                </div>
+              </div>
+              <div class="mono muted-sm irs-url-box">Free File: https://www.irs.gov/freefile &nbsp;•&nbsp; IP PIN: https://www.irs.gov/identity-theft-fraud-scams/get-an-identity-protection-pin</div>
+            </div>
+          </div>
+        </section>
+      </main>
+    </div>
+  </div>
+
+  <!-- Modal for Creating a New Return Profile -->
+  <div id="newProfileModal" class="modal-backdrop hidden">
+    <div class="modal" style="width:440px">
+      <div class="modal-head">
+        <h2 data-i18n="newProfileTitle">New Tax Return Profile</h2>
+        <button id="btnCloseNewProfile" class="btn-ghost-sm">✕</button>
+      </div>
+      <div class="modal-body">
+        <div class="form-grid" style="grid-template-columns:1fr">
+          <div class="field">
+            <label data-i18n="profileNameLbl">Profile Name</label>
+            <input type="text" id="newProfileNameInput" value="2026 Return" />
+          </div>
+          <div class="field">
+            <label data-i18n="taxYearLbl">Tax Year (IRS Rules)</label>
+            <select id="newProfileTaxYearSelect">
+              <option value="2026">2026</option>
+              <option value="2027">2027 (Provisional)</option>
+            </select>
+          </div>
+          <div class="field">
+            <label data-i18n="filingStatusLbl">Filing Status (Form 1040)</label>
+            <select id="newProfileFsSelect">
+              <option value="single" data-i18n="fsSingle">Single</option>
+              <option value="mfj" data-i18n="fsMfj">Married Filing Jointly (MFJ)</option>
+              <option value="mfs" data-i18n="fsMfs">Married Filing Separately (MFS)</option>
+              <option value="hoh" data-i18n="fsHoh">Head of Household (HOH)</option>
+              <option value="qss" data-i18n="fsQss">Qualifying Surviving Spouse (QSS)</option>
+            </select>
+          </div>
+        </div>
+      </div>
+      <div class="modal-foot">
+        <button id="btnCancelNewProfile" class="btn-secondary" data-i18n="cancelBtn">Cancel</button>
+        <button id="btnConfirmNewProfile" class="btn-primary" data-i18n="createBtn">Create Profile</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal for Reviewing Extracted Document Fields -->
+  <div id="extractModal" class="modal-backdrop hidden">
+    <div class="modal modal-extract">
+      <div class="modal-head">
+        <h2 id="modalTitle">Extracted Fields</h2>
+        <button id="btnCloseModal" class="btn-ghost-sm">✕</button>
+      </div>
+      <div id="modalBody" class="modal-body"></div>
+      <div class="modal-foot">
+        <button id="btnModalClear" type="button" class="btn-secondary" style="margin-right:auto" data-i18n="clearFieldsBtn">Clear Fields</button>
+        <button id="btnModalCancel" type="button" class="btn-secondary" data-i18n="cancelBtn">Cancel</button>
+        <button id="btnModalMarkReviewed" type="button" class="btn-reviewed" data-i18n="markReviewedBtn">✓ Mark Reviewed (Manual)</button>
+        <button id="btnModalApply" type="button" class="btn-primary" data-i18n="applyDocBtn">Apply to Tax Return</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal for Step-by-Step User Guide -->
+  <div id="guideModal" class="modal-backdrop hidden">
+    <div class="modal modal-wide">
+      <div class="modal-head">
+        <div>
+          <h2 data-i18n="guideTitle" style="margin:0">How to Use TaxPrep 2026 Step-by-Step</h2>
+          <p class="muted-sm" data-i18n="guideSubtitle">Follow the left sidebar buttons from top to bottom to complete your 2026 return.</p>
+        </div>
+        <button id="btnCloseGuide" class="btn-ghost-sm">✕</button>
+      </div>
+      <div id="guideBody" class="modal-body"></div>
+      <div class="modal-foot">
+        <button id="btnDoneGuide" class="btn-primary" data-i18n="closeBtn">Close</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal for Common 1040 FAQs (5 Filing Statuses) -->
+  <div id="faqModal" class="modal-backdrop hidden">
+    <div class="modal modal-wide">
+      <div class="modal-head">
+        <div>
+          <h2 data-i18n="faqTitle" style="margin:0">Frequently Asked Questions — 2026 Form 1040</h2>
+          <p class="muted-sm" data-i18n="faqSubtitle">Answers covering all 5 filing statuses based on the 2026 IRS Form 1040 Instructions.</p>
+        </div>
+        <button id="btnCloseFaq" class="btn-ghost-sm">✕</button>
+      </div>
+      <div class="modal-body">
+        <div class="faq-filters" id="faqFilters">
+          <button class="faq-pill active" data-status="all" data-i18n="faqAll">All (5 Statuses)</button>
+          <button class="faq-pill" data-status="single">Single</button>
+          <button class="faq-pill" data-status="mfj">MFJ</button>
+          <button class="faq-pill" data-status="mfs">MFS</button>
+          <button class="faq-pill" data-status="hoh">HOH</button>
+          <button class="faq-pill" data-status="qss">QSS</button>
+          <button class="faq-pill" data-status="dates" data-i18n="faqDates">IRS Dates &amp; Links</button>
+        </div>
+        <div id="faqList" class="faq-list"></div>
+        <div class="disclaimer-banner" data-i18n="faqDisclaimer">
+          Informational guide based on 2026 IRS draft instructions. Not a substitute for advice from a licensed CPA or tax professional.
+        </div>
+      </div>
+      <div class="modal-foot">
+        <button id="btnDoneFaq" class="btn-primary" data-i18n="closeBtn">Close</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal for Bilingual Liability Waiver PDF -->
+  <div id="waiverModal" class="modal-backdrop hidden">
+    <div class="modal" style="width:480px">
+      <div class="modal-head">
+        <div>
+          <h2 data-i18n="waiverModalTitle" style="margin:0">Bilingual Liability Waiver PDF</h2>
+          <p class="muted-sm" data-i18n="waiverModalSub">Includes English (p. 1) &amp; Español (p. 2) prefilled from the active return.</p>
+        </div>
+        <button id="btnCloseWaiver" class="btn-ghost-sm">✕</button>
+      </div>
+      <div class="modal-body">
+        <div class="form-grid" style="grid-template-columns:1fr">
+          <div class="field">
+            <label for="waiverAssistantNameInput" data-i18n="waiverAsstLbl">Your Full Name as Unpaid Technical Assistant (Optional)</label>
+            <input type="text" id="waiverAssistantNameInput" placeholder="e.g. Juan Pérez / Leave blank to write on paper" />
+          </div>
+          <div class="disclaimer-banner" style="margin-top:4px" data-i18n="waiverLegalNote">
+            Unpaid technical software help only: never charge a fee or compensation without an active IRS PTIN. The taxpayer remains 100% responsible for reviewing Form 1040 and corroborating it with a licensed CPA before IRS submission.
+          </div>
+        </div>
+      </div>
+      <div class="modal-foot">
+        <button id="btnCancelWaiver" class="btn-secondary" data-i18n="cancelBtn">Cancel</button>
+        <button id="btnConfirmWaiver" class="btn-primary" data-i18n="waiverGenerateBtn">Generate Bilingual Waiver PDF</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal for IRS Payment Plan & Extension Options (when Balance Due > 0) -->
+  <div id="irsPaymentModal" class="modal-backdrop hidden">
+    <div class="modal" style="width:740px; max-width:94vw; max-height:88vh; display:flex; flex-direction:column;">
+      <div class="modal-head">
+        <div>
+          <h2 data-i18n="irsPayModalTitle" style="margin:0">IRS Payment Plans &amp; Balance Due Options</h2>
+          <p class="muted-sm" data-i18n="irsPayModalSub">What to do if you cannot pay the full amount due by the April IRS deadline.</p>
+        </div>
+        <button id="btnCloseIrsPay" class="btn-ghost-sm">✕</button>
+      </div>
+      <div class="modal-body" style="overflow-y:auto;">
+        <div id="irsPayModalAmountBanner" class="alert-box alert-owe" style="margin-bottom:12px;"></div>
+
+        <div class="pay-opt-card pay-opt-highlight">
+          <h4 data-i18n="irsPayRuleTitle">Critical Rule: Filing Extension (Form 4868) ≠ Payment Extension</h4>
+          <p data-i18n="irsPayRuleBody">Filing Form 4868 gives 6 extra months to FILE (to October 15), NOT extra time to PAY. Taxes are still due on the April deadline (April 15 after the tax year). File your 1040 or Form 4868 on time anyway: the Failure-to-File penalty is 5% per month (up to 25%), while Failure-to-Pay is 0.5% per month (drops to 0.25%/mo on an approved payment plan) plus daily interest. Pay as much as you can upfront.</p>
+        </div>
+
+        <div class="pay-opt-card">
+          <h4 data-i18n="irsPayShortTitle">Option 1: Short-Term Payment Plan — Up to 180 Days Extra</h4>
+          <p data-i18n="irsPayShortBody">If you can pay the full balance within 180 days after the April due date and owe less than $100,000 combined (tax + penalties + interest), you can request a Short-Term Payment Plan at IRS.gov/payments (Online Payment Agreement) or by phone. Setup fee: $0 (interest and the 0.5%/mo penalty continue until paid in full; Form 9465 is not needed).</p>
+        </div>
+
+        <div class="pay-opt-card">
+          <h4 data-i18n="irsPayLongTitle">Option 2: Monthly Payment Plan (Installment Agreement) &amp; How to Submit Form 9465</h4>
+          <p data-i18n="irsPayLongBody">If you need more than 180 days (up to 72+ months) and owe $50,000 or less with all returns filed, two ways exist: (A) DIGITAL / ONLINE (fastest &amp; lowest fee): Apply directly at IRS Online Payment Agreement (irs.gov/payments) without mailing paper, or e-file Form 9465 attached to your electronic 1040 — Direct Debit lowers or waives setup fees for qualifying low-income taxpayers. (B) PAPER / MAIL: Complete IRS Form 9465 (Installment Agreement Request), sign it, and attach it to the front of your printed Form 1040 when mailing, or mail it separately to the address in Form 9465 instructions.</p>
+        </div>
+
+        <div class="pay-opt-card">
+          <h4 data-i18n="irsPayHardshipTitle">Option 3: Severe Hardship (Form 1127) &amp; Relief Programs</h4>
+          <p data-i18n="irsPayHardshipBody">If paying on time would cause undue financial hardship (severe loss, not routine inconvenience), you may mail Form 1127 with full financial proof to request up to 6 months extra (interest still accrues). If you still cannot afford monthly payments, contact the IRS about Currently Not Collectible (CNC) status or an Offer in Compromise (Form 656).</p>
+        </div>
+
+        <div class="pay-opt-card" style="background:#eff6ff; border-color:#93c5fd;">
+          <h4 style="color:#1e3a8a; margin-bottom:8px;" data-i18n="irsPayAppActionsLbl">Fill &amp; Download Official Forms Directly in This App</h4>
+          <div class="btn-row">
+            <button type="button" id="btnModalExport9465" class="btn-primary" data-i18n="irsPayGen9465Btn">Generate Filled Form 9465 PDF</button>
+            <button type="button" id="btnModalExport4868" class="btn-secondary" data-i18n="irsPayGen4868Btn">Generate Filled Form 4868 PDF</button>
+            <button type="button" id="btnModalJumpW4Es" class="btn-secondary" data-i18n="irsPayEditPlannerBtn">Edit Plan Fields in Planner →</button>
+          </div>
+        </div>
+
+        <div class="btn-row" style="margin-top:8px;">
+          <button type="button" class="btn-primary irs-pay-ext-btn" data-url="https://www.irs.gov/payments/online-payment-agreement-application" data-i18n="irsPayBtnOpa">Open IRS Online Payment Agreement ↗</button>
+          <button type="button" class="btn-secondary irs-pay-ext-btn" data-url="https://www.irs.gov/pub/irs-pdf/f9465.pdf" data-i18n="irsPayBtn9465">Download Official Form 9465 (PDF) ↗</button>
+          <button type="button" class="btn-secondary irs-pay-ext-btn" data-url="https://www.irs.gov/pub/irs-pdf/f4868.pdf" data-i18n="irsPayBtn4868">Download Official Form 4868 (PDF) ↗</button>
+        </div>
+
+        <div class="disclaimer-banner" style="margin-top:12px" data-i18n="irsPayDisclaimer">
+          Informational summary based on IRS guidelines. Penalties, interest rates, and user fees are set by the IRS and confirmed at irs.gov/payments.
+        </div>
+      </div>
+      <div class="modal-foot">
+        <button id="btnDoneIrsPay" class="btn-primary" data-i18n="closeBtn">Close</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Settings Modal (Gear Icon) -->
+  <div id="settingsModal" class="modal-backdrop hidden">
+    <div class="modal" style="width:640px; max-width:94vw; max-height:88vh; display:flex; flex-direction:column;">
+      <div class="modal-head">
+        <div>
+          <h2 data-i18n="settingsTitle" style="margin:0">⚙️ Application Settings</h2>
+          <p class="muted-sm" data-i18n="settingsSub">Appearance, language, local user access protection, and legal terms.</p>
+        </div>
+        <button id="btnCloseSettings" class="btn-ghost-sm">✕</button>
+      </div>
+      <div class="modal-body" style="overflow-y:auto;">
+        <!-- Appearance & Language -->
+        <div class="settings-section">
+          <div class="two-col" style="gap:14px">
+            <div>
+              <h3 data-i18n="setThemeHead">Appearance</h3>
+              <div class="seg-group">
+                <button type="button" id="btnSetThemeLight" class="seg-btn active" data-i18n="themeLightOpt">☀️ Light</button>
+                <button type="button" id="btnSetThemeDark" class="seg-btn" data-i18n="themeDarkOpt">🌙 Dark</button>
+              </div>
+            </div>
+            <div>
+              <h3 data-i18n="setLangHead">Language</h3>
+              <div class="seg-group">
+                <button type="button" id="btnSetLangEn" class="seg-btn active">English (EN)</button>
+                <button type="button" id="btnSetLangEs" class="seg-btn">Español (ES)</button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Local Username & Password Protection -->
+        <div class="settings-section">
+          <div class="card-head-row" style="margin-bottom:8px">
+            <h3 style="margin:0" data-i18n="setAuthHead">User &amp; Password Protection (Local Access)</h3>
+            <span id="authStatusBadge" class="pill">—</span>
+          </div>
+          <div class="alert-box alert-note" style="margin-bottom:10px; font-size:12px" data-i18n="authOfflineWarning">
+            Al ser una aplicación 100% offline y no usar servidores ni correo, no existe "recuperar contraseña por email". Te recomendamos guardar tus credenciales en un lugar seguro.
+          </div>
+          <div class="form-grid cols-2">
+            <div class="field span-2 hidden" id="authCurrentPassWrap">
+              <label data-i18n="authCurrPassLbl">Current Password (Required to Edit or Remove)</label>
+              <div class="ssn-input-wrap">
+                <input type="password" id="authCurrentPassInput" autocomplete="current-password" />
+                <button type="button" class="ssn-eye-btn pass-peek-btn" data-peek-target="authCurrentPassInput">👁️</button>
+              </div>
+            </div>
+            <div class="field span-2">
+              <label data-i18n="authUserLbl">Username</label>
+              <input type="text" id="authUsernameInput" autocomplete="username" />
+            </div>
+            <div class="field">
+              <label data-i18n="authNewPassLbl">Password (min 4 chars)</label>
+              <div class="ssn-input-wrap">
+                <input type="password" id="authNewPassInput" autocomplete="new-password" />
+                <button type="button" class="ssn-eye-btn pass-peek-btn" data-peek-target="authNewPassInput">👁️</button>
+              </div>
+            </div>
+            <div class="field">
+              <label data-i18n="authConfirmPassLbl">Confirm Password</label>
+              <div class="ssn-input-wrap">
+                <input type="password" id="authConfirmPassInput" autocomplete="new-password" />
+                <button type="button" class="ssn-eye-btn pass-peek-btn" data-peek-target="authConfirmPassInput">👁️</button>
+              </div>
+            </div>
+          </div>
+          <div id="authFeedbackBox" class="alert-box hidden" style="margin-top:10px; font-size:12.5px"></div>
+          <div class="btn-row" style="margin-top:12px">
+            <button type="button" id="btnSaveAuth" class="btn-primary" data-i18n="saveAuthBtn">Save User &amp; Password</button>
+            <button type="button" id="btnDisableAuth" class="btn-danger-sm hidden" style="padding:8px 13px" data-i18n="disableAuthBtn">Disable Password Lock</button>
+          </div>
+        </div>
+
+        <!-- Portable Full-App Backup & Restore (.zip) -->
+        <div class="settings-section">
+          <h3 data-i18n="setBackupHead">Full Application Backup &amp; Restore (.zip)</h3>
+          <p class="muted-sm" style="margin:0 0 10px 0" data-i18n="setBackupDesc">Saves or restores ALL tax return profiles, settings, and Vault files in one portable .zip file.</p>
+          <div class="btn-row">
+            <button type="button" id="btnExportBackup" class="btn-secondary tip-up" data-i18n="exportBackupBtn" data-tooltip-i18n="tipExportBackup">💾 Export Backup (.zip)</button>
+            <button type="button" id="btnImportBackup" class="btn-secondary tip-up" data-i18n="importBackupBtn" data-tooltip-i18n="tipImportBackup">📥 Restore Backup</button>
+          </div>
+        </div>
+
+        <!-- Terms & Conditions -->
+        <div class="settings-section" style="margin-bottom:0">
+          <div class="card-head-row" style="margin-bottom:4px">
+            <h3 style="margin:0" data-i18n="setTermsHead">Terms, Conditions &amp; Disclaimer (Accepted on Install)</h3>
+            <button type="button" id="btnToggleTerms" class="btn-secondary" style="padding:5px 11px; font-size:12px" data-i18n="viewTermsBtn">View Terms (EN / ES)</button>
+          </div>
+          <pre id="settingsTermsText" class="terms-box hidden"></pre>
+        </div>
+      </div>
+      <div class="modal-foot">
+        <button id="btnDoneSettings" class="btn-primary" data-i18n="closeBtn">Close</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- PDF PICKER MODAL (From Income & Forms cards) -->
+  <div id="pdfPickerModal" class="modal-backdrop hidden">
+    <div class="modal-card" style="width:min(540px, 94vw);">
+      <div class="modal-head">
+        <div>
+          <h2 id="pdfPickerTitle" style="margin:0" data-i18n="pdfPickerTitle">Select Attached PDF</h2>
+          <p id="pdfPickerSub" class="muted-sm" style="margin:2px 0 0 0" data-i18n="pdfPickerSub">Choose a document from your local Documents vault to open in the floating viewer.</p>
+        </div>
+        <button id="btnClosePdfPicker" class="btn-ghost-sm">✕</button>
+      </div>
+      <div class="modal-body" style="padding:14px 18px;">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:10px;">
+          <label style="display:flex;align-items:center;gap:7px;font-size:13px;font-weight:600;cursor:pointer;">
+            <input type="checkbox" id="pdfPickerShowAllToggle" />
+            <span data-i18n="pdfPickerShowAllLbl">Show all PDFs / Documents</span>
+          </label>
+          <button type="button" id="btnPdfPickerAttachNew" class="btn-primary" style="padding:6px 12px;font-size:12px" data-i18n="attachPdfOnlyBtn">+ Attach PDF</button>
+        </div>
+        <div id="pdfPickerList" class="pdf-picker-list"></div>
+      </div>
+      <div class="modal-foot">
+        <button type="button" id="btnCancelPdfPicker" class="btn-secondary" data-i18n="closeBtn">Close</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- FLOATING IN-APP PDF VIEWER (Non-blocking, Draggable, Resizable, Side-by-Side Dockable) -->
+  <div id="floatingPdfViewer" class="floating-pdf-viewer hidden" aria-label="PDF Reference Viewer">
+    <div id="floatingPdfHeader" class="floating-pdf-head">
+      <div class="floating-pdf-title-wrap">
+        <span class="pill" id="floatingPdfTypePill">PDF</span>
+        <span id="floatingPdfFilename" class="floating-pdf-name" data-i18n="pdfViewerTitle">PDF Viewer</span>
+      </div>
+      <div class="floating-pdf-win-btns">
+        <button type="button" id="btnPdfDockToggle" class="btn-ghost-sm" title="Dock Side-by-Side / Float" data-i18n="pdfDockBtn">◧ Dock</button>
+        <button type="button" id="btnPdfMinimize" class="btn-ghost-sm" title="Minimize">―</button>
+        <button type="button" id="btnPdfClose" class="btn-ghost-sm" title="Close">✕</button>
+      </div>
+    </div>
+    <div id="floatingPdfToolbar" class="floating-pdf-toolbar">
+      <select id="floatingPdfDocSelect" class="input-ctrl floating-pdf-doc-sel"></select>
+      <div class="floating-pdf-ctrl-group">
+        <button type="button" id="btnPdfPrevPage" class="btn-secondary" style="padding:4px 8px;font-size:12px">◀</button>
+        <span id="floatingPdfPageLbl" class="mono" style="font-size:12px;min-width:44px;text-align:center">1 / 1</span>
+        <button type="button" id="btnPdfNextPage" class="btn-secondary" style="padding:4px 8px;font-size:12px">▶</button>
+      </div>
+      <div class="floating-pdf-ctrl-group">
+        <button type="button" id="btnPdfZoomOut" class="btn-secondary" style="padding:4px 8px;font-size:12px">−</button>
+        <span id="floatingPdfZoomLbl" class="mono" style="font-size:12px;min-width:42px;text-align:center">100%</span>
+        <button type="button" id="btnPdfZoomIn" class="btn-secondary" style="padding:4px 8px;font-size:12px">+</button>
+        <div class="floating-pdf-mode-seg" role="group" aria-label="PDF Cursor Tool">
+          <button type="button" id="btnPdfModePan" class="pdf-mode-btn active" data-i18n="pdfModePanBtn" data-tooltip-i18n="tipPdfModePan">✋ Move</button>
+          <button type="button" id="btnPdfModeSelect" class="pdf-mode-btn" data-i18n="pdfModeSelectBtn" data-tooltip-i18n="tipPdfModeSelect">🔤 Select</button>
+        </div>
+        <button type="button" id="btnPdfOpenExternal" class="btn-secondary" style="padding:4px 8px;font-size:12px" data-i18n="openBtn">Open File</button>
+      </div>
+    </div>
+    <div id="floatingPdfBody" class="floating-pdf-body mode-pan">
+      <div id="floatingPdfStatus" class="muted-sm hidden" style="padding:18px;text-align:center"></div>
+      <div id="floatingPdfNoTextNotice" class="floating-pdf-notext hidden" data-i18n="pdfNoTextNotice">Scanned image without selectable text layer (use Hand mode to read).</div>
+      <div id="floatingPdfStage" class="pdf-page-stage">
+        <img id="floatingPdfImg" class="floating-pdf-img" alt="Document Page Preview" draggable="false" />
+        <div id="floatingPdfTextLayer" class="pdf-text-layer"></div>
+      </div>
+    </div>
+  </div>
+
+  <div id="appContextMenu" class="ctx-menu hidden" role="menu" aria-label="Context Actions">
+    <button type="button" class="ctx-menu-item" data-ctx-action="copy" data-i18n="ctxCopy">📋 Copy</button>
+    <button type="button" class="ctx-menu-item" data-ctx-action="cut" data-i18n="ctxCut">✂️ Cut</button>
+    <button type="button" class="ctx-menu-item" data-ctx-action="paste" data-i18n="ctxPaste">📥 Paste</button>
+    <button type="button" class="ctx-menu-item" data-ctx-action="select_all" data-i18n="ctxSelectAll">🔘 Select All</button>
+  </div>
+
+  <div id="toast" class="toast hidden"></div>
+
+  <script src="i18n.js"></script>
+  <script src="help_content.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

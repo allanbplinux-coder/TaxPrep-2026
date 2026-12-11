@@ -1,0 +1,45 @@
+# Python / Virtualenv / Caches
+.venv/
+venv/
+env/
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+.coverage
+htmlcov/
+*.egg-info/
+
+# Compiled binaries, PyInstaller intermediates & installers
+dist/
+installer/
+build/TaxPrep2026/
+build/msix/staging/
+*.exe
+*.msix
+*.app
+*.dmg
+*.spec.bak
+
+# Local user data, sensitive tax profiles, DB, vault PDFs & backups (NEVER commit)
+user_data/
+*.db
+*.db-wal
+*.db-shm
+*.sqlite
+*.sqlite3
+*.zip
+*.log
+
+# Partner Center / Code signing secrets (if created locally)
+*.pfx
+*.cer
+*.p12
+*.snk
+
+# OS & IDE files
+.DS_Store
+Thumbs.db
+desktop.ini
+.vscode/
+.idea/

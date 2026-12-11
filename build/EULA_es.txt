@@ -1,0 +1,23 @@
+﻿TAXPREP 2026 — ACUERDO DE LICENCIA, TÉRMINOS DE USO Y EXENCIÓN DE RESPONSABILIDAD
+© 2026 Bastidas TaxPrep Local. Todos los derechos reservados.
+
+IMPORTANTE — LEA DETENIDAMENTE ANTES DE INSTALAR O USAR ESTE PROGRAMA:
+Al marcar la casilla de aceptación e instalar o utilizar TaxPrep 2026 (el "Software"), usted ("Usuario") acepta quedar legalmente sujeto a estos Términos, Condiciones y Exención de Responsabilidad frente a Bastidas TaxPrep Local y su autor/creador ("Desarrollador"). Si no está de acuerdo, no marque la casilla y cancele la instalación.
+
+1. USO EXCLUSIVAMENTE PERSONAL, EDUCATIVO Y 100% LOCAL (OFFLINE)
+Esta aplicación fue creada únicamente como herramienta 100% local (sin servidores externos) para uso personal, familiar o educativo, con el fin de generar borradores del Formulario 1040 del IRS y sus anexos en la computadora del Usuario.
+
+2. RESTRICCIÓN ESTRICTA DE USO COMERCIAL (SALVO AUTORIZACIÓN EN LEY)
+Queda prohibido vender, alquilar, sublicenciar, distribuir con fines de lucro o utilizar este Software con fines comerciales o para preparar declaraciones de impuestos de terceros a cambio de honorarios, pagos, dádivas o compensación económica, A MENOS QUE el Usuario cuente con todas las licencias, registros y autorizaciones vigentes exigidas por la ley aplicable (por ejemplo, PTIN activo del IRS conforme al IRC § 7701(a)(36) y Circular 230, o licencia vigente de CPA, Enrolled Agent o Abogado). Cualquier asistencia técnica ocasional a un tercero debe ser estrictamente gratuita y con aceptación expresa de responsabilidad por parte del contribuyente (mediante la Exención de Responsabilidad / Waiver incluida).
+
+3. SIN ASESORÍA PROFESIONAL (NO CPA / NO PREPARADOR PAGADO)
+Bastidas TaxPrep Local y el Desarrollador NO son Contadores Públicos Autorizados (CPA), Agentes Registrados (EA), abogados tributarios ni preparadores pagados ante el IRS. Este Software no brinda asesoría fiscal, contable ni legal.
+
+4. RESPONSABILIDAD EXCLUSIVA DEL USUARIO Y CORROBORACIÓN CON UN CPA
+El Usuario acepta y reconoce que revisar, verificar y confirmar en su totalidad cada monto, deducción, crédito, dato personal y cálculo del Formulario 1040 y sus anexos es 100% SU RESPONSABILIDAD EXCLUSIVA. Antes de firmar o someter cualquier declaración al IRS, se recomienda expresamente corroborar y validar todo el documento con un CPA licenciado o profesional tributario autorizado. Presentar cualquier declaración basada en borradores de este Software es bajo el exclusivo riesgo del Usuario.
+
+5. SOFTWARE "TAL COMO ESTÁ", SIN GARANTÍAS Y LIBERACIÓN DE RESPONSABILIDAD
+HASTA EL MÁXIMO PERMITIDO POR LA LEY APLICABLE, EL SOFTWARE SE ENTREGA "TAL COMO ESTÁ" ("AS-IS"), SIN GARANTÍAS DE NINGÚN TIPO (EXPRESAS O IMPLÍCITAS), INCLUIDA LA EXACTITUD ANTE CAMBIOS FUTUROS DEL IRS O IDONEIDAD PARA UN FIN PARTICULAR. Bastidas TaxPrep Local y el Desarrollador NO serán responsables por diferencias de impuestos, multas del IRS, intereses, auditorías, rechazos de créditos, pérdida de datos ni daños directos, indirectos o consecuenciales derivados del uso del Software. El Usuario libera, exime e indemniza a Bastidas TaxPrep Local y al Desarrollador frente a cualquier reclamo de terceros derivado de su uso o de declaraciones sometidas con este Software. (Nada en este acuerdo limita responsabilidades por fraude o dolo intencional no renunciables por ley).
+
+6. PROPIEDAD INTELECTUAL
+El código original, diseño, lógica y textos de TaxPrep 2026 están protegidos por derechos de autor (© 2026 Bastidas TaxPrep Local). Los formularios oficiales en blanco del IRS incluidos son documentos públicos gubernamentales de EE. UU. usados únicamente como plantillas de apoyo.

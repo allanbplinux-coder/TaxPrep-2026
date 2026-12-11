@@ -1,0 +1,1130 @@
+"""Desktop host and pywebview JS-Python API for 2026 U.S. Federal Tax Prep."""
+from __future__ import annotations
+
+import base64
+import ctypes
+import hashlib
+import hmac
+import json
+import os
+import subprocess
+import sys
+import time
+import uuid
+import webbrowser
+import zipfile
+from datetime import datetime, timezone
+from functools import lru_cache
+from pathlib import Path
+from typing import Any, Optional
+
+import pymupdf
+import webview
+
+from app.config import APP_COPYRIGHT, APP_NAME, APP_PUBLISHER, APP_VERSION, DATA_DIR, UI_DIR, get_app_data_dir, get_exports_dir, get_vault_dir
+from app.documents.parser import classify_pdf_type_fast, parse_tax_document
+from app.documents.vault import delete_vault_file, store_file_in_vault
+from app.engine import (
+    calculate_1040es,
+    calculate_4868,
+    calculate_9465,
+    calculate_return,
+    calculate_w4,
+    get_supported_tax_years,
+    get_tax_rules,
+)
+from app.engine.models import (
+    FilingStatus,
+    Form1095AEntry,
+    Form1098MortgageEntry,
+    Form1099BEntry,
+    Form1099DivEntry,
+    Form1099IntEntry,
+    Form1099NecMiscKEntry,
+    Form1099REntry,
+    TaxReturnInput,
+    VehicleLoanEntry,
+    W2Entry,
+)
+from app.pdf.filler import FormKind, generate_all_packet_pdf, generate_form_pdf
+from app.pdf.waiver import generate_waiver_pdf
+from app.storage.db import TaxDatabase
+
+
+@lru_cache(maxsize=1)
+def _load_terms_text() -> str:
+    p = DATA_DIR / "EULA_bilingual.txt"
+    if not p.exists():
+        alt = p.parent.parent / "build" / "EULA_bilingual.txt"
+        p = alt if alt.exists() else p
+    return p.read_text(encoding="utf-8", errors="replace") if p.exists() else ""
+
+
+@lru_cache(maxsize=24)
+def _render_preview_png(
+    path_str: str,
+    mtime_ns: int,
+    page_index: int,
+    zoom_pct: int,
+) -> tuple[int, int, str, list[tuple[float, float, float, float, float, str]]]:
+    """Render a cached PNG data URL and normalized selectable text boxes for a Vault file."""
+    _ = mtime_ns  # Cache bust when file on disk changes
+    p = Path(path_str)
+    ext = p.suffix.lower()
+    if ext == ".pdf":
+        doc = pymupdf.open(p)
+        try:
+            page_count = max(1, len(doc))
+            safe_idx = max(0, min(page_index, page_count - 1))
+            page = doc[safe_idx]
+            scale = max(0.6, min(3.0, zoom_pct / 100.0))
+            pix = page.get_pixmap(matrix=pymupdf.Matrix(scale, scale), alpha=False)
+            png_bytes = pix.tobytes("png")
+            rect = page.rect
+            pw = max(1.0, float(rect.width))
+            ph = max(1.0, float(rect.height))
+            rot_mat = page.rotation_matrix
+            need_rot = bool(page.rotation)
+            raw_words = page.get_text("words") or []
+            rotated_items: list[tuple[float, float, float, float, str]] = []
+            for w in raw_words:
+                txt = str(w[4]).strip()
+                if not txt:
+                    continue
+                wr = pymupdf.Rect(float(w[0]), float(w[1]), float(w[2]), float(w[3]))
+                if need_rot:
+                    wr = wr * rot_mat
+                if wr.x1 <= wr.x0 or wr.y1 <= wr.y0:
+                    continue
+                rotated_items.append((wr.x0, wr.y0, wr.x1, wr.y1, txt))
+
+            # Sort in visual reading order (top-to-bottom, left-to-right AFTER rotation)
+            rotated_items.sort(key=lambda it: (round(it[1] / 3.0), it[0]))
+            text_boxes = [
+                (
+                    round((x0 / pw) * 100.0, 3),
+                    round((y0 / ph) * 100.0, 3),
+                    round(((x1 - x0) / pw) * 100.0, 3),
+                    round(((y1 - y0) / ph) * 100.0, 3),
+                    round(((y1 - y0) / pw) * 84.0, 3),
+                    txt,
+                )
+                for (x0, y0, x1, y1, txt) in rotated_items
+            ]
+        finally:
+            doc.close()
+        return page_count, safe_idx, "data:image/png;base64," + base64.b64encode(png_bytes).decode("ascii"), text_boxes
+
+    mime = {
+        ".png": "image/png",
+        ".jpg": "image/jpeg",
+        ".jpeg": "image/jpeg",
+        ".bmp": "image/bmp",
+        ".tif": "image/tiff",
+        ".tiff": "image/tiff",
+    }.get(ext, "image/png")
+    raw = p.read_bytes()
+    if ext in {".tif", ".tiff", ".bmp"}:
+        pix = pymupdf.Pixmap(p)
+        png_bytes = pix.tobytes("png")
+        return 1, 0, "data:image/png;base64," + base64.b64encode(png_bytes).decode("ascii"), []
+    return 1, 0, f"data:{mime};base64," + base64.b64encode(raw).decode("ascii"), []
+
+
+def _hash_password(password: str, salt_hex: Optional[str] = None) -> str:
+    salt = bytes.fromhex(salt_hex) if salt_hex else os.urandom(16)
+    dk = hashlib.pbkdf2_hmac("sha256", password.encode("utf-8"), salt, 200_000)
+    return f"pbkdf2_sha256$200000${salt.hex()}${dk.hex()}"
+
+
+def _verify_password(password: str, stored_hash: str) -> bool:
+    parts = (stored_hash or "").split("$")
+    if len(parts) != 4 or parts[0] != "pbkdf2_sha256":
+        return False
+    try:
+        iters = int(parts[1])
+        salt = bytes.fromhex(parts[2])
+        expected = bytes.fromhex(parts[3])
+    except (ValueError, TypeError):
+        return False
+    dk = hashlib.pbkdf2_hmac("sha256", password.encode("utf-8"), salt, iters)
+    return hmac.compare_digest(dk, expected)
+
+
+class TaxPrepApi:
+    """Thread-safe local bridge exposed to the pywebview frontend."""
+
+    def __init__(self, db: Optional[TaxDatabase] = None) -> None:
+        self.db = db or TaxDatabase()
+        self._window: Optional[webview.Window] = None
+        self._unlocked: bool = False
+        self._failed_logins: int = 0
+        self._login_cooldown_until: float = 0.0
+        self._ingest_installer_seed()
+
+    def attach_window(self, window: webview.Window) -> None:
+        self._window = window
+
+    def _is_auth_enabled(self) -> bool:
+        return (
+            self.db.get_setting("auth_enabled", "false") == "true"
+            and bool(self.db.get_setting("auth_username", "").strip())
+            and bool(self.db.get_setting("auth_password_hash", "").strip())
+        )
+
+    def _require_unlocked(self) -> None:
+        if self._is_auth_enabled() and not self._unlocked:
+            raise PermissionError("Application is locked. Please sign in first.")
+
+    def _ingest_installer_seed(self) -> None:
+        seed_path = self.db.db_path.parent / "installer_seed.json"
+        if not seed_path.exists():
+            return
+        try:
+            raw = seed_path.read_text(encoding="utf-8-sig")
+            seed = json.loads(raw)
+            if not isinstance(seed, dict):
+                return
+            first_init = self.db.get_setting("installer_initialized", "") == ""
+            if first_init:
+                theme_val = str(seed.get("theme", "")).lower()
+                if theme_val in ("light", "dark") and self.db.get_setting("theme", "") == "":
+                    self.db.set_setting("theme", theme_val)
+                lang_val = str(seed.get("language", "")).lower()
+                if lang_val in ("en", "es"):
+                    self.db.set_setting("language", lang_val)
+                self.db.set_setting("installer_initialized", "1")
+            # Only initialize user/password if NO account exists yet (preserve existing credentials on updates)
+            if not self.db.get_setting("auth_password_hash", "").strip():
+                uname = str(seed.get("username", "") or "").strip()
+                pw = str(seed.get("password", "") or "")
+                if uname and len(pw) >= 4:
+                    self.db.set_setting("auth_username", uname)
+                    self.db.set_setting("auth_password_hash", _hash_password(pw))
+                    self.db.set_setting("auth_enabled", "true")
+        except (OSError, ValueError, TypeError):
+            pass
+        finally:
+            try:
+                seed_path.unlink(missing_ok=True)
+            except OSError:
+                pass
+
+    # --- Internal calculation bundle ---
+    def _compute_bundle(
+        self,
+        return_record: dict[str, Any],
+        parsed_input: Optional[TaxReturnInput] = None,
+    ) -> dict[str, Any]:
+        inp = parsed_input if parsed_input is not None else TaxReturnInput.from_dict(return_record["input"])
+        res_1040 = calculate_return(inp)
+        res_w4 = calculate_w4(inp)
+        res_1040es = calculate_1040es(inp, res_1040)
+        res_4868 = calculate_4868(inp, res_1040)
+        res_9465 = calculate_9465(inp, res_1040)
+        docs = self.db.list_documents(return_record["id"])
+        return {
+            "return": return_record,
+            "calc_1040": res_1040.to_dict(),
+            "calc_w4": res_w4.to_dict(),
+            "calc_1040es": res_1040es.to_dict(),
+            "calc_4868": res_4868.to_dict(),
+            "calc_9465": res_9465.to_dict(),
+            "documents": docs,
+        }
+
+    # --- App lifecycle & preferences ---
+    def bootstrap(self) -> dict[str, Any]:
+        self._ingest_installer_seed()
+        supported_years = get_supported_tax_years()
+        tax_year_meta = []
+        for yr in supported_years:
+            rules = get_tax_rules(yr)
+            tax_year_meta.append({
+                "tax_year": yr,
+                "is_provisional": bool(rules.get("is_provisional", False)),
+                "status_note_en": rules.get("status_note_en", ""),
+                "status_note_es": rules.get("status_note_es", ""),
+            })
+        auth_enabled = self._is_auth_enabled()
+        auth_username = self.db.get_setting("auth_username", "") if auth_enabled else ""
+        base_meta: dict[str, Any] = {
+            "app_name": APP_NAME,
+            "app_version": APP_VERSION,
+            "app_publisher": APP_PUBLISHER,
+            "app_copyright": APP_COPYRIGHT,
+            "language": self.db.get_setting("language", "en"),
+            "theme": self.db.get_setting("theme", "light"),
+            "auth_enabled": auth_enabled,
+            "auth_username": auth_username,
+            "supported_tax_years": supported_years,
+            "tax_year_meta": tax_year_meta,
+            "exports_dir": str(get_exports_dir()),
+        }
+        if auth_enabled and not self._unlocked:
+            base_meta["locked"] = True
+            return base_meta
+
+        self._unlocked = True
+        active = self.db.ensure_default_return()
+        base_meta["locked"] = False
+        base_meta["returns"] = self.db.list_returns()
+        base_meta["active"] = self._compute_bundle(active)
+        return base_meta
+
+    def login(self, username: str, password: str) -> dict[str, Any]:
+        if not self._is_auth_enabled():
+            self._unlocked = True
+            self._failed_logins = 0
+            self._login_cooldown_until = 0.0
+            return {"ok": True, "bundle": self.bootstrap()}
+        now = time.monotonic()
+        if now < self._login_cooldown_until:
+            retry_after = max(1, int(self._login_cooldown_until - now + 0.99))
+            return {"ok": False, "error": "too_many_attempts", "retry_after": retry_after}
+        expected_user = self.db.get_setting("auth_username", "").strip().lower()
+        stored_hash = self.db.get_setting("auth_password_hash", "")
+        ok = bool(
+            (username or "").strip().lower() == expected_user
+            and _verify_password(password or "", stored_hash)
+        )
+        if not ok:
+            self._failed_logins += 1
+            if self._failed_logins >= 5:
+                self._login_cooldown_until = time.monotonic() + 15.0
+                return {"ok": False, "error": "too_many_attempts", "retry_after": 15}
+            return {"ok": False, "error": "invalid_credentials"}
+        self._failed_logins = 0
+        self._login_cooldown_until = 0.0
+        self._unlocked = True
+        return {"ok": True, "bundle": self.bootstrap()}
+
+    def lock_session(self) -> dict[str, Any]:
+        if not self._is_auth_enabled():
+            return {"locked": False, "auth_enabled": False}
+        self._unlocked = False
+        return {"locked": True, "auth_enabled": True}
+
+    def configure_auth(
+        self,
+        new_username: str,
+        new_password: str,
+        current_password: str = "",
+    ) -> dict[str, Any]:
+        self._require_unlocked()
+        clean_user = (new_username or "").strip()
+        if not clean_user:
+            return {"ok": False, "error": "empty_username"}
+        if len(new_password or "") < 4:
+            return {"ok": False, "error": "weak_password"}
+        if self._is_auth_enabled():
+            stored_hash = self.db.get_setting("auth_password_hash", "")
+            if not _verify_password(current_password or "", stored_hash):
+                return {"ok": False, "error": "invalid_current_password"}
+        self.db.set_setting("auth_username", clean_user)
+        self.db.set_setting("auth_password_hash", _hash_password(new_password))
+        self.db.set_setting("auth_enabled", "true")
+        self._unlocked = True
+        return {"ok": True, "auth_enabled": True, "auth_username": clean_user}
+
+    def disable_auth(self, current_password: str) -> dict[str, Any]:
+        self._require_unlocked()
+        if self._is_auth_enabled():
+            stored_hash = self.db.get_setting("auth_password_hash", "")
+            if not _verify_password(current_password or "", stored_hash):
+                return {"ok": False, "error": "invalid_current_password"}
+        self.db.set_setting("auth_enabled", "false")
+        self.db.set_setting("auth_username", "")
+        self.db.set_setting("auth_password_hash", "")
+        self._unlocked = True
+        return {"ok": True, "auth_enabled": False, "auth_username": ""}
+
+    def get_terms_and_conditions(self) -> dict[str, str]:
+        return {"text": _load_terms_text()}
+
+    def set_language(self, lang: str) -> dict[str, str]:
+        clean = "es" if str(lang).lower().startswith("es") else "en"
+        self.db.set_setting("language", clean)
+        return {"language": clean}
+
+    def set_theme(self, theme: str) -> dict[str, str]:
+        clean = "dark" if str(theme).lower() == "dark" else "light"
+        self.db.set_setting("theme", clean)
+        return {"theme": clean}
+
+    # --- Profile & Return CRUD ---
+    def list_returns(self) -> list[dict[str, Any]]:
+        self._require_unlocked()
+        return self.db.list_returns()
+
+    def create_return(
+        self,
+        profile_name: str = "New 2026 Return",
+        filing_status: str = "single",
+        tax_year: int = 2026,
+    ) -> dict[str, Any]:
+        self._require_unlocked()
+        try:
+            fs = FilingStatus(str(filing_status).lower())
+        except ValueError:
+            fs = FilingStatus.SINGLE
+        try:
+            yr = int(tax_year)
+        except (TypeError, ValueError):
+            yr = 2026
+        default_name = f"New {yr} Return"
+        rec = self.db.create_return(
+            TaxReturnInput(
+                profile_name=(profile_name or default_name).strip(),
+                filing_status=fs,
+                tax_year=yr,
+            )
+        )
+        return {
+            "returns": self.db.list_returns(),
+            "active": self._compute_bundle(rec),
+        }
+
+    def select_return(self, return_id: str) -> dict[str, Any]:
+        self._require_unlocked()
+        rec = self.db.get_return(return_id)
+        if not rec:
+            raise KeyError(f"Return not found: {return_id}")
+        return {"active": self._compute_bundle(rec)}
+
+    def delete_return(self, return_id: str) -> dict[str, Any]:
+        self._require_unlocked()
+        for d in self.db.list_documents(return_id):
+            delete_vault_file(d["stored_path"])
+        self.db.delete_return(return_id)
+        active = self.db.ensure_default_return()
+        return {
+            "returns": self.db.list_returns(),
+            "active": self._compute_bundle(active),
+        }
+
+    def save_and_calculate(self, return_id: str, input_dict: dict[str, Any]) -> dict[str, Any]:
+        self._require_unlocked()
+        model = TaxReturnInput.from_dict(input_dict)
+        rec = self.db.save_return_model(return_id, model)
+        return {
+            "returns": self.db.list_returns(),
+            "active": self._compute_bundle(rec, parsed_input=model),
+        }
+
+    # --- Document Vault & Offline Auto-Extract ---
+    def attach_document_from_path(
+        self,
+        return_id: str,
+        file_path: str,
+        hint_type: str = "AUTO",
+        mode: str = "scan",
+    ) -> dict[str, Any]:
+        self._require_unlocked()
+        src = Path(file_path)
+        clean_mode = "reference" if str(mode).lower() == "reference" else "scan"
+        if clean_mode == "reference" and src.suffix.lower() != ".pdf":
+            raise ValueError("Reference attachment only accepts .pdf files.")
+        stored = store_file_in_vault(src, return_id)
+        hint = None if (not hint_type or hint_type.upper() == "AUTO") else hint_type.upper()
+        if clean_mode == "reference":
+            doc_type = classify_pdf_type_fast(Path(stored.stored_path), hint_type=hint)
+            rec = self.db.add_document_record(
+                doc_id=stored.file_id,
+                return_id=return_id,
+                doc_type=doc_type,
+                original_filename=stored.original_filename,
+                stored_path=stored.stored_path,
+                mime_type=stored.mime_type,
+                size_bytes=stored.size_bytes,
+                sha256=stored.sha256,
+                parse_status="manual_reference",
+                extracted_fields={},
+            )
+            return {
+                "document": rec,
+                "parsed": {
+                    "detected_type": doc_type,
+                    "parse_status": "manual_reference",
+                    "confidence": 0.0,
+                    "raw_text_preview": "",
+                    "extracted_fields": {},
+                    "notes": ["Attached as manual reference PDF (no auto-scan)."],
+                },
+                "documents": self.db.list_documents(return_id),
+            }
+
+        parsed = parse_tax_document(Path(stored.stored_path), hint_type=hint)
+        rec = self.db.add_document_record(
+            doc_id=stored.file_id,
+            return_id=return_id,
+            doc_type=parsed.detected_type,
+            original_filename=stored.original_filename,
+            stored_path=stored.stored_path,
+            mime_type=stored.mime_type,
+            size_bytes=stored.size_bytes,
+            sha256=stored.sha256,
+            parse_status=parsed.parse_status,
+            extracted_fields=parsed.extracted_fields,
+        )
+        return {
+            "document": rec,
+            "parsed": parsed.to_dict(),
+            "documents": self.db.list_documents(return_id),
+        }
+
+    def pick_and_attach_document(
+        self,
+        return_id: str,
+        hint_type: str = "AUTO",
+        mode: str = "scan",
+    ) -> dict[str, Any]:
+        self._require_unlocked()
+        if not self._window:
+            raise RuntimeError("Window not initialized")
+        clean_mode = "reference" if str(mode).lower() == "reference" else "scan"
+        if clean_mode == "reference":
+            file_types = ("PDF Documents (*.pdf)",)
+        else:
+            file_types = (
+                "Tax Documents (*.pdf;*.png;*.jpg;*.jpeg;*.tif;*.tiff;*.bmp)",
+                "All files (*.*)",
+            )
+        selection = self._window.create_file_dialog(
+            webview.FileDialog.OPEN,
+            allow_multiple=True,
+            file_types=file_types,
+        )
+        if not selection:
+            return {"cancelled": True, "mode": clean_mode, "documents": self.db.list_documents(return_id)}
+
+        attached = []
+        for fpath in selection:
+            attached.append(self.attach_document_from_path(return_id, str(fpath), hint_type, mode=clean_mode))
+        return {
+            "cancelled": False,
+            "mode": clean_mode,
+            "attached": attached,
+            "documents": self.db.list_documents(return_id),
+        }
+
+    def get_document_preview(
+        self,
+        doc_id: str,
+        page_index: int = 0,
+        zoom: float = 1.5,
+    ) -> dict[str, Any]:
+        self._require_unlocked()
+        doc = self.db.get_document(doc_id)
+        if not doc or not Path(doc["stored_path"]).exists():
+            return {"ok": False, "error": "File not found"}
+        p = Path(doc["stored_path"])
+        zoom_pct = int(round(max(0.6, min(3.0, float(zoom))) * 100))
+        page_count, safe_idx, data_url, text_boxes = _render_preview_png(
+            str(p),
+            p.stat().st_mtime_ns,
+            int(page_index),
+            zoom_pct,
+        )
+        return {
+            "ok": True,
+            "doc_id": doc["id"],
+            "filename": doc["original_filename"],
+            "doc_type": doc["doc_type"],
+            "parse_status": doc["parse_status"],
+            "page_count": page_count,
+            "page_index": safe_idx,
+            "zoom": zoom_pct / 100.0,
+            "data_url": data_url,
+            "text_boxes": text_boxes,
+        }
+
+    def apply_document_to_return(
+        self,
+        return_id: str,
+        doc_id: str,
+        doc_type: str,
+        fields: dict[str, Any],
+    ) -> dict[str, Any]:
+        self._require_unlocked()
+        rec = self.db.get_return(return_id)
+        if not rec:
+            raise KeyError("Return not found")
+        inp = TaxReturnInput.from_dict(rec["input"])
+        doc = self.db.get_document(doc_id)
+        src_name = doc["original_filename"] if doc else doc_id
+        new_id = uuid.uuid4().hex[:8]
+        dt = doc_type.upper()
+
+        if dt == "W-2":
+            inp.w2s.append(
+                W2Entry(
+                    id=new_id,
+                    owner=str(fields.get("owner", "taxpayer")),
+                    employer_name=str(fields.get("employer_name", "")),
+                    employer_ein=str(fields.get("employer_ein", "")),
+                    wages_box1=float(fields.get("wages_box1", 0.0) or 0.0),
+                    fed_withheld_box2=float(fields.get("fed_withheld_box2", 0.0) or 0.0),
+                    ss_wages_box3=float(fields.get("ss_wages_box3", 0.0) or 0.0),
+                    ss_tax_box4=float(fields.get("ss_tax_box4", 0.0) or 0.0),
+                    medicare_wages_box5=float(fields.get("medicare_wages_box5", 0.0) or 0.0),
+                    medicare_tax_box6=float(fields.get("medicare_tax_box6", 0.0) or 0.0),
+                    dependent_care_box10=float(fields.get("dependent_care_box10", 0.0) or 0.0),
+                    nonqualified_plan_box11=float(fields.get("nonqualified_plan_box11", 0.0) or 0.0),
+                    qualified_tips_tp=float(fields.get("qualified_tips_tp", 0.0) or 0.0),
+                    qualified_overtime_tt=float(fields.get("qualified_overtime_tt", 0.0) or 0.0),
+                    medicaid_waiver_ii=float(fields.get("medicaid_waiver_ii", 0.0) or 0.0),
+                    combat_pay_q=float(fields.get("combat_pay_q", 0.0) or 0.0),
+                    adoption_benefits_t=float(fields.get("adoption_benefits_t", 0.0) or 0.0),
+                    trump_account_ta=float(fields.get("trump_account_ta", 0.0) or 0.0),
+                    retirement_plan_box13=bool(fields.get("retirement_plan_box13", False)),
+                    statutory_employee_box13=bool(fields.get("statutory_employee_box13", False)),
+                    ttoc_box14b=str(fields.get("ttoc_box14b", "")),
+                    source_file=src_name,
+                )
+            )
+        elif dt == "1099-INT":
+            inp.form_1099_ints.append(
+                Form1099IntEntry(
+                    id=new_id,
+                    payer_name=str(fields.get("payer_name", "")),
+                    interest_box1=float(fields.get("interest_box1", 0.0) or 0.0),
+                    early_withdrawal_penalty_box2=float(fields.get("early_withdrawal_penalty_box2", 0.0) or 0.0),
+                    us_savings_bond_box3=float(fields.get("us_savings_bond_box3", 0.0) or 0.0),
+                    fed_withheld_box4=float(fields.get("fed_withheld_box4", 0.0) or 0.0),
+                    foreign_tax_paid_box6=float(fields.get("foreign_tax_paid_box6", 0.0) or 0.0),
+                    tax_exempt_interest_box8=float(fields.get("tax_exempt_interest_box8", 0.0) or 0.0),
+                    source_file=src_name,
+                )
+            )
+        elif dt == "1099-DIV":
+            inp.form_1099_divs.append(
+                Form1099DivEntry(
+                    id=new_id,
+                    payer_name=str(fields.get("payer_name", "")),
+                    ordinary_dividends_box1a=float(fields.get("ordinary_dividends_box1a", 0.0) or 0.0),
+                    qualified_dividends_box1b=float(fields.get("qualified_dividends_box1b", 0.0) or 0.0),
+                    capital_gain_dist_box2a=float(fields.get("capital_gain_dist_box2a", 0.0) or 0.0),
+                    fed_withheld_box4=float(fields.get("fed_withheld_box4", 0.0) or 0.0),
+                    foreign_tax_paid_box7=float(fields.get("foreign_tax_paid_box7", 0.0) or 0.0),
+                    exempt_interest_dividends_box12=float(fields.get("exempt_interest_dividends_box12", 0.0) or 0.0),
+                    source_file=src_name,
+                )
+            )
+        elif dt == "1099-R":
+            inp.form_1099_rs.append(
+                Form1099REntry(
+                    id=new_id,
+                    owner=str(fields.get("owner", "taxpayer")),
+                    payer_name=str(fields.get("payer_name", "")),
+                    is_ira=bool(fields.get("is_ira", False)),
+                    gross_distribution_box1=float(fields.get("gross_distribution_box1", 0.0) or 0.0),
+                    taxable_amount_box2a=float(fields.get("taxable_amount_box2a", 0.0) or 0.0),
+                    fed_withheld_box4=float(fields.get("fed_withheld_box4", 0.0) or 0.0),
+                    dist_code_box7=str(fields.get("dist_code_box7", "")),
+                    is_rollover=bool(fields.get("is_rollover", False)),
+                    early_distribution_subject_to_10pct=bool(fields.get("early_distribution_subject_to_10pct", False)),
+                    source_file=src_name,
+                )
+            )
+        elif dt in ("1099-NEC", "1099-MISC", "1099-K"):
+            inp.form_1099_necs.append(
+                Form1099NecMiscKEntry(
+                    id=new_id,
+                    form_type=dt,
+                    owner=str(fields.get("owner", "taxpayer")),
+                    payer_name=str(fields.get("payer_name", "")),
+                    payer_tin=str(fields.get("payer_tin", "")),
+                    nonemployee_comp_or_gross=float(fields.get("nonemployee_comp_or_gross", 0.0) or 0.0),
+                    fed_withheld=float(fields.get("fed_withheld", 0.0) or 0.0),
+                    qualified_tips=float(fields.get("qualified_tips", 0.0) or 0.0),
+                    qualified_overtime=float(fields.get("qualified_overtime", 0.0) or 0.0),
+                    source_file=src_name,
+                )
+            )
+        elif dt == "SSA-1099":
+            inp.ssa_1099_box5_total += float(fields.get("ssa_1099_box5_total", 0.0) or 0.0)
+            inp.ssa_fed_withheld += float(fields.get("ssa_fed_withheld", 0.0) or 0.0)
+        elif dt == "1098":
+            inp.form_1098_mortgages.append(
+                Form1098MortgageEntry(
+                    id=new_id,
+                    lender_name=str(fields.get("lender_name", "")),
+                    lender_tin=str(fields.get("lender_tin", "")),
+                    mortgage_interest_box1=float(fields.get("mortgage_interest_box1", 0.0) or 0.0),
+                    outstanding_principal_box2=float(fields.get("outstanding_principal_box2", 0.0) or 0.0),
+                    origination_date_box3=str(fields.get("origination_date_box3", "")),
+                    refund_of_overpaid_interest_box4=float(fields.get("refund_of_overpaid_interest_box4", 0.0) or 0.0),
+                    mortgage_insurance_premiums_box5=float(fields.get("mortgage_insurance_premiums_box5", 0.0) or 0.0),
+                    points_paid_box6=float(fields.get("points_paid_box6", 0.0) or 0.0),
+                    property_taxes_box10=float(fields.get("property_taxes_box10", 0.0) or 0.0),
+                    all_used_to_buy_build_improve=bool(fields.get("all_used_to_buy_build_improve", True)),
+                    source_file=src_name,
+                )
+            )
+        elif dt == "1098-VLI":
+            inp.vehicle_loans.append(
+                VehicleLoanEntry(
+                    id=new_id,
+                    vin=str(fields.get("vin", "")).upper(),
+                    interest_paid_1098vli=float(fields.get("interest_paid_1098vli", 0.0) or 0.0),
+                    source_file=src_name,
+                )
+            )
+        elif dt == "1095-A":
+            rows = fields.get("monthly_rows")
+            ann_a = float(fields.get("annual_enrollment_a", 0.0) or 0.0)
+            ann_b = float(fields.get("annual_slcsp_b", 0.0) or 0.0)
+            ann_c = float(fields.get("annual_aptc_c", 0.0) or 0.0)
+            cov_m = max(1, min(12, int(float(fields.get("covered_months", 12) or 12))))
+            norm_rows: list[dict[str, float]] = []
+            has_row_vals = isinstance(rows, list) and any(
+                isinstance(r, dict)
+                and (
+                    float(r.get("a", 0.0) or 0.0) > 0
+                    or float(r.get("b", 0.0) or 0.0) > 0
+                    or float(r.get("c", 0.0) or 0.0) > 0
+                )
+                for r in rows
+            )
+            if has_row_vals:
+                for i in range(12):
+                    r = rows[i] if i < len(rows) and isinstance(rows[i], dict) else {}
+                    norm_rows.append({
+                        "a": float(r.get("a", 0.0) or 0.0),
+                        "b": float(r.get("b", 0.0) or 0.0),
+                        "c": float(r.get("c", 0.0) or 0.0),
+                    })
+            else:
+                for i in range(12):
+                    if i < cov_m:
+                        norm_rows.append({
+                            "a": round(ann_a / cov_m, 2),
+                            "b": round(ann_b / cov_m, 2),
+                            "c": round(ann_c / cov_m, 2),
+                        })
+                    else:
+                        norm_rows.append({"a": 0.0, "b": 0.0, "c": 0.0})
+            inp.form_1095as.append(
+                Form1095AEntry(
+                    id=new_id,
+                    marketplace_id=str(fields.get("marketplace_id", "")),
+                    policy_number=str(fields.get("policy_number", "")),
+                    recipient_name=str(fields.get("recipient_name", "")),
+                    coverage_start_date=str(fields.get("coverage_start_date", "")),
+                    coverage_termination_date=str(fields.get("coverage_termination_date", "")),
+                    monthly_rows=norm_rows,
+                    source_file=src_name,
+                )
+            )
+        elif dt in ("1095-B", "1095-C"):
+            pass  # Informational coverage statement stored safely in Vault; no direct Form 1040 entry required
+        elif dt == "1099-B":
+            inp.form_1099_bs.append(
+                Form1099BEntry(
+                    id=new_id,
+                    payer_name=str(fields.get("payer_name", "")),
+                    description=str(fields.get("description", "")),
+                    term=str(fields.get("term", "short")),
+                    proceeds=float(fields.get("proceeds", 0.0) or 0.0),
+                    cost_basis=float(fields.get("cost_basis", 0.0) or 0.0),
+                    wash_sale_adj=float(fields.get("wash_sale_adj", 0.0) or 0.0),
+                    fed_withheld_box4=float(fields.get("fed_withheld_box4", 0.0) or 0.0),
+                    basis_reported_to_irs=bool(fields.get("basis_reported_to_irs", True)),
+                    source_file=src_name,
+                )
+            )
+
+        return self.save_and_calculate(return_id, inp.to_dict())
+
+    def mark_document_reviewed(self, return_id: str, doc_id: str) -> dict[str, Any]:
+        """Mark a Vault document as manually reviewed without importing extracted numbers."""
+        self._require_unlocked()
+        rec = self.db.get_return(return_id)
+        if not rec:
+            raise KeyError("Return not found")
+        inp = TaxReturnInput.from_dict(rec["input"])
+        doc = self.db.get_document(doc_id)
+        for marker in (doc_id, doc["original_filename"] if doc else ""):
+            if marker and marker not in inp.reviewed_vault_docs:
+                inp.reviewed_vault_docs.append(marker)
+        return self.save_and_calculate(return_id, inp.to_dict())
+
+    def delete_document(self, return_id: str, doc_id: str) -> dict[str, Any]:
+        self._require_unlocked()
+        doc = self.db.delete_document(doc_id)
+        if doc:
+            delete_vault_file(doc["stored_path"])
+        return {"documents": self.db.list_documents(return_id)}
+
+    def open_document(self, doc_id: str) -> dict[str, Any]:
+        self._require_unlocked()
+        doc = self.db.get_document(doc_id)
+        if not doc or not Path(doc["stored_path"]).exists():
+            return {"opened": False, "error": "File not found"}
+        if os.name == "nt":
+            os.startfile(doc["stored_path"])  # type: ignore[attr-defined]
+        return {"opened": True, "path": doc["stored_path"]}
+
+    # --- Official IRS PDF Export ---
+    def _resolve_export_dest(
+        self,
+        return_id: str,
+        suffix: str,
+        prompt_save_dialog: bool,
+    ) -> tuple[TaxReturnInput, Optional[Path]]:
+        rec = self.db.get_return(return_id)
+        if not rec:
+            raise KeyError("Return not found")
+        inp = TaxReturnInput.from_dict(rec["input"])
+        safe_profile = "".join(c if c.isalnum() or c in "-_" else "_" for c in inp.profile_name).strip("_") or "2026_Return"
+        default_name = f"{safe_profile}_{suffix}.pdf"
+
+        if prompt_save_dialog and self._window:
+            dest_choice = self._window.create_file_dialog(
+                webview.FileDialog.SAVE,
+                directory=str(get_exports_dir()),
+                save_filename=default_name,
+                file_types=("PDF Document (*.pdf)",),
+            )
+            if not dest_choice:
+                return inp, None
+            out_path = Path(dest_choice[0] if isinstance(dest_choice, (list, tuple)) else dest_choice)
+        else:
+            out_path = get_exports_dir() / default_name
+        return inp, out_path
+
+    def _finalize_pdf_export(self, saved: Path, open_after: bool) -> dict[str, Any]:
+        if open_after and os.name == "nt":
+            try:
+                os.startfile(str(saved))  # type: ignore[attr-defined]
+            except OSError:
+                pass
+        return {"cancelled": False, "path": str(saved), "size_bytes": saved.stat().st_size}
+
+    def export_pdf(
+        self,
+        return_id: str,
+        target: str = "packet",
+        prompt_save_dialog: bool = True,
+        open_after: bool = True,
+    ) -> dict[str, Any]:
+        self._require_unlocked()
+        inp, out_path = self._resolve_export_dest(return_id, target, prompt_save_dialog)
+        if out_path is None:
+            return {"cancelled": True}
+
+        if target == "packet":
+            saved = generate_all_packet_pdf(inp, out_path, include_unused_schedules=False)
+        elif target == "packet_all":
+            saved = generate_all_packet_pdf(inp, out_path, include_unused_schedules=True)
+        else:
+            kind: FormKind = target  # type: ignore[assignment]
+            saved = generate_form_pdf(inp, kind, out_path)
+
+        return self._finalize_pdf_export(saved, open_after)
+
+    def export_waiver_pdf(
+        self,
+        return_id: str,
+        assistant_name: str = "",
+        prompt_save_dialog: bool = True,
+        open_after: bool = True,
+    ) -> dict[str, Any]:
+        self._require_unlocked()
+        inp, out_path = self._resolve_export_dest(
+            return_id, "Liability_Waiver_EN_ES", prompt_save_dialog
+        )
+        if out_path is None:
+            return {"cancelled": True}
+
+        saved = generate_waiver_pdf(inp, out_path, assistant_name=assistant_name)
+        return self._finalize_pdf_export(saved, open_after)
+
+    def open_exports_folder(self) -> dict[str, Any]:
+        self._require_unlocked()
+        folder = get_exports_dir()
+        if os.name == "nt":
+            os.startfile(str(folder))  # type: ignore[attr-defined]
+        return {"path": str(folder)}
+
+    def open_external_url(self, url: str) -> dict[str, Any]:
+        clean = (url or "").strip()
+        if not clean.startswith("https://www.irs.gov/"):
+            raise ValueError("Only official irs.gov HTTPS links are allowed.")
+        webbrowser.open(clean)
+        return {"opened": True, "url": clean}
+
+    def set_clipboard_text(self, text: str) -> dict[str, Any]:
+        self._require_unlocked()
+        val = str(text or "")
+        if os.name == "nt":
+            from ctypes import wintypes
+
+            user32 = ctypes.windll.user32
+            kernel32 = ctypes.windll.kernel32
+            user32.OpenClipboard.argtypes = [wintypes.HWND]
+            user32.OpenClipboard.restype = wintypes.BOOL
+            user32.EmptyClipboard.argtypes = []
+            user32.EmptyClipboard.restype = wintypes.BOOL
+            user32.SetClipboardData.argtypes = [wintypes.UINT, wintypes.HANDLE]
+            user32.SetClipboardData.restype = wintypes.HANDLE
+            user32.CloseClipboard.argtypes = []
+            user32.CloseClipboard.restype = wintypes.BOOL
+            kernel32.GlobalAlloc.argtypes = [wintypes.UINT, ctypes.c_size_t]
+            kernel32.GlobalAlloc.restype = wintypes.HGLOBAL
+            kernel32.GlobalLock.argtypes = [wintypes.HGLOBAL]
+            kernel32.GlobalLock.restype = wintypes.LPVOID
+            kernel32.GlobalUnlock.argtypes = [wintypes.HGLOBAL]
+            kernel32.GlobalUnlock.restype = wintypes.BOOL
+            kernel32.GlobalFree.argtypes = [wintypes.HGLOBAL]
+            kernel32.GlobalFree.restype = wintypes.HGLOBAL
+
+            raw = (val + "\0").encode("utf-16-le")
+            hmem = kernel32.GlobalAlloc(0x0002, len(raw))  # GMEM_MOVEABLE
+            if not hmem:
+                return {"ok": False}
+            ptr = kernel32.GlobalLock(hmem)
+            if not ptr:
+                kernel32.GlobalFree(hmem)
+                return {"ok": False}
+            ctypes.memmove(ptr, raw, len(raw))
+            kernel32.GlobalUnlock(hmem)
+
+            for _ in range(5):
+                if user32.OpenClipboard(None):
+                    try:
+                        user32.EmptyClipboard()
+                        if user32.SetClipboardData(13, hmem):  # CF_UNICODETEXT
+                            return {"ok": True}
+                        kernel32.GlobalFree(hmem)
+                        return {"ok": False}
+                    finally:
+                        user32.CloseClipboard()
+                time.sleep(0.02)
+            kernel32.GlobalFree(hmem)
+            return {"ok": False}
+
+        if sys.platform == "darwin":
+            subprocess.run(["pbcopy"], input=val, text=True, check=False)
+            return {"ok": True}
+        return {"ok": False}
+
+    def get_clipboard_text(self) -> dict[str, Any]:
+        self._require_unlocked()
+        if os.name == "nt":
+            from ctypes import wintypes
+
+            user32 = ctypes.windll.user32
+            kernel32 = ctypes.windll.kernel32
+            user32.OpenClipboard.argtypes = [wintypes.HWND]
+            user32.OpenClipboard.restype = wintypes.BOOL
+            user32.IsClipboardFormatAvailable.argtypes = [wintypes.UINT]
+            user32.IsClipboardFormatAvailable.restype = wintypes.BOOL
+            user32.GetClipboardData.argtypes = [wintypes.UINT]
+            user32.GetClipboardData.restype = wintypes.HANDLE
+            user32.CloseClipboard.argtypes = []
+            user32.CloseClipboard.restype = wintypes.BOOL
+            kernel32.GlobalLock.argtypes = [wintypes.HGLOBAL]
+            kernel32.GlobalLock.restype = wintypes.LPVOID
+            kernel32.GlobalUnlock.argtypes = [wintypes.HGLOBAL]
+            kernel32.GlobalUnlock.restype = wintypes.BOOL
+
+            if not user32.IsClipboardFormatAvailable(13):
+                return {"ok": True, "text": ""}
+            for _ in range(5):
+                if user32.OpenClipboard(None):
+                    try:
+                        hdata = user32.GetClipboardData(13)
+                        if not hdata:
+                            return {"ok": True, "text": ""}
+                        ptr = kernel32.GlobalLock(hdata)
+                        if not ptr:
+                            return {"ok": True, "text": ""}
+                        try:
+                            txt = ctypes.wstring_at(ptr)
+                        finally:
+                            kernel32.GlobalUnlock(hdata)
+                        return {"ok": True, "text": txt}
+                    finally:
+                        user32.CloseClipboard()
+                time.sleep(0.02)
+            return {"ok": False, "text": ""}
+
+        if sys.platform == "darwin":
+            proc = subprocess.run(["pbpaste"], capture_output=True, text=True, check=False)
+            return {"ok": proc.returncode == 0, "text": proc.stdout}
+        return {"ok": False, "text": ""}
+
+    # --- Local Portable Backup / Restore (.zip) ---
+    def export_backup_zip(
+        self,
+        prompt_save_dialog: bool = True,
+        dest_path: Optional[str] = None,
+    ) -> dict[str, Any]:
+        self._require_unlocked()
+        today_str = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+        default_name = f"TaxPrep_Backup_{today_str}.zip"
+        if dest_path:
+            out_zip = Path(dest_path)
+        elif prompt_save_dialog and self._window:
+            choice = self._window.create_file_dialog(
+                webview.FileDialog.SAVE,
+                directory=str(get_exports_dir()),
+                save_filename=default_name,
+                file_types=("Backup Archive (*.zip)",),
+            )
+            if not choice:
+                return {"cancelled": True}
+            out_zip = Path(choice[0] if isinstance(choice, (list, tuple)) else choice)
+        else:
+            out_zip = get_exports_dir() / default_name
+
+        out_zip.parent.mkdir(parents=True, exist_ok=True)
+        returns_meta = self.db.list_returns()
+        bundle_returns: list[dict[str, Any]] = []
+        with zipfile.ZipFile(out_zip, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+            for meta in returns_meta:
+                full_ret = self.db.get_return(meta["id"])
+                if not full_ret:
+                    continue
+                docs = self.db.list_documents(meta["id"])
+                packed_docs: list[dict[str, Any]] = []
+                for d in docs:
+                    arc_name = ""
+                    sp = Path(d["stored_path"])
+                    if sp.exists() and sp.is_file():
+                        arc_name = f"vault/{meta['id']}/{d['id']}_{sp.name}"
+                        zf.write(sp, arc_name)
+                    packed_docs.append({
+                        "doc_type": d["doc_type"],
+                        "original_filename": d["original_filename"],
+                        "mime_type": d["mime_type"],
+                        "size_bytes": d["size_bytes"],
+                        "sha256": d["sha256"],
+                        "parse_status": d["parse_status"],
+                        "extracted_fields": d.get("extracted_fields", {}),
+                        "arc_name": arc_name,
+                    })
+                bundle_returns.append({
+                    "input": full_ret["input"],
+                    "documents": packed_docs,
+                })
+            manifest = {
+                "app_name": APP_NAME,
+                "app_version": APP_VERSION,
+                "exported_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+                "language": self.db.get_setting("language", "en"),
+                "returns": bundle_returns,
+            }
+            zf.writestr("backup.json", json.dumps(manifest, indent=2, ensure_ascii=False))
+
+        return {"cancelled": False, "path": str(out_zip), "size_bytes": out_zip.stat().st_size, "count": len(bundle_returns)}
+
+    def import_backup_zip(self, file_path: Optional[str] = None) -> dict[str, Any]:
+        self._require_unlocked()
+        if not file_path:
+            if not self._window:
+                raise RuntimeError("Window not initialized")
+            choice = self._window.create_file_dialog(
+                webview.FileDialog.OPEN,
+                allow_multiple=False,
+                file_types=("Backup Archive (*.zip)", "All files (*.*)"),
+            )
+            if not choice:
+                return {"cancelled": True}
+            file_path = str(choice[0] if isinstance(choice, (list, tuple)) else choice)
+
+        src_zip = Path(file_path)
+        if not src_zip.exists():
+            raise FileNotFoundError(f"Backup archive not found: {src_zip}")
+
+        imported_returns: list[dict[str, Any]] = []
+        vault_root = get_vault_dir()
+        with zipfile.ZipFile(src_zip, "r") as zf:
+            if "backup.json" not in zf.namelist():
+                raise ValueError("Invalid TaxPrep backup archive (missing backup.json).")
+            manifest = json.loads(zf.read("backup.json").decode("utf-8"))
+            for item in manifest.get("returns", []):
+                inp = TaxReturnInput.from_dict(item.get("input", {}))
+                rec = self.db.create_return(inp)
+                new_rid = rec["id"]
+                ret_vault = vault_root / new_rid
+                ret_vault.mkdir(parents=True, exist_ok=True)
+                for doc in item.get("documents", []):
+                    arc = doc.get("arc_name") or ""
+                    new_doc_id = uuid.uuid4().hex[:12]
+                    orig_name = Path(str(doc.get("original_filename", "doc.pdf"))).name
+                    dest_file = ret_vault / f"{new_doc_id}_{orig_name}"
+                    raw_bytes = b""
+                    if arc and arc in zf.namelist():
+                        raw_bytes = zf.read(arc)
+                        dest_file.write_bytes(raw_bytes)
+                    sha = hashlib.sha256(raw_bytes).hexdigest() if raw_bytes else str(doc.get("sha256", ""))
+                    self.db.add_document_record(
+                        doc_id=new_doc_id,
+                        return_id=new_rid,
+                        doc_type=str(doc.get("doc_type", "OTHER")),
+                        original_filename=orig_name,
+                        stored_path=str(dest_file),
+                        mime_type=str(doc.get("mime_type", "application/octet-stream")),
+                        size_bytes=len(raw_bytes) if raw_bytes else int(doc.get("size_bytes", 0)),
+                        sha256=sha,
+                        parse_status=str(doc.get("parse_status", "needs_manual_review")),
+                        extracted_fields=dict(doc.get("extracted_fields", {})),
+                    )
+                imported_returns.append(rec)
+
+        active = self.db.get_return(imported_returns[0]["id"]) if imported_returns else self.db.ensure_default_return()
+        return {
+            "cancelled": False,
+            "imported_count": len(imported_returns),
+            "returns": self.db.list_returns(),
+            "active": self._compute_bundle(active),  # type: ignore[arg-type]
+        }
+
+
+def launch_desktop_app(headless_check: bool = False) -> int:
+    if os.name == "nt":
+        try:
+            ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("BastidasTaxPrepLocal.TaxPrep2026")
+        except Exception:
+            pass
+    webview2_dir = get_app_data_dir() / "webview2"
+    webview2_dir.mkdir(parents=True, exist_ok=True)
+    os.environ.setdefault("WEBVIEW2_USER_DATA_FOLDER", str(webview2_dir))
+
+    api = TaxPrepApi()
+    boot = api.bootstrap()
+    if headless_check:
+        print(f"OK headless bootstrap: {boot['app_name']} v{boot['app_version']}, returns={len(boot['returns'])}")
+        return 0
+
+    ico_path = UI_DIR / "taxprep_2026.ico"
+    if not ico_path.exists():
+        alt_ico = UI_DIR.parent.parent / "build" / "taxprep_2026.ico"
+        if alt_ico.exists():
+            ico_path = alt_ico
+
+    index_path = (UI_DIR / "index.html").resolve()
+    window = webview.create_window(
+        title=f"{APP_NAME} — 2026 U.S. Federal Income Tax (Local Offline)",
+        url=index_path.as_uri(),
+        js_api=api,
+        width=1360,
+        height=880,
+        min_size=(1060, 700),
+        background_color="#0f172a",
+    )
+    api.attach_window(window)
+    webview.start(
+        debug=False,
+        storage_path=str(webview2_dir),
+        icon=str(ico_path) if ico_path.exists() else None,
+    )
+    return 0
+
+
+if __name__ == "__main__":
+    is_check = "--headless-check" in sys.argv
+    raise SystemExit(launch_desktop_app(headless_check=is_check))
