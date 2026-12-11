@@ -676,12 +676,15 @@
             ${makeFieldHtml("SSN", "ssn", idx, "dependents", d.ssn)}
             ${makeFieldHtml(L("Relationship", "Parentesco"), "relationship", idx, "dependents", d.relationship)}
             ${makeFieldHtml(t("dobLbl"), "dob", idx, "dependents", d.dob, "date")}
+            ${makeFieldHtml(L("Months in US (EIC)", "Meses en EE.UU. (EIC)"), "months_lived_in_us_2026", idx, "dependents", d.months_lived_in_us_2026 ?? 12, "number", "1")}
             <div class="field check-stack">
               <label><input type="checkbox" ${d.has_valid_ssn ? "checked" : ""} data-list-chk="dependents" data-idx="${idx}" data-field="has_valid_ssn" /> ${L("Valid SSN", "SSN Válido")}</label>
               <label><input type="checkbox" ${d.lived_with_taxpayer_more_than_half_2026 ? "checked" : ""} data-list-chk="dependents" data-idx="${idx}" data-field="lived_with_taxpayer_more_than_half_2026" /> ${L("Lived > 1/2 yr", "Vivió > 1/2 año")}</label>
+              <label><input type="checkbox" ${d.qualifies_eic ? "checked" : ""} data-list-chk="dependents" data-idx="${idx}" data-field="qualifies_eic" /> ${L("Qualifies EIC", "Califica EIC")}</label>
             </div>
             <div class="field check-stack">
-              <label><input type="checkbox" ${d.full_time_student ? "checked" : ""} data-list-chk="dependents" data-idx="${idx}" data-field="full_time_student" /> ${L("Full-time student", "Estudiante tiempo comp.")}</label>
+              <label><input type="checkbox" ${d.full_time_student ? "checked" : ""} data-list-chk="dependents" data-idx="${idx}" data-field="full_time_student" /> ${L("Full-time student (4a)", "Estudiante 19–23 (4a)")}</label>
+              <label><input type="checkbox" ${d.permanently_totally_disabled ? "checked" : ""} data-list-chk="dependents" data-idx="${idx}" data-field="permanently_totally_disabled" /> ${L("Perm. disabled (4b)", "Discap. perm. (4b)")}</label>
               <label><input type="checkbox" ${d.is_us_citizen_national_resident ? "checked" : ""} data-list-chk="dependents" data-idx="${idx}" data-field="is_us_citizen_national_resident" /> ${L("US Citizen/Res", "Ciudadano/Res. EE.UU.")}</label>
             </div>
           </div>
@@ -988,6 +991,8 @@
           <div class="form-grid cols-4">
             ${makeFieldHtml(L("Broker / Payer", "Corredor / Plataforma"), "payer_name", idx, "form_1099_bs", b.payer_name)}
             ${makeFieldHtml(L("Asset Description", "Descripción (ej. AAPL, BTC)"), "description", idx, "form_1099_bs", b.description)}
+            ${makeFieldHtml(L("Date Acquired (8949)", "Fecha Compra (8949)"), "date_acquired", idx, "form_1099_bs", b.date_acquired || "")}
+            ${makeFieldHtml(L("Date Sold (8949)", "Fecha Venta (8949)"), "date_sold", idx, "form_1099_bs", b.date_sold || "")}
             <div class="field">
               <label>${L("Holding Term", "Plazo")}</label>
               <select data-list="form_1099_bs" data-idx="${idx}" data-field="term">
@@ -998,6 +1003,7 @@
             ${makeFieldHtml(L("Proceeds (1d)", "Producto Venta (1d)"), "proceeds", idx, "form_1099_bs", b.proceeds, "number")}
             ${makeFieldHtml(L("Cost Basis (1e)", "Costo Base (1e)"), "cost_basis", idx, "form_1099_bs", b.cost_basis, "number")}
             ${makeFieldHtml(L("Wash Sale Disallowed (1g)", "Ajuste Wash Sale (1g)"), "wash_sale_adj", idx, "form_1099_bs", b.wash_sale_adj, "number")}
+            ${makeFieldHtml(L("8949 Adj. Code (f)", "Cód. Ajuste 8949 (f)"), "adj_code", idx, "form_1099_bs", b.adj_code || "")}
             ${makeFieldHtml(L("Box 4 Fed Withheld", "Casilla 4 Retención Fed."), "fed_withheld_box4", idx, "form_1099_bs", b.fed_withheld_box4, "number")}
             <div class="field check-stack">
               <label><input type="checkbox" ${b.basis_reported_to_irs !== false ? "checked" : ""} data-list-chk="form_1099_bs" data-idx="${idx}" data-field="basis_reported_to_irs" /> ${L("Basis Reported to IRS", "Base Reportada al IRS")}</label>
@@ -1195,9 +1201,14 @@
       if ((s2.line_3_to_1040_line17 || 0) > 0 || (s2.line_21_to_1040_line23 || 0) > 0) activeForms.push("Schedule 2");
       if ((s3.line_8_to_1040_line20 || 0) > 0 || (s3.line_15_to_1040_line31 || 0) > 0) activeForms.push("Schedule 3");
       if (c.std_ded_detail && c.std_ded_detail.is_itemizing) activeForms.push("Schedule A");
+      if (c.schedule_b && c.schedule_b.has_schedule_b) activeForms.push("Schedule B");
       if (sc.has_schedule_c) activeForms.push("Schedule C");
       if (sd.has_schedule_d) activeForms.push("Schedule D");
+      if (state.input && state.input.form_1099_bs && state.input.form_1099_bs.length) activeForms.push("Form 8949");
       if (sse.has_schedule_se) activeForms.push("Schedule SE");
+      if (c.eic_detail && c.eic_detail.eligible && c.eic_detail.qualifying_children_count > 0) activeForms.push("Schedule EIC");
+      if (c.schedule_8812 && c.schedule_8812.has_schedule_8812) activeForms.push("Schedule 8812");
+      if (c.schedule_3a && c.schedule_3a.has_schedule_3a) activeForms.push("Schedule 3-A");
       if (f8.has_1095a) activeForms.push("Form 8962");
       const lbl = L("Forms needed in IRS Free File:", "Formularios necesarios en IRS Free File:");
       activeFormsRow.innerHTML = `<span class="muted-sm" style="font-weight:600">${lbl}</span>` +
@@ -2047,7 +2058,11 @@
         const idx = Number(el.dataset.idx);
         const key = el.dataset.field;
         if (list && list[idx]) {
-          list[idx][key] = el.type === "number" ? (parseFloat(el.value || "0") || 0) : el.value;
+          if (key === "months_lived_in_us_2026") {
+            list[idx][key] = Math.max(0, Math.min(12, parseInt(el.value || "0", 10) || 0));
+          } else {
+            list[idx][key] = el.type === "number" ? (parseFloat(el.value || "0") || 0) : el.value;
+          }
           scheduleSave();
         }
       } else if (el.dataset.mktIdx !== undefined) {
@@ -2105,6 +2120,11 @@
         const idx = Number(el.dataset.idx);
         if (list && list[idx]) {
           list[idx][el.dataset.field] = el.checked;
+          if (el.dataset.listChk === "dependents" && el.dataset.field === "lived_with_taxpayer_more_than_half_2026") {
+            if (el.checked && (!list[idx].months_lived_in_us_2026 || Number(list[idx].months_lived_in_us_2026) < 7)) {
+              list[idx].months_lived_in_us_2026 = 12;
+            }
+          }
           saveImmediate();
         }
       } else if (el.dataset.list && el.tagName === "SELECT") {
@@ -2139,6 +2159,7 @@
         first_name: "", last_name: "", second_last_name: "", ssn: "", relationship: "Child", dob: "",
         has_valid_ssn: true, is_us_citizen_national_resident: true,
         lived_with_taxpayer_more_than_half_2026: true, lived_in_us_more_than_half_2026: true,
+        months_lived_in_us_2026: 12,
         full_time_student: false, permanently_totally_disabled: false,
         qualifies_ctc: false, qualifies_odc: false, qualifies_eic: false,
       });
@@ -2225,7 +2246,8 @@
         if (!state.input.form_1099_bs) state.input.form_1099_bs = [];
         state.input.form_1099_bs.push({
           id: "", payer_name: "", description: "", term: "short",
-          proceeds: 0, cost_basis: 0, wash_sale_adj: 0, fed_withheld_box4: 0,
+          date_acquired: "", date_sold: "",
+          proceeds: 0, cost_basis: 0, adj_code: "", wash_sale_adj: 0, fed_withheld_box4: 0,
           basis_reported_to_irs: true, source_file: "",
         });
         saveImmediate();

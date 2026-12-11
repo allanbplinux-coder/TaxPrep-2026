@@ -9,9 +9,16 @@ from typing import Literal
 import pymupdf
 
 from app.config import TEMPLATES_DIR
-from app.engine import calculate_1040es, calculate_4868, calculate_9465, calculate_return, calculate_w4
+from app.engine import (
+    build_form_8949_pages,
+    calculate_1040es,
+    calculate_4868,
+    calculate_9465,
+    calculate_return,
+    calculate_w4,
+)
 from app.engine.form_1040 import Form1040Result
-from app.engine.models import FilingStatus, TaxReturnInput
+from app.engine.models import FilingStatus, TaxReturnInput, age_at_end_of_year
 from .field_maps import (
     F1040ES_WS_TEXT,
     F1040_CHECKS,
@@ -33,31 +40,47 @@ from .field_maps import (
     SCH1_CHECKS,
     SCH1_TEXT,
     SCH2_TEXT,
+    SCH3A_CHECKS,
+    SCH3A_TEXT,
     SCH3_TEXT,
+    SCH8812_CHECKS,
+    SCH8812_TEXT,
     SCHA_CHECKS,
     SCHA_TEXT,
+    SCHB_CHECKS,
+    SCHB_PART1_ROWS,
+    SCHB_PART2_ROWS,
+    SCHB_TEXT,
     SCHC_CHECKS,
     SCHC_TEXT,
     SCHD_CHECKS,
     SCHD_TEXT,
+    SCHEIC_CHILD_COLS,
+    SCHEIC_TEXT,
     SCHSE_TEXT,
     CheckSpec,
     FieldSpec,
     format_amount,
     format_ssn,
     get_1040es_voucher_specs,
+    get_f8949_specs,
 )
 
 FormKind = Literal[
     "1040",
     "schedule_a",
+    "schedule_b",
     "schedule_1",
     "schedule_1a",
     "schedule_2",
     "schedule_3",
+    "schedule_3a",
     "schedule_c",
     "schedule_se",
     "schedule_d",
+    "8949",
+    "schedule_eic",
+    "schedule_8812",
     "8962",
     "w4",
     "1040es",
@@ -68,13 +91,18 @@ FormKind = Literal[
 TEMPLATE_FILES: dict[FormKind, str] = {
     "1040": "form_1040_2026.pdf",
     "schedule_a": "schedule_a_2026.pdf",
+    "schedule_b": "schedule_b_2026.pdf",
     "schedule_1": "schedule_1_2026.pdf",
     "schedule_1a": "schedule_1a_2026.pdf",
     "schedule_2": "schedule_2_2026.pdf",
     "schedule_3": "schedule_3_2026.pdf",
+    "schedule_3a": "schedule_3a_2026.pdf",
     "schedule_c": "schedule_c_2026.pdf",
     "schedule_se": "schedule_se_2026.pdf",
     "schedule_d": "schedule_d_2026.pdf",
+    "8949": "form_8949_2026.pdf",
+    "schedule_eic": "schedule_eic_2026.pdf",
+    "schedule_8812": "schedule_8812_2026.pdf",
     "8962": "form_8962_2026.pdf",
     "w4": "form_w4_2026.pdf",
     "1040es": "form_1040es_2026.pdf",
@@ -1095,6 +1123,227 @@ def _fill_schedule_d(doc: pymupdf.Document, inp: TaxReturnInput, res: Form1040Re
         _draw_text(doc, SCHD_TEXT["21"], amt(sd.line_21_allowable_to_1040, z=True))
 
 
+def _return_names_and_ssn(inp: TaxReturnInput) -> tuple[str, str]:
+    tp_name = f"{inp.taxpayer.first_name} {inp.taxpayer.middle_initial} {inp.taxpayer.full_last_name}".replace("  ", " ").strip()
+    sp_name = f"{inp.spouse.first_name} {inp.spouse.middle_initial} {inp.spouse.full_last_name}".replace("  ", " ").strip()
+    names = f"{tp_name} & {sp_name}" if (inp.filing_status == FilingStatus.MFJ and sp_name) else tp_name
+    return names, format_ssn(inp.taxpayer.ssn)
+
+
+def _fill_schedule_8812(doc: pymupdf.Document, inp: TaxReturnInput, res: Form1040Result) -> None:
+    s8 = res.schedule_8812
+    names, ssn = _return_names_and_ssn(inp)
+    amt = lambda v, z=False: format_amount(v, whole_dollars=inp.round_whole_dollars, show_zero=z)
+
+    _draw_text(doc, SCH8812_TEXT["name"], names)
+    _draw_text(doc, SCH8812_TEXT["ssn"], ssn)
+    _draw_text(doc, SCH8812_TEXT["1"], amt(s8.line_1_agi, z=True))
+    _draw_text(doc, SCH8812_TEXT["2a"], amt(s8.line_2a_pr_excluded))
+    _draw_text(doc, SCH8812_TEXT["2b"], amt(s8.line_2b_2555))
+    _draw_text(doc, SCH8812_TEXT["2c"], amt(s8.line_2c_4563))
+    _draw_text(doc, SCH8812_TEXT["2d"], amt(s8.line_2d_total_excl))
+    _draw_text(doc, SCH8812_TEXT["3"], amt(s8.line_3_magi, z=True))
+    _draw_text(doc, SCH8812_TEXT["4"], str(s8.line_4_ctc_children))
+    _draw_text(doc, SCH8812_TEXT["5"], amt(s8.line_5_ctc_gross, z=True))
+    _draw_text(doc, SCH8812_TEXT["6"], str(s8.line_6_other_dependents))
+    _draw_text(doc, SCH8812_TEXT["7"], amt(s8.line_7_odc_gross, z=True))
+    _draw_text(doc, SCH8812_TEXT["8"], amt(s8.line_8_total_gross, z=True))
+    _draw_text(doc, SCH8812_TEXT["9"], amt(s8.line_9_threshold, z=True))
+    _draw_text(doc, SCH8812_TEXT["10"], amt(s8.line_10_excess_rounded, z=True))
+    _draw_text(doc, SCH8812_TEXT["11"], amt(s8.line_11_reduction, z=True))
+    _draw_check(doc, SCH8812_CHECKS["12_yes"], s8.line_12_yes)
+    _draw_check(doc, SCH8812_CHECKS["12_no"], not s8.line_12_yes)
+    if s8.line_12_yes:
+        _draw_text(doc, SCH8812_TEXT["12"], amt(s8.line_12_allowed, z=True))
+        _draw_text(doc, SCH8812_TEXT["13"], amt(s8.line_13_credit_limit, z=True))
+        _draw_text(doc, SCH8812_TEXT["14"], amt(s8.line_14_ctc_odc_to_1040_19, z=True))
+
+    if s8.has_part_ii:
+        _draw_text(doc, SCH8812_TEXT["16a"], amt(s8.line_16a_remaining, z=True))
+        _draw_text(doc, SCH8812_TEXT["16b_count"], str(s8.line_4_ctc_children))
+        _draw_text(doc, SCH8812_TEXT["16b"], amt(s8.line_16b_cap, z=True))
+        _draw_text(doc, SCH8812_TEXT["17"], amt(s8.line_17_smaller, z=True))
+        _draw_text(doc, SCH8812_TEXT["18a"], amt(s8.line_18a_earned_income, z=True))
+        _draw_text(doc, SCH8812_TEXT["18b"], amt(s8.line_18b_combat_pay))
+        _draw_check(doc, SCH8812_CHECKS["19_yes"], s8.line_19_yes)
+        _draw_check(doc, SCH8812_CHECKS["19_no"], not s8.line_19_yes)
+        if s8.line_19_yes:
+            _draw_text(doc, SCH8812_TEXT["19"], amt(s8.line_19_excess_earned, z=True))
+        _draw_text(doc, SCH8812_TEXT["20"], amt(s8.line_20_15pct, z=True))
+        next_yes = s8.line_16b_cap >= 5_100.0
+        _draw_check(doc, SCH8812_CHECKS["next_yes"], next_yes)
+        _draw_check(doc, SCH8812_CHECKS["next_no"], not next_yes)
+        if s8.used_part_iib:
+            _draw_text(doc, SCH8812_TEXT["21"], amt(s8.line_21_payroll_withheld, z=True))
+            _draw_text(doc, SCH8812_TEXT["22"], amt(s8.line_22_se_payroll, z=True))
+            _draw_text(doc, SCH8812_TEXT["23"], amt(s8.line_23_total_payroll, z=True))
+            _draw_text(doc, SCH8812_TEXT["24"], amt(s8.line_24_eic_excess_ss, z=True))
+            _draw_text(doc, SCH8812_TEXT["25"], amt(s8.line_25_net_payroll, z=True))
+            _draw_text(doc, SCH8812_TEXT["26"], amt(s8.line_26_larger, z=True))
+        _draw_text(doc, SCH8812_TEXT["27"], amt(s8.line_27_actc_to_1040_28, z=True))
+
+
+def _fill_schedule_b(doc: pymupdf.Document, inp: TaxReturnInput, res: Form1040Result) -> None:
+    sb = res.schedule_b
+    names, ssn = _return_names_and_ssn(inp)
+    amt = lambda v, z=False: format_amount(v, whole_dollars=inp.round_whole_dollars, show_zero=z)
+
+    _draw_text(doc, SCHB_TEXT["name"], names)
+    _draw_text(doc, SCHB_TEXT["ssn"], ssn)
+
+    def _pack_rows(rows: list[tuple[str, float]], max_rows: int) -> list[tuple[str, float]]:
+        if len(rows) <= max_rows:
+            return rows
+        head = rows[: max_rows - 1]
+        tail_sum = round(sum(val for _, val in rows[max_rows - 1 :]), 2)
+        return [*head, ("Additional payers (combined)", tail_sum)]
+
+    for idx, (payer, val) in enumerate(_pack_rows(sb.interest_rows, len(SCHB_PART1_ROWS))):
+        p_spec, a_spec = SCHB_PART1_ROWS[idx]
+        _draw_text(doc, p_spec, payer)
+        _draw_text(doc, a_spec, amt(val, z=True))
+
+    _draw_text(doc, SCHB_TEXT["2"], amt(sb.line_2_total_interest, z=True))
+    _draw_text(doc, SCHB_TEXT["3"], amt(sb.line_3_excluded_bonds))
+    _draw_text(doc, SCHB_TEXT["4"], amt(sb.line_4_taxable_interest, z=True))
+
+    for idx, (payer, val) in enumerate(_pack_rows(sb.dividend_rows, len(SCHB_PART2_ROWS))):
+        p_spec, a_spec = SCHB_PART2_ROWS[idx]
+        _draw_text(doc, p_spec, payer)
+        _draw_text(doc, a_spec, amt(val, z=True))
+
+    _draw_text(doc, SCHB_TEXT["6"], amt(sb.line_6_total_dividends, z=True))
+
+    _draw_check(doc, SCHB_CHECKS["7a_1_yes"], sb.line_7a_foreign_account)
+    _draw_check(doc, SCHB_CHECKS["7a_1_no"], not sb.line_7a_foreign_account)
+    if sb.line_7a_foreign_account:
+        _draw_check(doc, SCHB_CHECKS["7a_2_yes"], sb.line_7a_must_file_fbar)
+        _draw_check(doc, SCHB_CHECKS["7a_2_no"], not sb.line_7a_must_file_fbar)
+        if sb.line_7a_must_file_fbar and sb.line_7b_foreign_country:
+            _draw_text(doc, SCHB_TEXT["7b"], sb.line_7b_foreign_country)
+    _draw_check(doc, SCHB_CHECKS["8_yes"], sb.line_8_foreign_trust)
+    _draw_check(doc, SCHB_CHECKS["8_no"], not sb.line_8_foreign_trust)
+
+
+def _fill_schedule_eic(doc: pymupdf.Document, inp: TaxReturnInput, res: Form1040Result) -> None:
+    names, ssn = _return_names_and_ssn(inp)
+    _draw_text(doc, SCHEIC_TEXT["name"], names)
+    _draw_text(doc, SCHEIC_TEXT["ssn"], ssn)
+
+    eic_children = [
+        d
+        for d in inp.dependents
+        if d.qualifies_eic
+        and d.has_valid_ssn
+        and d.lived_in_us_more_than_half_2026
+        and int(getattr(d, "months_lived_in_us_2026", 12)) >= 6
+    ][:3]
+
+    for idx, child in enumerate(eic_children):
+        col = SCHEIC_CHILD_COLS[idx]
+        full_name = f"{child.first_name} {child.full_last_name}".strip()
+        _draw_text(doc, col["name"], full_name)
+        _draw_text(doc, col["ssn"], format_ssn(child.ssn))
+
+        birth_year = child.dob.strip()[:4] if child.dob and len(child.dob.strip()) >= 4 else ""
+        if birth_year.isdigit() and len(birth_year) == 4:
+            for d_idx, ch in enumerate(birth_year):
+                _draw_text(doc, col["year_digits"][d_idx], ch)
+
+        age = age_at_end_of_year(child.dob, inp.tax_year)
+        if age is not None and age >= 19:
+            is_stu = bool(child.full_time_student and age < 24)
+            _draw_check(doc, col["4a_yes"], is_stu)
+            _draw_check(doc, col["4a_no"], not is_stu)
+            if not is_stu:
+                is_dis = bool(child.permanently_totally_disabled)
+                _draw_check(doc, col["4b_yes"], is_dis)
+                _draw_check(doc, col["4b_no"], not is_dis)
+
+        _draw_text(doc, col["rel"], child.relationship.strip())
+        months = max(1, min(12, int(getattr(child, "months_lived_in_us_2026", 12))))
+        if months == 6 and child.lived_with_taxpayer_more_than_half_2026:
+            months = 7
+        _draw_text(doc, col["months"], str(months))
+
+
+def _fill_schedule_3a(doc: pymupdf.Document, inp: TaxReturnInput, res: Form1040Result) -> None:
+    s3a = res.schedule_3a
+    names, ssn = _return_names_and_ssn(inp)
+    amt = lambda v, z=False: format_amount(v, whole_dollars=inp.round_whole_dollars, show_zero=z)
+
+    _draw_text(doc, SCH3A_TEXT["name"], names)
+    _draw_text(doc, SCH3A_TEXT["ssn"], ssn)
+    _draw_text(doc, SCH3A_TEXT["1a"], amt(s3a.line_1a_1040_32a, z=True))
+    _draw_text(doc, SCH3A_TEXT["1b"], amt(s3a.line_1b_1040_31, z=True))
+    _draw_text(doc, SCH3A_TEXT["2"], amt(s3a.line_2_net_credits, z=True))
+    _draw_text(doc, SCH3A_TEXT["3"], amt(s3a.line_3_1040_24a, z=True))
+    _draw_text(doc, SCH3A_TEXT["4"], amt(s3a.line_4_sch2_20, z=True))
+    _draw_text(doc, SCH3A_TEXT["5"], amt(s3a.line_5_diff, z=True))
+    _draw_check(doc, SCH3A_CHECKS["6_yes"], s3a.line_6_yes)
+    _draw_check(doc, SCH3A_CHECKS["6_no"], not s3a.line_6_yes)
+    _draw_text(doc, SCH3A_TEXT["6"], amt(s3a.line_6_federal_public_benefit, z=True))
+    if s3a.line_6_yes:
+        _draw_check(doc, SCH3A_CHECKS["7_yes"], s3a.line_7_want_benefit)
+        _draw_check(doc, SCH3A_CHECKS["7_no"], not s3a.line_7_want_benefit)
+        if s3a.line_7_want_benefit:
+            _draw_check(doc, SCH3A_CHECKS["8_yes"], s3a.line_8_eligible)
+            _draw_check(doc, SCH3A_CHECKS["8_no"], not s3a.line_8_eligible)
+            _draw_text(doc, SCH3A_TEXT["8"], amt(s3a.line_8_line_32b_disallowed, z=True))
+
+
+def _fill_form_8949(tpl_doc: pymupdf.Document, inp: TaxReturnInput) -> pymupdf.Document:
+    names, ssn = _return_names_and_ssn(inp)
+    amt = lambda v, z=False: format_amount(v, whole_dollars=inp.round_whole_dollars, show_zero=z)
+    pages = build_form_8949_pages(inp.form_1099_bs)
+
+    if not pages:
+        for pno in (0, 1):
+            header, _b, _r, _t = get_f8949_specs(pno)
+            h_name = FieldSpec(pno, header["name"].x0, header["name"].y_top, header["name"].x1, header["name"].height, "left", 9.0)
+            h_ssn = FieldSpec(pno, header["ssn"].x0, header["ssn"].y_top, header["ssn"].x1, header["ssn"].height, "center", 9.0)
+            _draw_text(tpl_doc, h_name, names)
+            _draw_text(tpl_doc, h_ssn, ssn)
+        return tpl_doc
+
+    out_doc = pymupdf.open()
+    for p in pages:
+        part_idx = 0 if p.term == "short" else 1
+        tmp = pymupdf.open()
+        tmp.insert_pdf(tpl_doc, from_page=part_idx, to_page=part_idx)
+        header, boxes, row_specs, total_specs = get_f8949_specs(part_idx)
+
+        _draw_text(tmp, header["name"], names)
+        _draw_text(tmp, header["ssn"], ssn)
+        if p.box in boxes:
+            _draw_check(tmp, boxes[p.box], True)
+
+        for r_idx, row in enumerate(p.rows[:11]):
+            sp = row_specs[r_idx]
+            _draw_text(tmp, sp["a"], row.description)
+            _draw_text(tmp, sp["b"], row.date_acquired)
+            _draw_text(tmp, sp["c"], row.date_sold)
+            _draw_text(tmp, sp["d"], amt(row.proceeds, z=True))
+            _draw_text(tmp, sp["e"], amt(row.cost_basis, z=True))
+            if row.adj_code:
+                _draw_text(tmp, sp["f"], row.adj_code)
+            if row.adjustment != 0.0:
+                _draw_text(tmp, sp["g"], amt(row.adjustment))
+            _draw_text(tmp, sp["h"], amt(row.gain_or_loss, z=True))
+
+        _draw_text(tmp, total_specs["d"], amt(p.total_proceeds, z=True))
+        _draw_text(tmp, total_specs["e"], amt(p.total_basis, z=True))
+        if p.total_adjustment != 0.0:
+            _draw_text(tmp, total_specs["g"], amt(p.total_adjustment))
+        _draw_text(tmp, total_specs["h"], amt(p.total_gain_or_loss, z=True))
+
+        out_doc.insert_pdf(tmp)
+        tmp.close()
+
+    tpl_doc.close()
+    return out_doc
+
+
 def _resolve_template_path(kind: FormKind, tax_year: int) -> Path:
     """Resolve year-specific IRS blank PDF template, falling back to bundled 2026 baseline."""
     base_name = TEMPLATE_FILES[kind]
@@ -1122,6 +1371,8 @@ def _fill_doc_for_kind(
         _fill_form_1040(doc, inp, res)
     elif kind == "schedule_a":
         _fill_schedule_a(doc, inp, res)
+    elif kind == "schedule_b":
+        _fill_schedule_b(doc, inp, res)
     elif kind == "schedule_1":
         _fill_schedule_1(doc, inp, res)
     elif kind == "schedule_1a":
@@ -1130,12 +1381,20 @@ def _fill_doc_for_kind(
         _fill_schedule_2(doc, inp, res)
     elif kind == "schedule_3":
         _fill_schedule_3(doc, inp, res)
+    elif kind == "schedule_3a":
+        _fill_schedule_3a(doc, inp, res)
     elif kind == "schedule_c":
         _fill_schedule_c(doc, inp, res)
     elif kind == "schedule_se":
         _fill_schedule_se(doc, inp, res)
     elif kind == "schedule_d":
         _fill_schedule_d(doc, inp, res)
+    elif kind == "8949":
+        return _fill_form_8949(doc, inp)
+    elif kind == "schedule_eic":
+        _fill_schedule_eic(doc, inp, res)
+    elif kind == "schedule_8812":
+        _fill_schedule_8812(doc, inp, res)
     elif kind == "8962":
         _fill_form_8962(doc, inp, res)
     elif kind == "w4":
@@ -1204,6 +1463,12 @@ def generate_all_packet_pdf(
     has_s3 = include_unused_schedules or (s3.line_8_to_1040_line20 > 0 or s3.line_15_to_1040_line31 > 0)
 
     has_sa = include_unused_schedules or calc.std_ded_detail.is_itemizing
+    has_sb = include_unused_schedules or calc.schedule_b.has_schedule_b
+    has_s3a = include_unused_schedules or calc.schedule_3a.has_schedule_3a
+    has_8949 = include_unused_schedules or len(inp.form_1099_bs) > 0
+    has_eic = include_unused_schedules or (calc.eic_detail.eligible and calc.eic_detail.qualifying_children_count > 0)
+    has_8812 = include_unused_schedules or calc.schedule_8812.has_schedule_8812
+
     if has_s1:
         _append("schedule_1")
     if has_s1a:
@@ -1212,14 +1477,24 @@ def generate_all_packet_pdf(
         _append("schedule_2")
     if has_s3:
         _append("schedule_3")
+    if has_s3a:
+        _append("schedule_3a")
     if has_sa:
         _append("schedule_a")
+    if has_sb:
+        _append("schedule_b")
     if include_unused_schedules or calc.schedule_c.has_schedule_c:
         _append("schedule_c")
     if include_unused_schedules or calc.schedule_d.has_schedule_d:
         _append("schedule_d")
+    if has_8949:
+        _append("8949")
     if include_unused_schedules or calc.schedule_se.has_schedule_se:
         _append("schedule_se")
+    if has_eic:
+        _append("schedule_eic")
+    if has_8812:
+        _append("schedule_8812")
     if include_unused_schedules or calc.form_8962.has_1095a:
         _append("8962")
 

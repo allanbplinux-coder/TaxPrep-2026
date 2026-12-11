@@ -6,7 +6,7 @@ import sys
 from pathlib import Path
 
 APP_NAME = "TaxPrep 2026"
-APP_VERSION = "1.3.19"
+APP_VERSION = "1.3.20"
 APP_PUBLISHER = "Bastidas TaxPrep Local"
 APP_COPYRIGHT = "© 2026 Bastidas TaxPrep Local. All rights reserved."
 

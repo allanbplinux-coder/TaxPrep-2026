@@ -164,7 +164,7 @@ def test_api_multi_year_bootstrap_and_create_return(tmp_path: Path, monkeypatch)
     api = TaxPrepApi(db=db)
 
     boot = api.bootstrap()
-    assert boot["app_version"] == "1.3.19"
+    assert boot["app_version"] == "1.3.20"
     assert boot["active"]["return"]["input"]["account_type"] == ""
     assert boot["theme"] == "light"
     assert boot["locked"] is False

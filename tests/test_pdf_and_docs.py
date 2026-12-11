@@ -17,6 +17,8 @@ from app.engine.models import (
     Form1095AEntry,
     Form1098MortgageEntry,
     Form1099BEntry,
+    Form1099DivEntry,
+    Form1099IntEntry,
     PersonInfo,
     TaxReturnInput,
     W2Entry,
@@ -799,6 +801,110 @@ def test_schedule_c_se_d_pdfs_and_1099b_parser(tmp_path: Path):
 
     pkt = generate_all_packet_pdf(inp, tmp_path / "full_c_se_d_pkt.pdf")
     d_pkt = pymupdf.open(pkt)
-    # 1040(2) + Sch 1(2) + Sch 2(2) + Sch C(2) + Sch D(2) + Sch SE(2) = 12 pages
+    # 1040(2) + Sch 1(2) + Sch 2(2) + Sch C(2) + Sch D(2) + 8949(1) + Sch SE(2) = 13 pages
     assert len(d_pkt) >= 12
     d_pkt.close()
+
+
+def test_schedule_8812_b_eic_3a_and_form_8949_pdfs(tmp_path):
+    inp = TaxReturnInput(
+        filing_status=FilingStatus.MFJ,
+        taxpayer=PersonInfo(first_name="Mateo", last_name="Cruz", ssn="111223333", dob="1987-03-10", has_valid_ssn=True, is_prwora_eligible=True),
+        spouse=PersonInfo(first_name="Lucia", last_name="Cruz", ssn="444556666", dob="1989-07-15", has_valid_ssn=True, is_prwora_eligible=True),
+        dependents=[
+            DependentInfo(
+                first_name="Lucas",
+                last_name="Cruz",
+                ssn="777889999",
+                dob="2015-09-01",
+                relationship="Son",
+                has_valid_ssn=True,
+                qualifies_eic=True,
+                months_lived_in_us_2026=12,
+            ),
+            DependentInfo(
+                first_name="Camila",
+                last_name="Cruz",
+                ssn="666554444",
+                dob="2005-04-11",
+                relationship="Daughter",
+                has_valid_ssn=True,
+                full_time_student=True,
+                qualifies_eic=True,
+                months_lived_in_us_2026=10,
+            ),
+        ],
+        w2s=[
+            W2Entry(owner="taxpayer", wages_box1=32_000.0, fed_withheld_box2=1_000.0, ss_tax_box4=1_984.0, medicare_tax_box6=464.0),
+        ],
+        form_1099_ints=[
+            Form1099IntEntry(payer_name="Ally Bank", interest_box1=1_650.0),
+        ],
+        form_1099_divs=[
+            Form1099DivEntry(payer_name="Fidelity", ordinary_dividends_box1a=420.0, qualified_dividends_box1b=300.0),
+        ],
+        form_1099_bs=[
+            Form1099BEntry(
+                payer_name="Fidelity",
+                description="10 sh AAPL",
+                term="short",
+                date_acquired="02/10/2026",
+                date_sold="09/15/2026",
+                proceeds=2_500.0,
+                cost_basis=2_000.0,
+                basis_reported_to_irs=True,
+            ),
+            Form1099BEntry(
+                payer_name="Coinbase",
+                description="0.2 BTC",
+                term="long",
+                date_acquired="01/05/2022",
+                date_sold="11/01/2026",
+                proceeds=14_000.0,
+                cost_basis=9_000.0,
+                basis_reported_to_irs=False,
+            ),
+        ],
+        sch_b_has_foreign_account=False,
+        sch_b_foreign_trust=False,
+    )
+
+    p_8812 = generate_form_pdf(inp, "schedule_8812", tmp_path / "sch_8812.pdf")
+    p_b = generate_form_pdf(inp, "schedule_b", tmp_path / "sch_b.pdf")
+    p_eic = generate_form_pdf(inp, "schedule_eic", tmp_path / "sch_eic.pdf")
+    p_3a = generate_form_pdf(inp, "schedule_3a", tmp_path / "sch_3a.pdf")
+    p_8949 = generate_form_pdf(inp, "8949", tmp_path / "f8949.pdf")
+
+    for path, needle in [
+        (p_8812, "2,200"),
+        (p_b, "Ally Bank"),
+        (p_eic, "Lucas Cruz"),
+        (p_3a, "Mateo Cruz"),
+    ]:
+        doc = pymupdf.open(path)
+        txt = doc[0].get_text("text")
+        doc.close()
+        assert needle in txt, f"{needle} missing in {path.name}"
+
+    doc_b = pymupdf.open(p_b)
+    b_txt = doc_b[0].get_text("text")
+    doc_b.close()
+    assert "Fidelity" in b_txt
+    assert "1,650" in b_txt
+
+    doc_8949 = pymupdf.open(p_8949)
+    # 1 short-term Box A page + 1 long-term Box E page = 2 pages
+    assert len(doc_8949) == 2
+    assert "10 sh AAPL" in doc_8949[0].get_text("text")
+    assert "0.2 BTC" in doc_8949[1].get_text("text")
+    doc_8949.close()
+
+    pkt = generate_all_packet_pdf(inp, tmp_path / "full_all5_pkt.pdf")
+    d_pkt = pymupdf.open(pkt)
+    full_txt = "\n".join(pg.get_text("text") for pg in d_pkt)
+    d_pkt.close()
+    assert "SCHEDULE 8812" in full_txt
+    assert "SCHEDULE B" in full_txt
+    assert "SCHEDULE EIC" in full_txt
+    assert "SCHEDULE 3-A" in full_txt
+    assert "Form 8949" in full_txt

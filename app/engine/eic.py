@@ -77,7 +77,10 @@ def compute_2026_eic(
     # Count qualifying children with valid SSNs who lived in US > half year
     qc_count = sum(
         1 for d in inp.dependents
-        if d.qualifies_eic and d.has_valid_ssn and d.lived_in_us_more_than_half_2026
+        if d.qualifies_eic
+        and d.has_valid_ssn
+        and d.lived_in_us_more_than_half_2026
+        and int(getattr(d, "months_lived_in_us_2026", 12)) >= 6
     )
     qc_bucket = min(qc_count, 3)
 

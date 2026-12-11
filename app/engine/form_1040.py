@@ -29,6 +29,13 @@ from .schedule_c_se_d import (
     compute_schedule_d,
     compute_schedule_se,
 )
+from .schedules_extra import (
+    Schedule3AResult,
+    Schedule8812Result,
+    ScheduleBResult,
+    compute_schedule_3a,
+    compute_schedule_b,
+)
 from .social_security import compute_taxable_social_security
 from .standard_deduction import StandardDeductionResult, compute_deduction_12e_and_12f
 from .tables_2026 import lookup_tax_table_or_worksheet
@@ -124,6 +131,9 @@ class Form1040Result:
     schedule_c: ScheduleCResult
     schedule_se: ScheduleSEResult
     schedule_d: ScheduleDResult
+    schedule_8812: Schedule8812Result
+    schedule_b: ScheduleBResult
+    schedule_3a: Schedule3AResult
     eic_detail: EicResult
     dependent_summary: list[dict[str, Any]] = field(default_factory=list)
     warnings: list[dict[str, str]] = field(default_factory=list)
@@ -163,8 +173,12 @@ def _compute_ctc_odc_actc(
     line_18_tax: float,
     sch3_line8: float,
     earned_income_for_actc: float,
-) -> tuple[float, float, list[dict[str, Any]]]:
-    """Compute 2026 CTC / ODC (line 19) and Additional Child Tax Credit (line 28)."""
+    combat_pay_18b: float,
+    payroll_withheld_21: float,
+    se_payroll_22: float,
+    eic_excess_ss_24: float,
+) -> tuple[float, float, list[dict[str, Any]], Schedule8812Result]:
+    """Compute 2026 Schedule 8812 (CTC/ODC line 19 and ACTC line 28, Part I, II-A, II-B)."""
     dep_rows: list[dict[str, Any]] = []
     ctc_count = 0
     odc_count = 0
@@ -192,41 +206,98 @@ def _compute_ctc_odc_actc(
         )
 
     credits_rules = get_tax_rules(inp.tax_year)["credits"]
-    gross_ctc = ctc_count * float(credits_rules["ctc_amount"])
-    gross_odc = odc_count * float(credits_rules["odc_amount"])
-    total_gross = gross_ctc + gross_odc
+    gross_ctc = round(ctc_count * float(credits_rules["ctc_amount"]), 2)
+    gross_odc = round(odc_count * float(credits_rules["odc_amount"]), 2)
+    total_gross = round(gross_ctc + gross_odc, 2)
 
-    # MAGI phaseout: $50 for each $1,000 (or fraction) over threshold
-    magi = agi_11b + max(0.0, inp.sch1_form2555_exclusion) + max(0.0, inp.sch1_excluded_puerto_rico_income) + max(0.0, inp.sch1_form4563_exclusion)
+    l2a = round(max(0.0, inp.sch1_excluded_puerto_rico_income), 2)
+    l2b = round(max(0.0, inp.sch1_form2555_exclusion) + max(0.0, inp.sch1_form2555_housing_excl), 2)
+    l2c = round(max(0.0, inp.sch1_form4563_exclusion), 2)
+    l2d = round(l2a + l2b + l2c, 2)
+    magi = round(agi_11b + l2d, 2)
+
     threshold = float(credits_rules["ctc_phaseout_threshold"]["mfj" if inp.filing_status == FilingStatus.MFJ else "other"])
+    excess_rounded = 0.0
     reduction = 0.0
-    if magi > threshold and total_gross > 0:
-        steps = math.ceil((magi - threshold) / 1_000.0)
-        reduction = steps * 50.0
+    if magi > threshold:
+        excess_rounded = math.ceil((magi - threshold) / 1_000.0) * 1_000.0
+        reduction = round(excess_rounded * 0.05, 2)
 
-    allowed_before_tax_limit = max(0.0, total_gross - reduction)
-    # Schedule 8812 nonrefundable limit: tax (line 18) minus certain Schedule 3 credits
-    nonref_limit = max(0.0, line_18_tax - sch3_line8)
-    computed_line_19 = min(allowed_before_tax_limit, nonref_limit)
+    l12_yes = total_gross > reduction
+    allowed_before_tax_limit = round(max(0.0, total_gross - reduction), 2)
+    nonref_limit = round(max(0.0, line_18_tax - sch3_line8), 2)
+    computed_line_19 = round(min(allowed_before_tax_limit, nonref_limit), 2)
 
     line_19 = (
-        max(0.0, inp.ctc_odc_line19_override)
+        round(max(0.0, inp.ctc_odc_line19_override), 2)
         if inp.ctc_odc_line19_override is not None
         else computed_line_19
     )
 
-    # Additional Child Tax Credit (refundable up to $1,700 per qualifying child under 17 in 2026)
+    # Part II-A & Part II-B: Additional Child Tax Credit
+    has_part_ii = bool((ctc_count > 0) and (allowed_before_tax_limit > line_19) and (l2b == 0.0))
+    l16a = round(max(0.0, allowed_before_tax_limit - line_19), 2)
+    l16b = round(ctc_count * float(credits_rules["actc_max_per_child"]), 2)
+    l17 = round(min(l16a, l16b), 2) if has_part_ii else 0.0
+    l19_yes = earned_income_for_actc > float(credits_rules["actc_earned_floor"])
+    l19_excess = round(max(0.0, earned_income_for_actc - float(credits_rules["actc_earned_floor"])), 2) if l19_yes else 0.0
+    l20_15pct = round(l19_excess * 0.15, 2)
+
+    l21 = round(max(0.0, payroll_withheld_21), 2)
+    l22 = round(max(0.0, se_payroll_22), 2)
+    l23 = round(l21 + l22, 2)
+    l24 = round(max(0.0, eic_excess_ss_24), 2)
+    l25 = round(max(0.0, l23 - l24), 2)
+
+    used_part_iib = bool(has_part_ii and (l16b >= 5_100.0) and (l20_15pct < l17))
+    l26 = round(max(l20_15pct, l25), 2) if used_part_iib else l20_15pct
+
     if inp.actc_line28_override is not None:
-        line_28 = max(0.0, inp.actc_line28_override)
-    elif ctc_count == 0 or inp.sch1_form2555_exclusion > 0:
+        line_28 = round(max(0.0, inp.actc_line28_override), 2)
+    elif not has_part_ii:
         line_28 = 0.0
     else:
-        unallowed_ctc_portion = max(0.0, min(gross_ctc, allowed_before_tax_limit) - line_19)
-        max_actc_cap = ctc_count * float(credits_rules["actc_max_per_child"])
-        earned_base = max(0.0, earned_income_for_actc - float(credits_rules["actc_earned_floor"])) * 0.15
-        line_28 = min(unallowed_ctc_portion, max_actc_cap, earned_base)
+        line_28 = round(min(l17, l26), 2)
 
-    return round(line_19, 2), round(line_28, 2), dep_rows
+    sch8812 = Schedule8812Result(
+        has_schedule_8812=bool(ctc_count > 0 or odc_count > 0 or line_19 > 0 or line_28 > 0),
+        line_1_agi=round(agi_11b, 2),
+        line_2a_pr_excluded=l2a,
+        line_2b_2555=l2b,
+        line_2c_4563=l2c,
+        line_2d_total_excl=l2d,
+        line_3_magi=magi,
+        line_4_ctc_children=ctc_count,
+        line_5_ctc_gross=gross_ctc,
+        line_6_other_dependents=odc_count,
+        line_7_odc_gross=gross_odc,
+        line_8_total_gross=total_gross,
+        line_9_threshold=threshold,
+        line_10_excess_rounded=excess_rounded,
+        line_11_reduction=reduction,
+        line_12_yes=l12_yes,
+        line_12_allowed=allowed_before_tax_limit,
+        line_13_credit_limit=nonref_limit,
+        line_14_ctc_odc_to_1040_19=line_19,
+        has_part_ii=has_part_ii,
+        line_16a_remaining=l16a,
+        line_16b_cap=l16b,
+        line_17_smaller=l17,
+        line_18a_earned_income=round(earned_income_for_actc, 2),
+        line_18b_combat_pay=round(combat_pay_18b, 2),
+        line_19_yes=l19_yes,
+        line_19_excess_earned=l19_excess,
+        line_20_15pct=l20_15pct,
+        used_part_iib=used_part_iib,
+        line_21_payroll_withheld=l21,
+        line_22_se_payroll=l22,
+        line_23_total_payroll=l23,
+        line_24_eic_excess_ss=l24,
+        line_25_net_payroll=l25,
+        line_26_larger=l26,
+        line_27_actc_to_1040_28=line_28,
+    )
+    return line_19, line_28, dep_rows, sch8812
 
 
 def _compute_qbi_deduction(
@@ -306,11 +377,20 @@ def calculate_return(inp: TaxReturnInput) -> Form1040Result:
         sum(i.tax_exempt_interest_box8 for i in inp.form_1099_ints)
         + sum(d.exempt_interest_dividends_box12 for d in inp.form_1099_divs)
     )
-    line_2b = rnd(
+    gross_interest_2b = rnd(
         sum(i.interest_box1 + i.us_savings_bond_box3 for i in inp.form_1099_ints)
     )
+    excluded_bonds_b = rnd(min(gross_interest_2b, max(0.0, inp.sch_b_excluded_savings_bond_interest)))
+    line_2b = rnd(max(0.0, gross_interest_2b - excluded_bonds_b))
     line_3b = rnd(sum(d.ordinary_dividends_box1a for d in inp.form_1099_divs))
     line_3a = min(line_3b, rnd(sum(d.qualified_dividends_box1b for d in inp.form_1099_divs)))
+    sch_b = compute_schedule_b(
+        inp,
+        gross_interest_2b=gross_interest_2b,
+        excluded_bonds=excluded_bonds_b,
+        net_interest_2b=line_2b,
+        ordinary_dividends_3b=line_3b,
+    )
 
     iras = [r for r in inp.form_1099_rs if r.is_ira]
     pensions = [r for r in inp.form_1099_rs if not r.is_ira]
@@ -506,14 +586,39 @@ def calculate_return(inp: TaxReturnInput) -> Form1040Result:
     )
     line_20 = rnd(sch3.line_8_to_1040_line20)
 
-    # --- Line 19 (CTC/ODC) & Line 28 (ACTC) ---
+    # --- EIC (27a / 27c) --- (computed before Schedule 8812 Part II-B which references line 27a)
+    stat_emp_wages = sum(w.wages_box1 for w in inp.w2s if w.statutory_employee_box13)
+    eic_res = compute_2026_eic(
+        inp=inp,
+        agi_11b=line_11b,
+        line_1z=line_1z,
+        line_1i_combat=line_1i,
+        line_2a=line_2a,
+        line_2b=line_2b,
+        line_3b=line_3b,
+        line_7a=line_7a,
+        nontaxable_medicaid_excluded_sch1_8s=sch1.line_8s_medicaid_nontaxable,
+        se_net_profit_sch_c=sch1.line_3_business_income,
+        se_tax_deduction_sch1_15=sch1.line_15_se_tax_deduction,
+        statutory_employee_wages=stat_emp_wages,
+    )
+    line_27a = rnd(eic_res.credit)
+
+    # --- Line 19 (CTC/ODC) & Line 28 (ACTC / Schedule 8812) ---
     earned_for_actc = max(0.0, line_1z + line_1i + max(0.0, sch1.line_3_business_income) - sch1.line_15_se_tax_deduction)
-    line_19_raw, line_28_raw, dep_rows = _compute_ctc_odc_actc(
+    payroll_21 = sum(max(0.0, w.ss_tax_box4) + max(0.0, w.medicare_tax_box6) for w in inp.w2s)
+    se_payroll_22 = sch1.line_15_se_tax_deduction + sch2.line_16a_unreported_tip_tax
+    eic_excess_ss_24 = line_27a + sch3.line_11_excess_ss_withheld
+    line_19_raw, line_28_raw, dep_rows, sch8812 = _compute_ctc_odc_actc(
         inp,
         agi_11b=line_11b,
         line_18_tax=line_18,
         sch3_line8=line_20,
         earned_income_for_actc=earned_for_actc,
+        combat_pay_18b=line_1i,
+        payroll_withheld_21=payroll_21,
+        se_payroll_22=se_payroll_22,
+        eic_excess_ss_24=eic_excess_ss_24,
     )
     line_19 = rnd(line_19_raw)
     line_21 = rnd(line_19 + line_20)
@@ -537,41 +642,31 @@ def calculate_return(inp: TaxReturnInput) -> Form1040Result:
     line_25d = rnd(line_25a + line_25b + line_25c)
     line_26 = rnd(max(0.0, inp.estimated_tax_payments_2026))
 
-    # --- EIC (27a / 27c) ---
-    stat_emp_wages = sum(w.wages_box1 for w in inp.w2s if w.statutory_employee_box13)
-    eic_res = compute_2026_eic(
-        inp=inp,
-        agi_11b=line_11b,
-        line_1z=line_1z,
-        line_1i_combat=line_1i,
-        line_2a=line_2a,
-        line_2b=line_2b,
-        line_3b=line_3b,
-        line_7a=line_7a,
-        nontaxable_medicaid_excluded_sch1_8s=sch1.line_8s_medicaid_nontaxable,
-        se_net_profit_sch_c=sch1.line_3_business_income,
-        se_tax_deduction_sch1_15=sch1.line_15_se_tax_deduction,
-        statutory_employee_wages=stat_emp_wages,
-    )
-    line_27a = rnd(eic_res.credit)
     line_28 = rnd(line_28_raw)
     line_29 = rnd(max(0.0, inp.aotc_refundable_line29))
     line_30 = rnd(max(0.0, inp.adoption_refundable_line30))
     line_31 = rnd(sch3.line_15_to_1040_line31)
     line_32a = rnd(line_27a + line_28 + line_29 + line_30 + line_31)
 
-    # --- Schedule 3-A (PRWORA non-citizen/qualified-alien check on 27a, 28, 29) ---
-    prwora_disallowed = 0.0
+    # --- Schedule 3-A (PRWORA non-citizen/qualified-alien check on 27a, 28, 29, 30) ---
     tp_ok = inp.taxpayer.is_prwora_eligible
     sp_ok = inp.spouse.is_prwora_eligible if inp.filing_status == FilingStatus.MFJ else True
-    if inp.opt_out_federal_public_benefit_sch3a or not (tp_ok and sp_ok):
-        prwora_disallowed = rnd(line_27a + line_28 + line_29)
-        if prwora_disallowed > 0:
-            warnings.append({
-                "code": "SCH_3A_PRWORA",
-                "en": f"Schedule 3-A adjustment (${prwora_disallowed:,.2f}) applied to line 32b due to PRWORA eligibility/opt-out.",
-                "es": f"Se aplicó un ajuste del Schedule 3-A (${prwora_disallowed:,.2f}) en la línea 32b por elegibilidad PRWORA u opción de exclusión.",
-            })
+    sch3a = compute_schedule_3a(
+        line_32a=line_32a,
+        line_31=line_31,
+        line_24a=line_24a,
+        sch2_line_20=sch2.line_20_section_b_total,
+        want_benefit=not inp.opt_out_federal_public_benefit_sch3a,
+        prwora_eligible=bool(tp_ok and sp_ok),
+        has_relevant_credits=bool(line_27a > 0 or line_28 > 0 or line_29 > 0 or line_30 > 0),
+    )
+    prwora_disallowed = rnd(sch3a.line_8_line_32b_disallowed)
+    if prwora_disallowed > 0:
+        warnings.append({
+            "code": "SCH_3A_PRWORA",
+            "en": f"Schedule 3-A adjustment (${prwora_disallowed:,.2f}) applied to line 32b due to PRWORA eligibility/opt-out.",
+            "es": f"Se aplicó un ajuste del Schedule 3-A (${prwora_disallowed:,.2f}) en la línea 32b por elegibilidad PRWORA u opción de exclusión.",
+        })
 
     line_32b = prwora_disallowed
     line_32c = rnd(max(0.0, line_32a - line_32b))
@@ -622,6 +717,12 @@ def calculate_return(inp: TaxReturnInput) -> Form1040Result:
             "code": "CHARITY_12F",
             "en": f"2026 Non-itemizer cash charity deduction of ${line_12f:,.2f} claimed on line 12f.",
             "es": f"Deducción por donativos en efectivo para no detallantes de ${line_12f:,.2f} aplicada en la línea 12f.",
+        })
+    if sch_b.part3_required:
+        notes.append({
+            "code": "SCH_B_REQUIRED",
+            "en": "Schedule B (Form 1040) applies because taxable interest/dividends exceed $1,500 or foreign accounts/trusts are marked.",
+            "es": "Aplica el Schedule B (Form 1040) porque tus intereses/dividendos superan $1,500 o marcaste cuentas/fideicomisos extranjeros.",
         })
     if line_37 >= 1_000.0 and line_38 == 0.0:
         warnings.append({
@@ -721,6 +822,9 @@ def calculate_return(inp: TaxReturnInput) -> Form1040Result:
         schedule_c=sch_c,
         schedule_se=sch_se,
         schedule_d=sch_d,
+        schedule_8812=sch8812,
+        schedule_b=sch_b,
+        schedule_3a=sch3a,
         eic_detail=eic_res,
         dependent_summary=dep_rows,
         warnings=warnings,

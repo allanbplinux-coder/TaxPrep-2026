@@ -447,3 +447,64 @@ def test_schedule_c_se_and_form_1099b_schedule_d():
     )
     res_mfs = calculate_return(inp_mfs)
     assert res_mfs.schedule_d.line_21_allowable_to_1040 == -1_500.0
+
+
+def test_schedule_8812_part_i_iia_iib_and_schedule_b_and_3a():
+    # MFJ with 3 qualifying children under 17, modest wages -> triggers Schedule 8812 Part I, II-A, and II-B
+    # Also > $1,500 interest/dividends -> triggers Schedule B Part III, and non-PRWORA test -> Schedule 3-A
+    inp = TaxReturnInput(
+        filing_status=FilingStatus.MFJ,
+        taxpayer=PersonInfo(first_name="Carlos", last_name="Mendez", dob="1988-02-10", has_valid_ssn=True, is_prwora_eligible=True),
+        spouse=PersonInfo(first_name="Sofia", last_name="Mendez", dob="1990-04-12", has_valid_ssn=True, is_prwora_eligible=True),
+        dependents=[
+            DependentInfo(first_name="Ana", last_name="Mendez", dob="2016-05-01", relationship="Daughter", has_valid_ssn=True, qualifies_eic=True, months_lived_in_us_2026=12),
+            DependentInfo(first_name="Luis", last_name="Mendez", dob="2019-08-15", relationship="Son", has_valid_ssn=True, qualifies_eic=True, months_lived_in_us_2026=12),
+            DependentInfo(first_name="Mia", last_name="Mendez", dob="2022-11-20", relationship="Daughter", has_valid_ssn=True, qualifies_eic=True, months_lived_in_us_2026=12),
+        ],
+        w2s=[
+            W2Entry(
+                owner="taxpayer",
+                wages_box1=36_000.0,
+                fed_withheld_box2=1_200.0,
+                ss_wages_box3=36_000.0,
+                ss_tax_box4=2_232.0,
+                medicare_wages_box5=36_000.0,
+                medicare_tax_box6=522.0,
+            ),
+        ],
+        form_1099_ints=[
+            Form1099IntEntry(payer_name="Chase Bank", interest_box1=1_800.0, us_savings_bond_box3=200.0),
+        ],
+        sch_b_excluded_savings_bond_interest=100.0,
+        sch_b_has_foreign_account=True,
+        sch_b_must_file_fbar=True,
+        sch_b_foreign_country="Spain",
+    )
+    res = calculate_return(inp)
+    # Schedule B: gross 2,000 - 100 excluded = 1,900 > 1,500 -> Part III required
+    assert res.line_2b_taxable_interest == 1_900.0
+    assert res.schedule_b.has_schedule_b is True
+    assert res.schedule_b.part3_required is True
+    assert res.schedule_b.line_4_taxable_interest == 1_900.0
+    assert res.schedule_b.line_7b_foreign_country == "Spain"
+
+    # Schedule 8812: 3 children * 2,200 = 6,600 CTC gross, taxable income after std ded (32,200) is 5,700 -> small tax -> Part II ACTC
+    s8 = res.schedule_8812
+    assert s8.has_schedule_8812 is True
+    assert s8.line_4_ctc_children == 3
+    assert s8.line_5_ctc_gross == 6_600.0
+    assert s8.line_16b_cap == 5_100.0
+    assert s8.has_part_ii is True
+    assert s8.line_27_actc_to_1040_28 == res.line_28_actc
+    assert s8.line_27_actc_to_1040_28 > 0.0
+
+    # Schedule 3-A: PRWORA eligible -> line 32b is 0, has_schedule_3a is True because claiming EIC/ACTC
+    assert res.schedule_3a.has_schedule_3a is True
+    assert res.schedule_3a.line_6_yes is True
+    assert res.line_32b_sch3a_disallowed == 0.0
+
+    # If taxpayer is NOT PRWORA eligible -> Schedule 3-A disallows refunded portion on line 32b
+    inp.taxpayer.is_prwora_eligible = False
+    res_no_prwora = calculate_return(inp)
+    assert res_no_prwora.schedule_3a.line_8_line_32b_disallowed == res_no_prwora.schedule_3a.line_6_federal_public_benefit
+    assert res_no_prwora.line_32b_sch3a_disallowed > 0.0

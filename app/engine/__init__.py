@@ -14,6 +14,16 @@ from .schedule_c_se_d import (
     compute_schedule_d,
     compute_schedule_se,
 )
+from .schedules_extra import (
+    Form8949Page,
+    Form8949Row,
+    Schedule3AResult,
+    Schedule8812Result,
+    ScheduleBResult,
+    build_form_8949_pages,
+    compute_schedule_3a,
+    compute_schedule_b,
+)
 
 __all__ = [
     "calculate_return",
@@ -31,6 +41,14 @@ __all__ = [
     "compute_schedule_c",
     "compute_schedule_se",
     "compute_schedule_d",
+    "Schedule8812Result",
+    "ScheduleBResult",
+    "Schedule3AResult",
+    "Form8949Row",
+    "Form8949Page",
+    "compute_schedule_b",
+    "compute_schedule_3a",
+    "build_form_8949_pages",
     "Form8962Result",
     "compute_form_8962",
     "get_supported_tax_years",

@@ -746,3 +746,228 @@ SCHD_CHECKS: dict[str, CheckSpec] = {
     "17_yes": CheckSpec(1, 66.8, 206.0, 74.8, 214.0),
     "17_no": CheckSpec(1, 66.8, 218.0, 74.8, 226.0),
 }
+
+
+# ==============================================================================
+# SCHEDULE 8812 (Credits for Qualifying Children and Other Dependents - 2026)
+# ==============================================================================
+SCH8812_TEXT: dict[str, FieldSpec] = {
+    "name": FieldSpec(0, 36.0, 106.0, 460.0, 13.5, "left", 9.0),
+    "ssn": FieldSpec(0, 461.5, 106.0, 576.0, 13.5, "center", 9.0),
+    "1": FieldSpec(0, 504.8, 132.0, 576.0, 12.0, "right", 9.0),
+    "2a": FieldSpec(0, 411.1, 144.0, 481.6, 12.0, "right", 8.5),
+    "2b": FieldSpec(0, 411.1, 156.0, 481.6, 12.0, "right", 8.5),
+    "2c": FieldSpec(0, 411.1, 168.0, 481.6, 12.0, "right", 8.5),
+    "2d": FieldSpec(0, 504.8, 180.0, 576.0, 12.0, "right", 9.0),
+    "3": FieldSpec(0, 504.8, 192.0, 576.0, 12.0, "right", 9.0),
+    "4": FieldSpec(0, 411.1, 204.0, 481.6, 12.0, "right", 9.0),
+    "5": FieldSpec(0, 504.8, 216.0, 576.0, 12.0, "right", 9.0),
+    "6": FieldSpec(0, 411.1, 240.0, 481.6, 12.0, "right", 9.0),
+    "7": FieldSpec(0, 504.8, 276.0, 576.0, 12.0, "right", 9.0),
+    "8": FieldSpec(0, 504.8, 288.0, 576.0, 12.0, "right", 9.0),
+    "9": FieldSpec(0, 504.8, 324.0, 576.0, 12.0, "right", 9.0),
+    "10": FieldSpec(0, 504.8, 372.0, 576.0, 12.0, "right", 9.0),
+    "11": FieldSpec(0, 504.8, 384.0, 576.0, 12.0, "right", 9.0),
+    "12": FieldSpec(0, 504.8, 396.0, 576.0, 12.0, "right", 9.0),
+    "13": FieldSpec(0, 504.8, 432.0, 576.0, 12.0, "right", 9.0),
+    "14": FieldSpec(0, 504.8, 444.0, 576.0, 12.0, "right", 9.0),
+    "16a": FieldSpec(1, 504.8, 84.0, 576.0, 12.0, "right", 9.0),
+    "16b_count": FieldSpec(1, 381.6, 96.0, 439.2, 12.0, "center", 9.0),
+    "16b": FieldSpec(1, 504.8, 108.0, 576.0, 12.0, "right", 9.0),
+    "17": FieldSpec(1, 504.8, 132.0, 576.0, 12.0, "right", 9.0),
+    "18a": FieldSpec(1, 411.1, 144.0, 481.6, 12.0, "right", 8.5),
+    "18b": FieldSpec(1, 317.5, 156.0, 388.0, 12.0, "right", 8.5),
+    "19": FieldSpec(1, 411.1, 192.0, 481.6, 12.0, "right", 8.5),
+    "20": FieldSpec(1, 504.8, 204.0, 576.0, 12.0, "right", 9.0),
+    "21": FieldSpec(1, 411.1, 324.0, 481.6, 12.0, "right", 8.5),
+    "22": FieldSpec(1, 411.1, 348.0, 481.6, 12.0, "right", 8.5),
+    "23": FieldSpec(1, 411.1, 360.0, 481.6, 12.0, "right", 8.5),
+    "24": FieldSpec(1, 411.1, 408.0, 481.6, 12.0, "right", 8.5),
+    "25": FieldSpec(1, 504.8, 420.0, 576.0, 12.0, "right", 9.0),
+    "26": FieldSpec(1, 504.8, 432.0, 576.0, 12.0, "right", 9.0),
+    "27": FieldSpec(1, 504.8, 468.0, 576.0, 12.0, "right", 9.0),
+}
+
+SCH8812_CHECKS: dict[str, CheckSpec] = {
+    "12_no": CheckSpec(0, 65.2, 410.0, 73.2, 418.0),
+    "12_yes": CheckSpec(0, 65.2, 422.0, 73.2, 430.0),
+    "19_no": CheckSpec(1, 66.8, 182.0, 74.8, 190.0),
+    "19_yes": CheckSpec(1, 66.8, 194.0, 74.8, 202.0),
+    "next_no": CheckSpec(1, 66.8, 230.0, 74.8, 238.0),
+    "next_yes": CheckSpec(1, 66.8, 254.0, 74.8, 262.0),
+}
+
+
+# ==============================================================================
+# SCHEDULE B (Interest and Ordinary Dividends - 2026)
+# ==============================================================================
+SCHB_TEXT: dict[str, FieldSpec] = {
+    "name": FieldSpec(0, 36.0, 94.0, 467.2, 14.0, "left", 9.0),
+    "ssn": FieldSpec(0, 468.0, 94.0, 576.0, 14.0, "center", 9.0),
+    "2": FieldSpec(0, 489.6, 312.0, 576.0, 12.0, "right", 9.0),
+    "3": FieldSpec(0, 489.6, 336.0, 576.0, 12.0, "right", 9.0),
+    "4": FieldSpec(0, 489.6, 348.0, 576.0, 12.0, "right", 9.0),
+    "6": FieldSpec(0, 489.6, 552.0, 576.0, 12.0, "right", 9.0),
+    "7b": FieldSpec(0, 273.6, 708.0, 525.6, 12.0, "left", 8.5),
+}
+
+SCHB_PART1_ROWS: list[tuple[FieldSpec, FieldSpec]] = [
+    (
+        FieldSpec(0, 129.6, 144.0 + i * 12.0, 460.8, 12.0, "left", 8.0),
+        FieldSpec(0, 489.6, 144.0 + i * 12.0, 576.0, 12.0, "right", 8.5),
+    )
+    for i in range(14)
+]
+
+SCHB_PART2_ROWS: list[tuple[FieldSpec, FieldSpec]] = [
+    (
+        FieldSpec(0, 201.6 if i == 0 else 129.6, 372.0 + i * 12.0, 460.8, 12.0, "left", 8.0),
+        FieldSpec(0, 489.6, 372.0 + i * 12.0, 576.0, 12.0, "right", 8.5),
+    )
+    for i in range(15)
+]
+
+SCHB_CHECKS: dict[str, CheckSpec] = {
+    "7a_1_yes": CheckSpec(0, 539.4, 649.0, 549.4, 659.0),
+    "7a_1_no": CheckSpec(0, 561.0, 649.0, 571.0, 659.0),
+    "7a_2_yes": CheckSpec(0, 539.4, 685.0, 549.4, 695.0),
+    "7a_2_no": CheckSpec(0, 561.0, 685.0, 571.0, 695.0),
+    "8_yes": CheckSpec(0, 539.4, 745.0, 549.4, 755.0),
+    "8_no": CheckSpec(0, 561.0, 745.0, 571.0, 755.0),
+}
+
+
+# ==============================================================================
+# SCHEDULE EIC (Earned Income Credit Qualifying Child Information - 2026)
+# ==============================================================================
+SCHEIC_TEXT: dict[str, FieldSpec] = {
+    "name": FieldSpec(0, 36.0, 94.0, 467.2, 14.0, "left", 9.0),
+    "ssn": FieldSpec(0, 469.0, 94.0, 576.0, 14.0, "center", 9.0),
+}
+
+SCHEIC_CHILD_COLS = [
+    {
+        "name": FieldSpec(0, 209.8, 312.0, 330.5, 12.0, "left", 8.0),
+        "ssn": FieldSpec(0, 209.8, 432.0, 330.5, 12.0, "center", 8.5),
+        "year_digits": [
+            FieldSpec(0, 244.8, 450.0, 259.2, 12.0, "center", 9.0),
+            FieldSpec(0, 266.4, 450.0, 280.8, 12.0, "center", 9.0),
+            FieldSpec(0, 288.0, 450.0, 302.4, 12.0, "center", 9.0),
+            FieldSpec(0, 309.6, 450.0, 324.0, 12.0, "center", 9.0),
+        ],
+        "4a_yes": CheckSpec(0, 216.0, 510.5, 231.0, 525.5),
+        "4a_no": CheckSpec(0, 277.2, 510.5, 292.2, 525.5),
+        "4b_yes": CheckSpec(0, 216.0, 552.5, 231.0, 567.5),
+        "4b_no": CheckSpec(0, 277.2, 552.5, 292.2, 567.5),
+        "rel": FieldSpec(0, 209.8, 630.0, 330.5, 12.0, "left", 8.5),
+        "months": FieldSpec(0, 230.4, 714.0, 266.4, 12.0, "center", 9.0),
+    },
+    {
+        "name": FieldSpec(0, 332.2, 312.0, 452.9, 12.0, "left", 8.0),
+        "ssn": FieldSpec(0, 332.2, 432.0, 452.9, 12.0, "center", 8.5),
+        "year_digits": [
+            FieldSpec(0, 367.2, 450.0, 381.6, 12.0, "center", 9.0),
+            FieldSpec(0, 388.8, 450.0, 403.2, 12.0, "center", 9.0),
+            FieldSpec(0, 410.4, 450.0, 424.8, 12.0, "center", 9.0),
+            FieldSpec(0, 432.0, 450.0, 446.4, 12.0, "center", 9.0),
+        ],
+        "4a_yes": CheckSpec(0, 338.4, 510.5, 353.4, 525.5),
+        "4a_no": CheckSpec(0, 399.6, 510.5, 414.6, 525.5),
+        "4b_yes": CheckSpec(0, 338.4, 552.5, 353.4, 567.5),
+        "4b_no": CheckSpec(0, 399.6, 552.5, 414.6, 567.5),
+        "rel": FieldSpec(0, 332.2, 630.0, 452.9, 12.0, "left", 8.5),
+        "months": FieldSpec(0, 352.8, 714.0, 388.8, 12.0, "center", 9.0),
+    },
+    {
+        "name": FieldSpec(0, 454.6, 312.0, 576.0, 12.0, "left", 8.0),
+        "ssn": FieldSpec(0, 454.6, 432.0, 576.0, 12.0, "center", 8.5),
+        "year_digits": [
+            FieldSpec(0, 489.6, 450.0, 504.0, 12.0, "center", 9.0),
+            FieldSpec(0, 511.2, 450.0, 525.6, 12.0, "center", 9.0),
+            FieldSpec(0, 532.8, 450.0, 547.2, 12.0, "center", 9.0),
+            FieldSpec(0, 554.4, 450.0, 568.8, 12.0, "center", 9.0),
+        ],
+        "4a_yes": CheckSpec(0, 460.8, 510.5, 475.8, 525.5),
+        "4a_no": CheckSpec(0, 522.0, 510.5, 537.0, 525.5),
+        "4b_yes": CheckSpec(0, 460.8, 552.5, 475.8, 567.5),
+        "4b_no": CheckSpec(0, 522.0, 552.5, 537.0, 567.5),
+        "rel": FieldSpec(0, 454.6, 630.0, 576.0, 12.0, "left", 8.5),
+        "months": FieldSpec(0, 475.2, 714.0, 511.2, 12.0, "center", 9.0),
+    },
+]
+
+
+# ==============================================================================
+# SCHEDULE 3-A (Federal Public Benefit - 2026 Draft)
+# ==============================================================================
+SCH3A_TEXT: dict[str, FieldSpec] = {
+    "name": FieldSpec(0, 36.0, 94.0, 445.4, 13.5, "left", 9.0),
+    "ssn": FieldSpec(0, 447.4, 94.0, 576.0, 13.5, "center", 9.0),
+    "1a": FieldSpec(0, 411.4, 174.0, 481.4, 11.5, "right", 8.5),
+    "1b": FieldSpec(0, 411.4, 204.0, 481.4, 11.5, "right", 8.5),
+    "2": FieldSpec(0, 505.0, 234.0, 576.0, 11.5, "right", 9.0),
+    "3": FieldSpec(0, 411.4, 264.0, 481.4, 11.5, "right", 8.5),
+    "4": FieldSpec(0, 411.4, 294.0, 481.4, 11.5, "right", 8.5),
+    "5": FieldSpec(0, 505.0, 312.0, 576.0, 11.5, "right", 9.0),
+    "6": FieldSpec(0, 505.0, 378.0, 576.0, 11.5, "right", 9.0),
+    "8": FieldSpec(0, 505.0, 510.0, 576.0, 11.5, "right", 9.0),
+}
+
+SCH3A_CHECKS: dict[str, CheckSpec] = {
+    "6_yes": CheckSpec(0, 66.2, 344.0, 74.2, 352.0),
+    "6_no": CheckSpec(0, 66.2, 368.0, 74.2, 376.0),
+    "7_yes": CheckSpec(0, 66.2, 410.0, 74.2, 418.0),
+    "7_no": CheckSpec(0, 66.2, 422.0, 74.2, 430.0),
+    "8_yes": CheckSpec(0, 66.2, 476.0, 74.2, 484.0),
+    "8_no": CheckSpec(0, 66.2, 500.0, 74.2, 508.0),
+}
+
+
+# ==============================================================================
+# FORM 8949 (Sales and Other Dispositions of Capital Assets - 2026 Draft)
+# ==============================================================================
+def get_f8949_specs(part: int) -> tuple[dict[str, FieldSpec], dict[str, CheckSpec], list[dict[str, FieldSpec]], dict[str, FieldSpec]]:
+    """Return (header, boxes, rows[11], totals) specs mapped to page 0 after extracting page `part` (0 or 1)."""
+    if part == 0:
+        header = {
+            "name": FieldSpec(0, 36.0, 94.0, 366.5, 14.0, "left", 9.0),
+            "ssn": FieldSpec(0, 368.2, 94.0, 576.0, 14.0, "center", 9.0),
+        }
+        boxes = {
+            "A": CheckSpec(0, 50.4, 253.7, 58.4, 261.7),
+            "B": CheckSpec(0, 50.4, 265.7, 58.4, 273.7),
+        }
+        y_base = 408.0
+        y_tot = 708.0
+    else:
+        header = {
+            "name": FieldSpec(0, 36.0, 58.0, 366.5, 14.0, "left", 9.0),
+            "ssn": FieldSpec(0, 368.2, 58.0, 576.0, 14.0, "center", 9.0),
+        }
+        boxes = {
+            "D": CheckSpec(0, 50.4, 217.7, 58.4, 225.7),
+            "E": CheckSpec(0, 50.4, 229.7, 58.4, 237.7),
+        }
+        y_base = 372.0
+        y_tot = 672.0
+
+    rows = [
+        {
+            "a": FieldSpec(0, 36.0, (y_base - 12.0) + i * 24.0, 172.1, 24.0, "left", 7.5),
+            "b": FieldSpec(0, 172.8, y_base + i * 24.0, 223.2, 12.0, "center", 7.5),
+            "c": FieldSpec(0, 223.2, y_base + i * 24.0, 273.6, 12.0, "center", 7.5),
+            "d": FieldSpec(0, 273.6, y_base + i * 24.0, 337.6, 12.0, "right", 7.5),
+            "e": FieldSpec(0, 338.4, y_base + i * 24.0, 402.5, 12.0, "right", 7.5),
+            "f": FieldSpec(0, 403.2, y_base + i * 24.0, 446.4, 12.0, "center", 7.5),
+            "g": FieldSpec(0, 446.4, y_base + i * 24.0, 510.5, 12.0, "right", 7.5),
+            "h": FieldSpec(0, 511.2, y_base + i * 24.0, 576.0, 12.0, "right", 7.5),
+        }
+        for i in range(11)
+    ]
+    totals = {
+        "d": FieldSpec(0, 273.6, y_tot, 337.6, 12.0, "right", 7.5),
+        "e": FieldSpec(0, 338.4, y_tot, 402.5, 12.0, "right", 7.5),
+        "g": FieldSpec(0, 446.4, y_tot, 510.5, 12.0, "right", 7.5),
+        "h": FieldSpec(0, 511.2, y_tot, 576.0, 12.0, "right", 7.5),
+    }
+    return header, boxes, rows, totals

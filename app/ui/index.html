@@ -510,6 +510,31 @@
             </div>
           </div>
 
+          <!-- Schedule B Part III: Foreign Accounts & Trusts -->
+          <div class="card">
+            <div class="card-head-row">
+              <div>
+                <h2 data-i18n="schbHead">Schedule B — Interest, Dividends &amp; Foreign Accounts (Part III)</h2>
+                <p class="muted-sm" data-i18n="schbSub">Auto-fills payer lines from Form 1099-INT &amp; 1099-DIV above. Required if taxable interest or dividends exceed $1,500 or if you had a foreign financial account/trust.</p>
+              </div>
+            </div>
+            <div class="form-grid cols-2">
+              <div class="field">
+                <label data-i18n="schbBondExclLbl">Line 3. Excludable Series EE/I Savings Bond Interest (Form 8815)</label>
+                <input type="number" step="0.01" data-bind-num="sch_b_excluded_savings_bond_interest" />
+              </div>
+              <div class="field">
+                <label data-i18n="schbCountryLbl">Line 7b. Foreign Country Name(s) (only if FinCEN 114 / FBAR applies)</label>
+                <input type="text" data-bind="sch_b_foreign_country" placeholder="e.g. Canada, Spain (if applicable)" />
+              </div>
+            </div>
+            <div class="check-row" style="margin-top:8px">
+              <label><input type="checkbox" data-bind-check="sch_b_has_foreign_account" /> <span data-i18n="schbForeignAcctLbl">Line 7a: Foreign bank or brokerage account in 2026?</span></label>
+              <label><input type="checkbox" data-bind-check="sch_b_must_file_fbar" /> <span data-i18n="schbFbarLbl">Line 7a: Required to file FinCEN Form 114 (FBAR)?</span></label>
+              <label><input type="checkbox" data-bind-check="sch_b_foreign_trust" /> <span data-i18n="schbTrustLbl">Line 8: Distribution from, grantor of, or transferor to a foreign trust?</span></label>
+            </div>
+          </div>
+
           <!-- 1099-R -->
           <div class="card">
             <div class="card-head-row">
@@ -969,6 +994,11 @@
               <button class="btn-secondary export-trigger" data-target="schedule_a" data-i18n="generatePdfBtn">Generate PDF</button>
             </div>
             <div class="card export-item">
+              <h3>Schedule B (Form 1040)</h3>
+              <p class="muted-sm" data-i18n="sbDesc">Interest and Ordinary Dividends (Payer lines &amp; Part III Foreign Accounts).</p>
+              <button class="btn-secondary export-trigger" data-target="schedule_b" data-i18n="generatePdfBtn">Generate PDF</button>
+            </div>
+            <div class="card export-item">
               <h3>Schedule C (Form 1040)</h3>
               <p class="muted-sm" data-i18n="schcDesc">Profit or Loss From Business (1099-NEC/K &amp; Detailed Expenses).</p>
               <button class="btn-secondary export-trigger" data-target="schedule_c" data-i18n="generatePdfBtn">Generate PDF</button>
@@ -979,9 +1009,24 @@
               <button class="btn-secondary export-trigger" data-target="schedule_d" data-i18n="generatePdfBtn">Generate PDF</button>
             </div>
             <div class="card export-item">
+              <h3>Form 8949 (2026 Draft)</h3>
+              <p class="muted-sm" data-i18n="f8949Desc">Itemized 1099-B Stock/Crypto Sales &amp; Dispositions (Part I &amp; II — IRS Draft).</p>
+              <button class="btn-secondary export-trigger" data-target="8949" data-i18n="generatePdfBtn">Generate PDF</button>
+            </div>
+            <div class="card export-item">
               <h3>Schedule SE (Form 1040)</h3>
               <p class="muted-sm" data-i18n="schseDesc">Self-Employment Tax (15.3% Social Security &amp; Medicare on Net Profit).</p>
               <button class="btn-secondary export-trigger" data-target="schedule_se" data-i18n="generatePdfBtn">Generate PDF</button>
+            </div>
+            <div class="card export-item">
+              <h3>Schedule EIC (Form 1040)</h3>
+              <p class="muted-sm" data-i18n="seicDesc">Earned Income Credit Qualifying Child Information (up to 3 children).</p>
+              <button class="btn-secondary export-trigger" data-target="schedule_eic" data-i18n="generatePdfBtn">Generate PDF</button>
+            </div>
+            <div class="card export-item">
+              <h3>Schedule 8812 (Form 1040)</h3>
+              <p class="muted-sm" data-i18n="s8812Desc">Child Tax Credit ($2,200), ODC ($500) &amp; Additional CTC ($1,700).</p>
+              <button class="btn-secondary export-trigger" data-target="schedule_8812" data-i18n="generatePdfBtn">Generate PDF</button>
             </div>
             <div class="card export-item">
               <h3>Schedule 1 (Form 1040)</h3>
@@ -1002,6 +1047,11 @@
               <h3>Schedule 3 (Form 1040)</h3>
               <p class="muted-sm" data-i18n="s3Desc">Additional Credits and Payments (FTC, Excess SS, etc.).</p>
               <button class="btn-secondary export-trigger" data-target="schedule_3" data-i18n="generatePdfBtn">Generate PDF</button>
+            </div>
+            <div class="card export-item">
+              <h3>Schedule 3-A (2026 Draft)</h3>
+              <p class="muted-sm" data-i18n="s3aDesc">Federal Public Benefit Refundable Credit Check (Line 32b — IRS Draft).</p>
+              <button class="btn-secondary export-trigger" data-target="schedule_3a" data-i18n="generatePdfBtn">Generate PDF</button>
             </div>
             <div class="card export-item">
               <h3>Form 8962 (2026)</h3>

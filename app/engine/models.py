@@ -102,6 +102,7 @@ class DependentInfo:
     is_us_citizen_national_resident: bool = True
     lived_with_taxpayer_more_than_half_2026: bool = True
     lived_in_us_more_than_half_2026: bool = True
+    months_lived_in_us_2026: int = 12
     full_time_student: bool = False
     permanently_totally_disabled: bool = False
     qualifies_ctc: bool = False
@@ -216,8 +217,11 @@ class Form1099BEntry:
     payer_name: str = ""
     description: str = ""
     term: str = "short"  # "short" | "long"
+    date_acquired: str = ""
+    date_sold: str = ""
     proceeds: float = 0.0
     cost_basis: float = 0.0
+    adj_code: str = ""
     wash_sale_adj: float = 0.0
     fed_withheld_box4: float = 0.0
     basis_reported_to_irs: bool = True
@@ -403,6 +407,13 @@ class TaxReturnInput:
     sch1_personal_prop_rental_expenses: float = 0.0
     sch1_other_adj_24z: float = 0.0
     sch1_other_adj_24z_desc: str = ""
+
+    # Schedule B (Interest, Dividends & Foreign Accounts)
+    sch_b_excluded_savings_bond_interest: float = 0.0
+    sch_b_has_foreign_account: bool = False
+    sch_b_must_file_fbar: bool = False
+    sch_b_foreign_country: str = ""
+    sch_b_foreign_trust: bool = False
 
     # Deductions, Schedule A (Form 1098 / SALT / Charity) & QBI
     use_itemized_deductions: bool = False
