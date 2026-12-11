@@ -9,7 +9,8 @@ ROOT = Path(__file__).resolve().parent.parent
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from app.documents.parser import parse_tax_document
+from app.documents.parser import classify_pdf_type_fast, parse_tax_document
+from app.main import TaxPrepApi
 from app.documents.vault import delete_vault_file, store_file_in_vault
 from app.engine.models import (
     DependentInfo,
@@ -908,3 +909,130 @@ def test_schedule_8812_b_eic_3a_and_form_8949_pdfs(tmp_path):
     assert "SCHEDULE EIC" in full_txt
     assert "SCHEDULE 3-A" in full_txt
     assert "Form 8949" in full_txt
+
+
+def _make_text_pdf(path: Path, body: str) -> Path:
+    doc = pymupdf.open()
+    page = doc.new_page(width=612, height=792)
+    page.insert_text((50, 70), body, fontsize=11)
+    doc.save(str(path))
+    doc.close()
+    return path
+
+
+def test_parser_and_apply_new_input_doc_types(tmp_path: Path, monkeypatch):
+    """Verify Auto-Detect, disambiguation, parsing, and apply for 1099-G/1098-E/1099-DA/1098-T/W-2G/1099-SA."""
+    monkeypatch.setenv("TAXPREP_DATA_DIR", str(tmp_path / "appdata_newdocs"))
+    db = TaxDatabase(tmp_path / "appdata_newdocs" / "taxprep.db")
+    api = TaxPrepApi(db=db)
+    boot = api.bootstrap()
+    rid = boot["active"]["return"]["id"]
+
+    p_1099g = _make_text_pdf(
+        tmp_path / "gov_benefit.pdf",
+        "Form 1099-G Certain Government Payments\n"
+        "PAYER'S name Georgia Department of Labor\n"
+        "1 Unemployment compensation $4,200.00\n"
+        "2 State or local income tax refunds $310.00\n"
+        "4 Federal income tax withheld $420.00\n",
+    )
+    p_1098e = _make_text_pdf(
+        tmp_path / "student_loan.pdf",
+        "Form 1098-E Student Loan Interest Statement\n"
+        "RECIPIENT'S/LENDER'S name Nelnet Servicing\n"
+        "1 Student loan interest received by lender $1,450.50\n",
+    )
+    p_1099da = _make_text_pdf(
+        tmp_path / "crypto_assets.pdf",
+        "Form 1099-DA Digital Asset Proceeds From Broker Transactions\n"
+        "PAYER'S name Coinbase Inc.\n"
+        "1a Code for digital asset 1b Description of digital asset ETH\n"
+        "1d Date acquired 01/15/2026\n"
+        "1e Date sold or disposed 10/20/2026\n"
+        "1f Proceeds $8,500.00\n"
+        "1g Cost or other basis $5,000.00\n"
+        "4 Federal income tax withheld $0.00\n",
+    )
+    p_1098t = _make_text_pdf(
+        tmp_path / "college_tuition.pdf",
+        "Form 1098-T Tuition Statement\n"
+        "FILER'S name State University\n"
+        "1 Payments received for qualified tuition $9,800.00\n"
+        "5 Scholarships or grants $2,000.00\n",
+    )
+    p_w2g = _make_text_pdf(
+        tmp_path / "lottery_win.pdf",
+        "Form W-2G Certain Gambling Winnings\n"
+        "PAYER'S name Peach State Lottery\n"
+        "1 Reportable winnings $2,500.00\n"
+        "4 Federal income tax withheld $600.00\n",
+    )
+    p_1099sa = _make_text_pdf(
+        tmp_path / "hsa_dist.pdf",
+        "Form 1099-SA Distributions From an HSA, Archer MSA, or Medicare Advantage MSA\n"
+        "TRUSTEE'S/PAYER'S name Fidelity HSA\n"
+        "1 Gross distribution $1,100.00\n"
+        "2 Earnings on excess contributions $0.00\n"
+        "3 Distribution code 1\n",
+    )
+
+    assert classify_pdf_type_fast(p_1099g) == "1099-G"
+    assert classify_pdf_type_fast(p_1098e) == "1098-E"
+    assert classify_pdf_type_fast(p_1099da) == "1099-DA"
+    assert classify_pdf_type_fast(p_1098t) == "1098-T"
+    assert classify_pdf_type_fast(p_w2g) == "W-2G"
+    assert classify_pdf_type_fast(p_1099sa) == "1099-SA"
+
+    r_g = parse_tax_document(p_1099g, "AUTO")
+    r_e = parse_tax_document(p_1098e, "AUTO")
+    r_da = parse_tax_document(p_1099da, "AUTO")
+    r_t = parse_tax_document(p_1098t, "AUTO")
+    r_w2g = parse_tax_document(p_w2g, "AUTO")
+    r_sa = parse_tax_document(p_1099sa, "AUTO")
+
+    assert r_g.detected_type == "1099-G"
+    assert r_g.extracted_fields["unemployment_box1"] == 4200.0
+    assert r_g.extracted_fields["state_local_refund_box2"] == 310.0
+    assert r_g.extracted_fields["fed_withheld_box4"] == 420.0
+
+    assert r_e.detected_type == "1098-E"
+    assert r_e.extracted_fields["student_loan_interest_box1"] == 1450.5
+
+    assert r_da.detected_type == "1099-DA"
+    assert r_da.extracted_fields["proceeds"] == 8500.0
+    assert r_da.extracted_fields["cost_basis"] == 5000.0
+
+    assert r_t.detected_type == "1098-T"
+    assert r_t.extracted_fields["tuition_payments_box1"] == 9800.0
+    assert r_t.extracted_fields["scholarships_box5"] == 2000.0
+
+    assert r_w2g.detected_type == "W-2G"
+    assert r_w2g.extracted_fields["gambling_winnings_box1"] == 2500.0
+    assert r_w2g.extracted_fields["fed_withheld_box4"] == 600.0
+
+    assert r_sa.detected_type == "1099-SA"
+    assert r_sa.extracted_fields["gross_distribution_box1"] == 1100.0
+    assert r_sa.extracted_fields["dist_code_box3"] == "1"
+
+    api.apply_document_to_return(rid, "doc-g", "1099-G", r_g.extracted_fields)
+    api.apply_document_to_return(rid, "doc-e", "1098-E", r_e.extracted_fields)
+    api.apply_document_to_return(rid, "doc-da", "1099-DA", r_da.extracted_fields)
+    api.apply_document_to_return(rid, "doc-t", "1098-T", r_t.extracted_fields)
+    api.apply_document_to_return(rid, "doc-w2g", "W-2G", r_w2g.extracted_fields)
+    r_sa.extracted_fields["taxable_hsa_8889"] = 250.0
+    res = api.apply_document_to_return(rid, "doc-sa", "1099-SA", r_sa.extracted_fields)
+    saved = res["active"]["return"]["input"]
+    db.close()
+
+    assert saved["sch1_unemployment_comp"] == 4200.0
+    assert saved["sch1_taxable_state_refunds"] == 310.0
+    assert saved["sch1_gambling_winnings"] == 2500.0
+    assert saved["other_withholding_w2g_8959_k1"] == 1020.0
+    assert saved["sch1_student_loan_interest_paid"] == 1450.5
+    assert saved["sch1_form8889_income"] == 250.0
+    assert saved["digital_assets_yes"] is True
+    assert len(saved["form_1099_bs"]) == 1
+    assert saved["form_1099_bs"][0]["proceeds"] == 8500.0
+    assert saved["form_1099_bs"][0]["cost_basis"] == 5000.0
+    assert saved["form_1099_bs"][0]["date_acquired"] == "01/15/2026"
+    assert saved["form_1099_bs"][0]["date_sold"] == "10/20/2026"

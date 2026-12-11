@@ -16,6 +16,7 @@ import pymupdf
 
 SUPPORTED_DOC_TYPES = (
     "W-2",
+    "W-2G",
     "1099-INT",
     "1099-DIV",
     "1099-R",
@@ -23,9 +24,14 @@ SUPPORTED_DOC_TYPES = (
     "1099-MISC",
     "1099-K",
     "1099-B",
+    "1099-DA",
+    "1099-G",
+    "1099-SA",
     "SSA-1099",
     "1098",
     "1098-VLI",
+    "1098-E",
+    "1098-T",
     "1095-A",
     "1095-B",
     "1095-C",
@@ -163,6 +169,10 @@ def _detect_form_type(text: str, hint_type: Optional[str] = None) -> str:
         return "1095-B"
     if "1098-VLI" in up or "VEHICLE LOAN INTEREST" in up:
         return "1098-VLI"
+    if "1098-E" in up or "STUDENT LOAN INTEREST STATEMENT" in up:
+        return "1098-E"
+    if "1098-T" in up or "TUITION STATEMENT" in up:
+        return "1098-T"
     if (
         "FORM 1098" in up
         or "MORTGAGE INTEREST STATEMENT" in up
@@ -171,8 +181,14 @@ def _detect_form_type(text: str, hint_type: Optional[str] = None) -> str:
         return "1098"
     if "1099-NEC" in up or "NONEMPLOYEE COMPENSATION" in up:
         return "1099-NEC"
+    if "1099-DA" in up or "DIGITAL ASSET PROCEEDS" in up:
+        return "1099-DA"
     if "1099-B" in up or "PROCEEDS FROM BROKER" in up or "BARTER EXCHANGE TRANSACTIONS" in up:
         return "1099-B"
+    if "1099-G" in up or "CERTAIN GOVERNMENT PAYMENTS" in up:
+        return "1099-G"
+    if "1099-SA" in up or "DISTRIBUTIONS FROM AN HSA" in up:
+        return "1099-SA"
     if "1099-DIV" in up or "DIVIDENDS AND DISTRIBUTIONS" in up:
         return "1099-DIV"
     if "1099-INT" in up or "INTEREST INCOME" in up:
@@ -183,6 +199,8 @@ def _detect_form_type(text: str, hint_type: Optional[str] = None) -> str:
         return "1099-MISC"
     if "1099-K" in up or "PAYMENT CARD AND THIRD PARTY" in up:
         return "1099-K"
+    if "W-2G" in up or "CERTAIN GAMBLING WINNINGS" in up:
+        return "W-2G"
     if "FORM W-2" in up or "WAGE AND TAX STATEMENT" in up or re.search(r"WAGES,\s*TIPS,\s*OTHER", up) or ("SOCIAL SECURITY WAGES" in up and "MEDICARE WAGES" in up):
         return "W-2"
     return "OTHER"
@@ -203,10 +221,33 @@ def classify_pdf_type_fast(path: Path, hint_type: Optional[str] = None) -> str:
         except Exception:
             pass
     stem_up = re.sub(r"[^A-Z0-9]+", "", path.stem.upper())
-    for cand in ("1098VLI", "1095A", "1095B", "1095C", "1099NEC", "1099MISC", "1099DIV", "1099INT", "1099R", "1099K", "1099B", "SSA1099", "1098", "W2"):
+    for cand in (
+        "1098VLI",
+        "1098E",
+        "1098T",
+        "1095A",
+        "1095B",
+        "1095C",
+        "1099NEC",
+        "1099MISC",
+        "1099DIV",
+        "1099INT",
+        "1099R",
+        "1099K",
+        "1099DA",
+        "1099B",
+        "1099G",
+        "1099SA",
+        "SSA1099",
+        "1098",
+        "W2G",
+        "W2",
+    ):
         if cand in stem_up:
             mapping = {
                 "1098VLI": "1098-VLI",
+                "1098E": "1098-E",
+                "1098T": "1098-T",
                 "1095A": "1095-A",
                 "1095B": "1095-B",
                 "1095C": "1095-C",
@@ -216,9 +257,13 @@ def classify_pdf_type_fast(path: Path, hint_type: Optional[str] = None) -> str:
                 "1099INT": "1099-INT",
                 "1099R": "1099-R",
                 "1099K": "1099-K",
+                "1099DA": "1099-DA",
                 "1099B": "1099-B",
+                "1099G": "1099-G",
+                "1099SA": "1099-SA",
                 "SSA1099": "SSA-1099",
                 "1098": "1098",
+                "W2G": "W-2G",
                 "W2": "W-2",
             }
             return mapping[cand]
@@ -879,7 +924,7 @@ def _parse_1095_a(text: str) -> dict[str, Any]:
     return fields
 
 
-def _parse_1099_b(text: str) -> dict[str, Any]:
+def _parse_1099_b(text: str, is_da: bool = False) -> dict[str, Any]:
     def _to_amt(s: str) -> float:
         return float(s.replace("$", "").replace(",", "").strip())
 
@@ -887,16 +932,35 @@ def _parse_1099_b(text: str) -> dict[str, Any]:
     pm = re.search(r"(?:PAYER'S\s+name[^\n]*\n|Payer\s*:\s*)([^\n]+)", text, re.IGNORECASE)
     if pm:
         fields["payer_name"] = pm.group(1).strip()[:80]
-    dm = re.search(r"1a\s+Description\s+of\s+property[^\n:]*[:\s]+([^\n]+)", text, re.IGNORECASE)
+    desc_pat = (
+        r"(?:1b\s+(?:Name|Description)\s+of\s+(?:digital\s+asset|property)|1a\s+Description\s+of\s+property)"
+        if is_da
+        else r"1a\s+Description\s+of\s+property"
+    )
+    dm = re.search(rf"{desc_pat}[^\n:]*[:\s]+([^\n]+)", text, re.IGNORECASE)
     if dm:
         fields["description"] = dm.group(1).strip()[:80]
-    m_proc = re.search(r"(?:1d\s+Proceeds|Proceeds\s*\(1d\))[^\d$\-]*\$?\s*([0-9,]+\.\d{2})", text, re.IGNORECASE)
+    if is_da:
+        m_acq = re.search(r"(?:1d|1b)\s+Date\s+acquired[^\n\d]*(\d{1,2}[/-]\d{1,2}[/-]\d{2,4}|\d{4}-\d{2}-\d{2})", text, re.IGNORECASE)
+        if m_acq:
+            fields["date_acquired"] = m_acq.group(1).strip()
+        m_sold = re.search(r"(?:1e|1c)\s+Date\s+sold(?:\s+or\s+disposed)?[^\n\d]*(\d{1,2}[/-]\d{1,2}[/-]\d{2,4}|\d{4}-\d{2}-\d{2})", text, re.IGNORECASE)
+        if m_sold:
+            fields["date_sold"] = m_sold.group(1).strip()
+    proc_pat = r"(?:1f\s+Proceeds|1d\s+Proceeds|Proceeds\s*\(1[df]\))" if is_da else r"(?:1d\s+Proceeds|Proceeds\s*\(1d\))"
+    m_proc = re.search(rf"{proc_pat}[^\d$\-]*\$?\s*([0-9,]+\.\d{{2}})", text, re.IGNORECASE)
     if m_proc:
         fields["proceeds"] = _to_amt(m_proc.group(1))
-    m_basis = re.search(r"(?:1e\s+Cost\s+or\s+other\s+basis|Cost\s+or\s+other\s+basis)[^\d$\-]*\$?\s*([0-9,]+\.\d{2})", text, re.IGNORECASE)
+    basis_pat = (
+        r"(?:1g\s+Cost\s+or\s+other\s+basis|1e\s+Cost\s+or\s+other\s+basis|Cost\s+or\s+other\s+basis)"
+        if is_da
+        else r"(?:1e\s+Cost\s+or\s+other\s+basis|Cost\s+or\s+other\s+basis)"
+    )
+    m_basis = re.search(rf"{basis_pat}[^\d$\-]*\$?\s*([0-9,]+\.\d{{2}})", text, re.IGNORECASE)
     if m_basis:
         fields["cost_basis"] = _to_amt(m_basis.group(1))
-    m_wash = re.search(r"(?:1g\s+Wash\s+sale[^\d$\-]*)(\$?\s*[0-9,]+\.\d{2})", text, re.IGNORECASE)
+    wash_pat = r"(?:1i\s+Wash\s+sale[^\d$\-]*)" if is_da else r"(?:1g\s+Wash\s+sale[^\d$\-]*)"
+    m_wash = re.search(rf"{wash_pat}(\$?\s*[0-9,]+\.\d{{2}})", text, re.IGNORECASE)
     if m_wash:
         fields["wash_sale_adj"] = _to_amt(m_wash.group(1))
     m_wh = re.search(r"4\s+Federal\s+income\s+tax\s+withheld[^\d$]*\$?\s*([0-9,]+\.\d{2})", text, re.IGNORECASE)
@@ -925,6 +989,81 @@ def _parse_1095_bc(text: str) -> dict[str, Any]:
     return fields
 
 
+def _parse_1099_g(text: str) -> dict[str, Any]:
+    fields: dict[str, Any] = {}
+    payer_m = re.search(r"(?:PAYER.?S\s+name[^\n]*\n)([^\n]+)", text, re.IGNORECASE)
+    if payer_m:
+        fields["payer_name"] = payer_m.group(1).strip()[:80]
+    for key, pats in [
+        ("unemployment_box1", [r"(?:^|\n|\b)1\s+Unemployment\s+compensation"]),
+        ("state_local_refund_box2", [r"(?:^|\n|\b)2\s+State\s+or\s+local\s+income\s+tax"]),
+        ("fed_withheld_box4", [r"(?:^|\n|\b)4\s+Federal\s+income\s+tax\s+withheld"]),
+    ]:
+        val = _find_money_after(pats, text)
+        if val is not None:
+            fields[key] = val
+    return fields
+
+
+def _parse_1098_e(text: str) -> dict[str, Any]:
+    fields: dict[str, Any] = {}
+    lender_m = re.search(r"(?:RECIPIENT.?S/LENDER.?S\s+name[^\n]*\n)([^\n]+)", text, re.IGNORECASE)
+    if lender_m:
+        fields["lender_name"] = lender_m.group(1).strip()[:80]
+    val = _find_money_after([r"(?:^|\n|\b)1\s+Student\s+loan\s+interest\s+received"], text)
+    if val is not None:
+        fields["student_loan_interest_box1"] = val
+    return fields
+
+
+def _parse_1098_t(text: str) -> dict[str, Any]:
+    fields: dict[str, Any] = {}
+    school_m = re.search(r"(?:FILER.?S\s+name[^\n]*\n)([^\n]+)", text, re.IGNORECASE)
+    if school_m:
+        fields["school_name"] = school_m.group(1).strip()[:80]
+    for key, pats in [
+        ("tuition_payments_box1", [r"(?:^|\n|\b)1\s+Payments\s+received\s+for\s+qualified\s+tuition"]),
+        ("scholarships_box5", [r"(?:^|\n|\b)5\s+Scholarships\s+or\s+grants"]),
+    ]:
+        val = _find_money_after(pats, text)
+        if val is not None:
+            fields[key] = val
+    return fields
+
+
+def _parse_w2g(text: str) -> dict[str, Any]:
+    fields: dict[str, Any] = {}
+    payer_m = re.search(r"(?:PAYER.?S\s+name[^\n]*\n)([^\n]+)", text, re.IGNORECASE)
+    if payer_m:
+        fields["payer_name"] = payer_m.group(1).strip()[:80]
+    for key, pats in [
+        ("gambling_winnings_box1", [r"(?:^|\n|\b)1\s+(?:Reportable|Gross)\s+winnings"]),
+        ("fed_withheld_box4", [r"(?:^|\n|\b)4\s+Federal\s+income\s+tax\s+withheld"]),
+    ]:
+        val = _find_money_after(pats, text)
+        if val is not None:
+            fields[key] = val
+    return fields
+
+
+def _parse_1099_sa(text: str) -> dict[str, Any]:
+    fields: dict[str, Any] = {}
+    payer_m = re.search(r"(?:TRUSTEE.?S/PAYER.?S\s+name[^\n]*\n|PAYER.?S\s+name[^\n]*\n)([^\n]+)", text, re.IGNORECASE)
+    if payer_m:
+        fields["payer_name"] = payer_m.group(1).strip()[:80]
+    for key, pats in [
+        ("gross_distribution_box1", [r"(?:^|\n|\b)1\s+Gross\s+distribution"]),
+        ("earnings_box2", [r"(?:^|\n|\b)2\s+Earnings\s+on\s+excess"]),
+    ]:
+        val = _find_money_after(pats, text)
+        if val is not None:
+            fields[key] = val
+    code_m = re.search(r"(?:^|\n|\b)3\s+Distribution\s+code[^\w\n]{0,20}([0-9A-Za-z])", text, re.IGNORECASE)
+    if code_m:
+        fields["dist_code_box3"] = code_m.group(1).upper()
+    return fields
+
+
 def parse_tax_document(path: Path, hint_type: Optional[str] = None) -> ParsedDocumentResult:
     """Parse an attached local PDF, image, or text tax form completely offline."""
     src = Path(path)
@@ -945,6 +1084,8 @@ def parse_tax_document(path: Path, hint_type: Optional[str] = None) -> ParsedDoc
     extracted: dict[str, Any] = {}
     if ftype == "W-2":
         extracted = _parse_w2(text, pages_spans)
+    elif ftype == "W-2G":
+        extracted = _parse_w2g(text)
     elif ftype == "1099-INT":
         extracted = _parse_1099_int(text)
     elif ftype == "1099-DIV":
@@ -953,14 +1094,22 @@ def parse_tax_document(path: Path, hint_type: Optional[str] = None) -> ParsedDoc
         extracted = _parse_1099_r(text)
     elif ftype in ("1099-NEC", "1099-MISC", "1099-K"):
         extracted = _parse_1099_nec_misc_k(text, ftype)
-    elif ftype == "1099-B":
-        extracted = _parse_1099_b(text)
+    elif ftype in ("1099-B", "1099-DA"):
+        extracted = _parse_1099_b(text, is_da=(ftype == "1099-DA"))
+    elif ftype == "1099-G":
+        extracted = _parse_1099_g(text)
+    elif ftype == "1099-SA":
+        extracted = _parse_1099_sa(text)
     elif ftype == "SSA-1099":
         extracted = _parse_ssa_1099(text)
     elif ftype == "1098":
         extracted = _parse_1098(text)
     elif ftype == "1098-VLI":
         extracted = _parse_1098_vli(text)
+    elif ftype == "1098-E":
+        extracted = _parse_1098_e(text)
+    elif ftype == "1098-T":
+        extracted = _parse_1098_t(text)
     elif ftype == "1095-A":
         extracted = _parse_1095_a(text)
     elif ftype in ("1095-B", "1095-C"):

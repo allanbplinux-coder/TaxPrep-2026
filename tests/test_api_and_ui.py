@@ -164,7 +164,7 @@ def test_api_multi_year_bootstrap_and_create_return(tmp_path: Path, monkeypatch)
     api = TaxPrepApi(db=db)
 
     boot = api.bootstrap()
-    assert boot["app_version"] == "1.3.20"
+    assert boot["app_version"] == "1.3.21"
     assert boot["active"]["return"]["input"]["account_type"] == ""
     assert boot["theme"] == "light"
     assert boot["locked"] is False
@@ -439,6 +439,10 @@ def test_reference_pdf_attach_and_floating_preview_api(tmp_path: Path, monkeypat
     assert 'https://www.irs.gov/identity-theft-fraud-scams/get-an-identity-protection-pin' in html
     assert 'btn-card-view-pdf' in html
     assert 'Documents (W-2 / 1099)' not in html
+    for opt_val in ("W-2G", "1099-DA", "1099-G", "1099-SA", "1098-E", "1098-T"):
+        assert f'value="{opt_val}"' in html
+    for flt in ("1099-B,1099-DA", "1099-G,W-2G", "1098-E,1099-SA", "1098-T", "W-2G,1099-G"):
+        assert f'data-pdf-filter="{flt}"' in html
 
     # Offline clipboard API enforces auth lock & returns clean response shape
     set_res = api.set_clipboard_text("52544.60")

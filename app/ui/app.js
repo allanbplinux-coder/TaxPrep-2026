@@ -1336,6 +1336,7 @@
     const body = document.getElementById("modalBody");
     const keysByType = {
       "W-2": ["owner", "employer_name", "employer_ein", "wages_box1", "fed_withheld_box2", "ss_wages_box3", "ss_tax_box4", "medicare_wages_box5", "medicare_tax_box6", "qualified_tips_tp", "qualified_overtime_tt", "medicaid_waiver_ii"],
+      "W-2G": ["payer_name", "gambling_winnings_box1", "fed_withheld_box4"],
       "1099-INT": ["payer_name", "interest_box1", "early_withdrawal_penalty_box2", "fed_withheld_box4", "foreign_tax_paid_box6", "tax_exempt_interest_box8"],
       "1099-DIV": ["payer_name", "ordinary_dividends_box1a", "qualified_dividends_box1b", "capital_gain_dist_box2a", "fed_withheld_box4", "foreign_tax_paid_box7"],
       "1099-R": ["payer_name", "gross_distribution_box1", "taxable_amount_box2a", "fed_withheld_box4", "dist_code_box7", "is_ira"],
@@ -1343,8 +1344,13 @@
       "1099-MISC": ["payer_name", "payer_tin", "nonemployee_comp_or_gross", "fed_withheld", "qualified_tips"],
       "1099-K": ["payer_name", "payer_tin", "nonemployee_comp_or_gross", "fed_withheld", "qualified_tips"],
       "1099-B": ["payer_name", "description", "term", "proceeds", "cost_basis", "wash_sale_adj", "fed_withheld_box4", "basis_reported_to_irs"],
+      "1099-DA": ["payer_name", "description", "term", "date_acquired", "date_sold", "proceeds", "cost_basis", "wash_sale_adj", "fed_withheld_box4", "basis_reported_to_irs"],
+      "1099-G": ["payer_name", "unemployment_box1", "state_local_refund_box2", "fed_withheld_box4"],
+      "1099-SA": ["payer_name", "gross_distribution_box1", "earnings_box2", "dist_code_box3", "taxable_hsa_8889"],
       "SSA-1099": ["ssa_1099_box5_total", "ssa_fed_withheld"],
       "1098": ["lender_name", "lender_tin", "mortgage_interest_box1", "outstanding_principal_box2", "origination_date_box3", "mortgage_insurance_premiums_box5", "points_paid_box6", "property_taxes_box10"],
+      "1098-E": ["lender_name", "student_loan_interest_box1"],
+      "1098-T": ["school_name", "tuition_payments_box1", "scholarships_box5"],
       "1098-VLI": ["vin", "interest_paid_1098vli"],
       "1095-A": ["marketplace_id", "policy_number", "coverage_start_date", "annual_enrollment_a", "annual_slcsp_b", "annual_aptc_c", "covered_months"],
       "1095-B": ["issuer_or_employer", "issuer_tin"],
@@ -1361,9 +1367,14 @@
           </div>
         `;
       }).join("");
-      const infoBanner = (ftype === "1095-B" || ftype === "1095-C")
-        ? `<div class="alert-box alert-note" style="margin-top:8px">${state.lang === "es" ? "Form " + ftype + " es solo informativo para comprobar cobertura médica; no requiere ingresarse en el Form 1040 federal." : "Form " + ftype + " is informational proof of health coverage only; no Form 1040 entry is required."}</div>`
-        : "";
+      let infoBanner = "";
+      if (ftype === "1095-B" || ftype === "1095-C") {
+        infoBanner = `<div class="alert-box alert-note" style="margin-top:8px">${state.lang === "es" ? "Form " + ftype + " es solo informativo para comprobar cobertura médica; no requiere ingresarse en el Form 1040 federal." : "Form " + ftype + " is informational proof of health coverage only; no Form 1040 entry is required."}</div>`;
+      } else if (ftype === "1098-T") {
+        infoBanner = `<div class="alert-box alert-note" style="margin-top:8px">${state.lang === "es" ? "Form 1098-T se guarda en Bóveda como referencia para Créditos de Educación (Form 8863 / AOTC / LLC) en Deducciones y Créditos." : "Form 1098-T is stored as a Vault reference for Education Credits (Form 8863 / AOTC / LLC) in Deductions & Credits."}</div>`;
+      } else if (ftype === "1099-SA") {
+        infoBanner = `<div class="alert-box alert-note" style="margin-top:8px">${state.lang === "es" ? "Las distribuciones de HSA usadas en gastos médicos calificados no son gravables. Ingresa en taxable_hsa_8889 solo el monto NO calificado sujeto a impuesto." : "HSA distributions used for qualified medical expenses are non-taxable. Enter in taxable_hsa_8889 only any non-qualified taxable distribution."}</div>`;
+      }
       const wrap = document.getElementById("extractFieldsGrid");
       if (wrap) wrap.innerHTML = grid + infoBanner;
     };
@@ -1371,7 +1382,7 @@
       <div class="field" style="margin-bottom:12px">
         <label>Form Type</label>
         <select id="modalDocTypeSelect" class="input-ctrl">
-          ${["W-2","1099-INT","1099-DIV","1099-R","1099-NEC","1099-MISC","1099-K","1099-B","SSA-1099","1098","1098-VLI","1095-A","1095-B","1095-C"].map(
+          ${["W-2","W-2G","1099-INT","1099-DIV","1099-R","1099-NEC","1099-MISC","1099-K","1099-B","1099-DA","1099-G","1099-SA","SSA-1099","1098","1098-E","1098-T","1098-VLI","1095-A","1095-B","1095-C"].map(
             (ft) => `<option value="${ft}" ${ft === doc.doc_type ? "selected" : ""}>${ft}</option>`
           ).join("")}
         </select>

@@ -719,21 +719,39 @@ class TaxPrepApi:
             )
         elif dt in ("1095-B", "1095-C"):
             pass  # Informational coverage statement stored safely in Vault; no direct Form 1040 entry required
-        elif dt == "1099-B":
+        elif dt in ("1099-B", "1099-DA"):
+            if dt == "1099-DA":
+                inp.digital_assets_yes = True
             inp.form_1099_bs.append(
                 Form1099BEntry(
                     id=new_id,
                     payer_name=str(fields.get("payer_name", "")),
                     description=str(fields.get("description", "")),
                     term=str(fields.get("term", "short")),
+                    date_acquired=str(fields.get("date_acquired", "")),
+                    date_sold=str(fields.get("date_sold", "")),
                     proceeds=float(fields.get("proceeds", 0.0) or 0.0),
                     cost_basis=float(fields.get("cost_basis", 0.0) or 0.0),
+                    adj_code=str(fields.get("adj_code", "")),
                     wash_sale_adj=float(fields.get("wash_sale_adj", 0.0) or 0.0),
                     fed_withheld_box4=float(fields.get("fed_withheld_box4", 0.0) or 0.0),
                     basis_reported_to_irs=bool(fields.get("basis_reported_to_irs", True)),
                     source_file=src_name,
                 )
             )
+        elif dt == "1099-G":
+            inp.sch1_unemployment_comp += float(fields.get("unemployment_box1", 0.0) or 0.0)
+            inp.sch1_taxable_state_refunds += float(fields.get("state_local_refund_box2", 0.0) or 0.0)
+            inp.other_withholding_w2g_8959_k1 += float(fields.get("fed_withheld_box4", 0.0) or 0.0)
+        elif dt == "1098-E":
+            inp.sch1_student_loan_interest_paid += float(fields.get("student_loan_interest_box1", 0.0) or 0.0)
+        elif dt == "W-2G":
+            inp.sch1_gambling_winnings += float(fields.get("gambling_winnings_box1", 0.0) or 0.0)
+            inp.other_withholding_w2g_8959_k1 += float(fields.get("fed_withheld_box4", 0.0) or 0.0)
+        elif dt == "1099-SA":
+            inp.sch1_form8889_income += float(fields.get("taxable_hsa_8889", 0.0) or 0.0)
+        elif dt == "1098-T":
+            pass  # Stored safely in Vault as reference for Form 8863 Education Credits
 
         return self.save_and_calculate(return_id, inp.to_dict())
 

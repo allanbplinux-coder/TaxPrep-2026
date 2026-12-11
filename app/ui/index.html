@@ -187,6 +187,7 @@
               <select id="attachHintSelect" class="input-ctrl" style="width:155px">
                 <option value="AUTO" data-i18n="autoDetect">Auto-Detect Form</option>
                 <option value="W-2">Form W-2</option>
+                <option value="W-2G">Form W-2G (Gambling)</option>
                 <option value="1099-INT">Form 1099-INT</option>
                 <option value="1099-DIV">Form 1099-DIV</option>
                 <option value="1099-R">Form 1099-R</option>
@@ -194,8 +195,13 @@
                 <option value="1099-MISC">Form 1099-MISC</option>
                 <option value="1099-K">Form 1099-K</option>
                 <option value="1099-B">Form 1099-B (Stocks/Crypto)</option>
+                <option value="1099-DA">Form 1099-DA (Digital Assets)</option>
+                <option value="1099-G">Form 1099-G (Gov / Unemployment)</option>
+                <option value="1099-SA">Form 1099-SA (HSA / MSA)</option>
                 <option value="SSA-1099">SSA-1099</option>
                 <option value="1098">Form 1098 (Mortgage)</option>
+                <option value="1098-E">Form 1098-E (Student Loan)</option>
+                <option value="1098-T">Form 1098-T (Tuition)</option>
                 <option value="1098-VLI">Form 1098-VLI</option>
                 <option value="1095-A">Form 1095-A (Marketplace)</option>
                 <option value="1095-B">Form 1095-B (Health Coverage)</option>
@@ -475,7 +481,7 @@
                 <p class="muted-sm" data-i18n="f1099bSub">Enter sales transactions or import Form 1099-B from Vault. Automatically computes Short-Term / Long-Term gains, applies wash sales &amp; prior-year loss carryovers, and caps net capital loss at $3,000/yr ($1,500 MFS).</p>
               </div>
               <div class="btn-row">
-                <button type="button" class="btn-secondary btn-card-view-pdf" data-pdf-filter="1099-B" data-i18n="viewPdfBtn">👁️ View PDF</button>
+                <button type="button" class="btn-secondary btn-card-view-pdf" data-pdf-filter="1099-B,1099-DA" data-i18n="viewPdfBtn">👁️ View PDF</button>
                 <button id="btnAdd1099B" class="btn-secondary">+ <span data-i18n="add1099BBtn">Add 1099-B Sale</span></button>
               </div>
             </div>
@@ -611,7 +617,10 @@
 
           <div class="two-col">
             <div class="card">
-              <h2 data-i18n="sch1Part1Head">Schedule 1 Part I — Additional Income</h2>
+              <div class="card-head-row">
+                <h2 data-i18n="sch1Part1Head">Schedule 1 Part I — Additional Income</h2>
+                <button type="button" class="btn-secondary btn-card-view-pdf" data-pdf-filter="1099-G,W-2G" data-i18n="viewPdfBtn">👁️ View PDF</button>
+              </div>
               <div class="form-grid cols-2">
                 <div class="field"><label data-i18n="s1_1">1. Taxable State/Local Refunds</label><input type="number" step="0.01" data-bind-num="sch1_taxable_state_refunds" /></div>
                 <div class="field"><label data-i18n="s1_7">7. Unemployment Compensation</label><input type="number" step="0.01" data-bind-num="sch1_unemployment_comp" /></div>
@@ -625,7 +634,10 @@
             </div>
 
             <div class="card">
-              <h2 data-i18n="sch1Part2Head">Schedule 1 Part II — Adjustments to Income</h2>
+              <div class="card-head-row">
+                <h2 data-i18n="sch1Part2Head">Schedule 1 Part II — Adjustments to Income</h2>
+                <button type="button" class="btn-secondary btn-card-view-pdf" data-pdf-filter="1098-E,1099-SA" data-i18n="viewPdfBtn">👁️ View PDF</button>
+              </div>
               <div class="form-grid cols-2">
                 <div class="field"><label data-i18n="s1_11tp">11. Educator Expenses (Taxpayer, max $300)</label><input type="number" step="0.01" data-bind-num="sch1_educator_expenses_taxpayer" /></div>
                 <div class="field"><label data-i18n="s1_11sp">11. Educator Expenses (Spouse, max $300)</label><input type="number" step="0.01" data-bind-num="sch1_educator_expenses_spouse" /></div>
@@ -669,7 +681,10 @@
             </div>
 
             <div class="card">
-              <h2 data-i18n="creditsHead">Schedule 3 & Refundable Credits</h2>
+              <div class="card-head-row">
+                <h2 data-i18n="creditsHead">Schedule 3 & Refundable Credits</h2>
+                <button type="button" class="btn-secondary btn-card-view-pdf" data-pdf-filter="1098-T" data-i18n="viewPdfBtn">👁️ View PDF</button>
+              </div>
               <div class="form-grid cols-2">
                 <div class="field"><label data-i18n="s3_2">Sch 3 L.2 Child & Dep Care (Form 2441)</label><input type="number" step="0.01" data-bind-num="sch3_child_dep_care_2441" /></div>
                 <div class="field"><label data-i18n="s3_3">Sch 3 L.3 Education Nonref (Form 8863)</label><input type="number" step="0.01" data-bind-num="sch3_education_nonrefundable_8863" /></div>
@@ -709,7 +724,10 @@
 
           <div class="two-col">
             <div class="card">
-              <h2 data-i18n="sch2Head">Schedule 2 Taxes & 2026 Estimated Payments</h2>
+              <div class="card-head-row">
+                <h2 data-i18n="sch2Head">Schedule 2 Taxes & 2026 Estimated Payments</h2>
+                <button type="button" class="btn-secondary btn-card-view-pdf" data-pdf-filter="W-2G,1099-G" data-i18n="viewPdfBtn">👁️ View PDF</button>
+              </div>
               <div class="form-grid cols-2">
                 <div class="field"><label data-i18n="estPaid26">1040 L.26 2026 Estimated Tax Paid</label><input type="number" step="0.01" data-bind-num="estimated_tax_payments_2026" /></div>
                 <div class="field"><label data-i18n="otherWh">1040 L.25c Other Withholding (W-2G/8959)</label><input type="number" step="0.01" data-bind-num="other_withholding_w2g_8959_k1" /></div>
