@@ -109,10 +109,6 @@
             <span>❓</span>
             <span data-i18n="btnFaqLabel">Common 1040 FAQs</span>
           </button>
-          <button id="btnSidebarWaiver" class="sidebar-help-btn">
-            <span>🛡️</span>
-            <span data-i18n="btnWaiverSidebar">Liability Waiver (PDF)</span>
-          </button>
         </div>
         <div class="offline-pill">
           <span class="dot-green"></span>
@@ -158,7 +154,6 @@
         </div>
 
         <div class="topbar-actions">
-          <button id="btnQuickExport" class="btn-primary tip-right" data-i18n="quickExportBtn" data-tooltip-i18n="tipQuickExport">Generate 1040 PDF</button>
           <button type="button" id="btnLockApp" class="icon-action-btn hidden tip-right" data-tooltip-i18n="tipLockApp" aria-label="Lock Application">🔒</button>
           <button type="button" id="btnOpenSettings" class="icon-action-btn tip-right" data-tooltip-i18n="tipOpenSettings" aria-label="Application Settings">⚙️</button>
         </div>
@@ -208,6 +203,14 @@
                 <option value="1095-C">Form 1095-C (Employer Health)</option>
               </select>
               <button id="btnAttachRefPdf" class="btn-primary tip-right" data-i18n="attachPdfOnlyBtn" data-tooltip-i18n="tipAttachPdfOnly">+ Attach PDF</button>
+            </div>
+          </div>
+
+          <div class="vault-output-bar" id="vaultOutputBar">
+            <span class="muted-sm" data-i18n="vaultGenBarLabel">Generate Form 1040 draft into Vault to inspect, verify &amp; save to PC:</span>
+            <div class="btn-row" style="gap:8px;align-items:center">
+              <button type="button" id="btnQuickExport" class="btn-primary tip-right" data-i18n="quickExportBtn" data-tooltip-i18n="tipQuickExport">Generate 1040 PDF</button>
+              <button type="button" id="btnVaultWaiver" class="btn-secondary waiver-open-modal-btn"><span>🛡️</span> <span data-i18n="btnWaiverSidebar">Liability Waiver (PDF)</span></button>
             </div>
           </div>
 
@@ -1470,6 +1473,7 @@
           <button type="button" id="btnPdfModePan" class="pdf-mode-btn active" data-i18n="pdfModePanBtn" data-tooltip-i18n="tipPdfModePan">✋ Move</button>
           <button type="button" id="btnPdfModeSelect" class="pdf-mode-btn" data-i18n="pdfModeSelectBtn" data-tooltip-i18n="tipPdfModeSelect">🔤 Select</button>
         </div>
+        <button type="button" id="btnPdfSaveToPc" class="btn-primary" style="padding:4px 9px;font-size:12px" data-i18n="saveToPcBtn">💾 Save to PC</button>
         <button type="button" id="btnPdfOpenExternal" class="btn-secondary" style="padding:4px 8px;font-size:12px" data-i18n="openBtn">Open File</button>
       </div>
     </div>

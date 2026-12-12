@@ -7,8 +7,10 @@ import hashlib
 import hmac
 import json
 import os
+import shutil
 import subprocess
 import sys
+import tempfile
 import time
 import uuid
 import webbrowser
@@ -784,6 +786,31 @@ class TaxPrepApi:
             os.startfile(doc["stored_path"])  # type: ignore[attr-defined]
         return {"opened": True, "path": doc["stored_path"]}
 
+    def save_document_to_pc(self, doc_id: str, dest_path: Optional[str] = None) -> dict[str, Any]:
+        self._require_unlocked()
+        doc = self.db.get_document(doc_id)
+        if not doc or not Path(doc["stored_path"]).exists():
+            return {"cancelled": False, "ok": False, "error": "File not found"}
+
+        if dest_path:
+            out_path = Path(dest_path)
+        elif self._window:
+            dest_choice = self._window.create_file_dialog(
+                webview.FileDialog.SAVE,
+                directory=str(get_exports_dir()),
+                save_filename=doc["original_filename"],
+                file_types=("PDF Document (*.pdf)", "All files (*.*)"),
+            )
+            if not dest_choice:
+                return {"cancelled": True}
+            out_path = Path(dest_choice[0] if isinstance(dest_choice, (list, tuple)) else dest_choice)
+        else:
+            out_path = get_exports_dir() / doc["original_filename"]
+
+        out_path.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(doc["stored_path"], out_path)
+        return {"cancelled": False, "ok": True, "path": str(out_path), "size_bytes": out_path.stat().st_size}
+
     # --- Official IRS PDF Export ---
     def _resolve_export_dest(
         self,
@@ -842,6 +869,39 @@ class TaxPrepApi:
 
         return self._finalize_pdf_export(saved, open_after)
 
+    def generate_1040_to_vault(self, return_id: str) -> dict[str, Any]:
+        """Generate official Form 1040 + active Schedules PDF and store it inside the Vault for review."""
+        self._require_unlocked()
+        rec = self.db.get_return(return_id)
+        if not rec:
+            raise KeyError("Return not found")
+        inp = TaxReturnInput.from_dict(rec["input"])
+        safe_profile = "".join(c if c.isalnum() or c in "-_" else "_" for c in inp.profile_name).strip("_") or "Return"
+        out_name = f"Form1040_{inp.tax_year}_{safe_profile}.pdf"
+
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            tmp_pdf = Path(tmp_dir) / out_name
+            generate_all_packet_pdf(inp, tmp_pdf, include_unused_schedules=False)
+            stored = store_file_in_vault(tmp_pdf, return_id)
+
+        doc_rec = self.db.add_document_record(
+            doc_id=stored.file_id,
+            return_id=return_id,
+            doc_type="FORM-1040",
+            original_filename=out_name,
+            stored_path=stored.stored_path,
+            mime_type="application/pdf",
+            size_bytes=stored.size_bytes,
+            sha256=stored.sha256,
+            parse_status="generated_1040",
+            extracted_fields={},
+        )
+        return {
+            "cancelled": False,
+            "document": doc_rec,
+            "documents": self.db.list_documents(return_id),
+        }
+
     def export_waiver_pdf(
         self,
         return_id: str,
@@ -858,6 +918,39 @@ class TaxPrepApi:
 
         saved = generate_waiver_pdf(inp, out_path, assistant_name=assistant_name)
         return self._finalize_pdf_export(saved, open_after)
+
+    def generate_1040_to_vault(self, return_id: str) -> dict[str, Any]:
+        """Generate official Form 1040 + active Schedules PDF and store it inside the Vault for review."""
+        self._require_unlocked()
+        rec = self.db.get_return(return_id)
+        if not rec:
+            raise KeyError("Return not found")
+        inp = TaxReturnInput.from_dict(rec["input"])
+        safe_profile = "".join(c if c.isalnum() or c in "-_" else "_" for c in inp.profile_name).strip("_") or "Return"
+        out_name = f"Form1040_{inp.tax_year}_{safe_profile}.pdf"
+
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            tmp_pdf = Path(tmp_dir) / out_name
+            generate_all_packet_pdf(inp, tmp_pdf, include_unused_schedules=False)
+            stored = store_file_in_vault(tmp_pdf, return_id)
+
+        doc_rec = self.db.add_document_record(
+            doc_id=stored.file_id,
+            return_id=return_id,
+            doc_type="FORM-1040",
+            original_filename=out_name,
+            stored_path=stored.stored_path,
+            mime_type="application/pdf",
+            size_bytes=stored.size_bytes,
+            sha256=stored.sha256,
+            parse_status="generated_1040",
+            extracted_fields={},
+        )
+        return {
+            "cancelled": False,
+            "document": doc_rec,
+            "documents": self.db.list_documents(return_id),
+        }
 
     def open_exports_folder(self) -> dict[str, Any]:
         self._require_unlocked()

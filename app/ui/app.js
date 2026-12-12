@@ -518,6 +518,7 @@
 
   function getDocImportStatus(doc, inp, importedSources) {
     if (!doc) return "pending";
+    if (doc.parse_status === "generated_1040") return "generated_1040";
     if (doc.parse_status === "manual_reference") return "manual_reference";
     if (doc.doc_type === "1095-B" || doc.doc_type === "1095-C") return "info";
     if (doc.doc_type === "SSA-1099" && ((inp && inp.ssa_1099_box5_total) || 0) > 0) return "imported";
@@ -553,32 +554,46 @@
 
       const statusBadgeHtml = importStatus === "pending"
         ? `<span class="pill pill-pending">⚠️ ${L("Pending Import", "Sin importar")}</span>`
-        : (importStatus === "imported"
-            ? `<span class="pill parsed">✅ ${L("Imported", "Importado")}</span>`
-            : (importStatus === "reviewed"
-                ? `<span class="pill pill-reviewed">✅ ${L("Reviewed (Manual)", "Revisado (Manual)")}</span>`
-                : (importStatus === "manual_reference"
-                    ? `<span class="pill pill-reference">📄 ${L("Reference Only", "Solo Referencia")}</span>`
-                    : `<span class="pill pill-info">ℹ️ ${L("Info Only", "Informativo")}</span>`)));
+        : (importStatus === "generated_1040"
+            ? `<span class="pill parsed">✅ ${L("Generated (1040)", "Generado (1040)")}</span>`
+            : (importStatus === "imported"
+                ? `<span class="pill parsed">✅ ${L("Imported", "Importado")}</span>`
+                : (importStatus === "reviewed"
+                    ? `<span class="pill pill-reviewed">✅ ${L("Reviewed (Manual)", "Revisado (Manual)")}</span>`
+                    : (importStatus === "manual_reference"
+                        ? `<span class="pill pill-reference">📄 ${L("Reference Only", "Solo Referencia")}</span>`
+                        : `<span class="pill pill-info">ℹ️ ${L("Info Only", "Informativo")}</span>`))));
 
       const isRefOnly = doc.parse_status === "manual_reference";
-      const parseStatusLabel = isRefOnly ? L("reference", "referencia") : doc.parse_status;
-      const bodySubHtml = isRefOnly
-        ? `<span class="muted-sm">${L("Manual reference PDF (no auto-scan)", "PDF de referencia manual (sin escaneo)")}</span>`
-        : (efEntries || `<span class="muted-sm">${L("Manual entry / attachment", "Entrada manual / adjunto")}</span>`);
+      const isGen1040 = doc.parse_status === "generated_1040";
+      const parseStatusLabel = isRefOnly
+        ? L("reference", "referencia")
+        : (isGen1040 ? L("generated", "generado") : doc.parse_status);
+      const bodySubHtml = isGen1040
+        ? `<span class="muted-sm">${L("Form 1040 draft saved in Vault. Open to verify, then Save to PC.", "Borrador Form 1040 guardado en Bóveda. Ábrelo para verificar y luego guárdalo en tu PC.")}</span>`
+        : (isRefOnly
+            ? `<span class="muted-sm">${L("Manual reference PDF (no auto-scan)", "PDF de referencia manual (sin escaneo)")}</span>`
+            : (efEntries || `<span class="muted-sm">${L("Manual entry / attachment", "Entrada manual / adjunto")}</span>`));
 
-      const actionBtnsHtml = isRefOnly
+      const actionBtnsHtml = isGen1040
         ? `
           <button class="btn-primary btn-view-float" style="padding:5px 10px;font-size:12px">${t("viewPdfBtn")}</button>
+          <button class="btn-secondary btn-save-pc" style="padding:5px 10px;font-size:12px">${t("saveToPcBtn")}</button>
           <button class="btn-secondary btn-open-doc" style="padding:5px 10px;font-size:12px">${t("openBtn")}</button>
           <button class="btn-danger-sm btn-del-doc">${t("removeBtn")}</button>
         `
-        : `
-          <button class="btn-primary btn-review-doc" style="padding:5px 10px;font-size:12px">${t("reviewApplyBtn")}</button>
-          <button class="btn-secondary btn-view-float" style="padding:5px 10px;font-size:12px">${t("viewPdfBtn")}</button>
-          <button class="btn-secondary btn-open-doc" style="padding:5px 10px;font-size:12px">${t("openBtn")}</button>
-          <button class="btn-danger-sm btn-del-doc">${t("removeBtn")}</button>
-        `;
+        : (isRefOnly
+            ? `
+              <button class="btn-primary btn-view-float" style="padding:5px 10px;font-size:12px">${t("viewPdfBtn")}</button>
+              <button class="btn-secondary btn-open-doc" style="padding:5px 10px;font-size:12px">${t("openBtn")}</button>
+              <button class="btn-danger-sm btn-del-doc">${t("removeBtn")}</button>
+            `
+            : `
+              <button class="btn-primary btn-review-doc" style="padding:5px 10px;font-size:12px">${t("reviewApplyBtn")}</button>
+              <button class="btn-secondary btn-view-float" style="padding:5px 10px;font-size:12px">${t("viewPdfBtn")}</button>
+              <button class="btn-secondary btn-open-doc" style="padding:5px 10px;font-size:12px">${t("openBtn")}</button>
+              <button class="btn-danger-sm btn-del-doc">${t("removeBtn")}</button>
+            `);
 
       card.innerHTML = `
         <div>
@@ -598,6 +613,8 @@
         </div>
       `;
       card.querySelector(".btn-view-float").onclick = () => openFloatingPdfViewer(doc.id);
+      const savePcBtn = card.querySelector(".btn-save-pc");
+      if (savePcBtn) savePcBtn.onclick = () => saveDocumentToPc(doc.id);
       card.querySelector(".btn-open-doc").onclick = () => window.pywebview.api.open_document(doc.id);
       card.querySelector(".btn-del-doc").onclick = async () => {
         const res = await window.pywebview.api.delete_document(state.activeReturnId, doc.id);
@@ -2339,8 +2356,9 @@
     initFloatingPdfViewerEvents();
     initCustomContextMenu();
 
-    // Quick Export, Bilingual Waiver, Folder & Official IRS Portal Links
-    document.getElementById("btnQuickExport").onclick = () => triggerExport("packet");
+    // Quick Export to Vault, Bilingual Waiver, Folder & Official IRS Portal Links
+    const btnQuickExp = document.getElementById("btnQuickExport");
+    if (btnQuickExp) btnQuickExp.onclick = () => generate1040ToVault();
     document.getElementById("btnOpenExports").onclick = () => window.pywebview.api.open_exports_folder();
 
     const closeWaiverModal = () => document.getElementById("waiverModal").classList.add("hidden");
@@ -2351,7 +2369,8 @@
         if (inp) inp.focus();
       }, 30);
     };
-    document.getElementById("btnSidebarWaiver").onclick = openWaiverModal;
+    const btnSideWaiver = document.getElementById("btnSidebarWaiver");
+    if (btnSideWaiver) btnSideWaiver.onclick = openWaiverModal;
     document.querySelectorAll(".waiver-open-modal-btn").forEach((btn) => {
       btn.onclick = openWaiverModal;
     });
@@ -2602,6 +2621,29 @@
     const res = await window.pywebview.api.export_pdf(state.activeReturnId, target, true, true);
     if (!res.cancelled) {
       showToast(`${t("pdfSavedMsg")} ${res.path}`);
+    }
+  }
+
+  async function generate1040ToVault() {
+    if (!state.activeReturnId) return;
+    await saveImmediate();
+    const res = await window.pywebview.api.generate_1040_to_vault(state.activeReturnId);
+    if (!res || res.cancelled) return;
+    state.documents = res.documents || [];
+    renderVault();
+    renderReadinessChecklist();
+    showToast(t("gen1040VaultSavedMsg"));
+    if (res.document && res.document.id) {
+      openFloatingPdfViewer(res.document.id);
+    }
+  }
+
+  async function saveDocumentToPc(docId) {
+    if (!docId) return;
+    const res = await window.pywebview.api.save_document_to_pc(docId);
+    if (!res || res.cancelled) return;
+    if (res.ok && res.path) {
+      showToast(`${t("pdfSavedPcMsg")} ${res.path}`);
     }
   }
 
@@ -2918,6 +2960,11 @@
     });
     document.getElementById("floatingPdfTextLayer")?.addEventListener("copy", () => {
       showToast(t("pdfTextCopiedMsg"));
+    });
+    document.getElementById("btnPdfSaveToPc")?.addEventListener("click", () => {
+      if (state.pdfViewer.docId) {
+        saveDocumentToPc(state.pdfViewer.docId);
+      }
     });
     document.getElementById("btnPdfOpenExternal").onclick = () => {
       if (state.pdfViewer.docId) {

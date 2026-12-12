@@ -164,7 +164,7 @@ def test_api_multi_year_bootstrap_and_create_return(tmp_path: Path, monkeypatch)
     api = TaxPrepApi(db=db)
 
     boot = api.bootstrap()
-    assert boot["app_version"] == "1.3.21"
+    assert boot["app_version"] == "1.3.22"
     assert boot["active"]["return"]["input"]["account_type"] == ""
     assert boot["theme"] == "light"
     assert boot["locked"] is False
@@ -443,6 +443,27 @@ def test_reference_pdf_attach_and_floating_preview_api(tmp_path: Path, monkeypat
         assert f'value="{opt_val}"' in html
     for flt in ("1099-B,1099-DA", "1099-G,W-2G", "1098-E,1099-SA", "1098-T", "W-2G,1099-G"):
         assert f'data-pdf-filter="{flt}"' in html
+    assert 'id="vaultOutputBar"' in html
+    assert 'id="btnQuickExport"' in html
+    assert 'id="btnVaultWaiver"' in html
+    assert 'id="btnPdfSaveToPc"' in html
+    assert 'id="btnSidebarWaiver"' not in html
+    assert html.index('id="tab-vault"') < html.index('id="btnQuickExport"') < html.index('id="btnVaultWaiver"')
+
+    # Generate Form 1040 directly into Vault, preview it inside app viewer, and save copy to PC
+    gen_res = api.generate_1040_to_vault(rid)
+    assert gen_res["cancelled"] is False
+    gen_doc = gen_res["document"]
+    assert gen_doc["doc_type"] == "FORM-1040"
+    assert gen_doc["parse_status"] == "generated_1040"
+    gen_prev = api.get_document_preview(gen_doc["id"], page_index=0, zoom=1.25)
+    assert gen_prev["ok"] is True
+    assert gen_prev["page_count"] >= 2
+    saved_dest = tmp_path / "Form1040_SavedCopy.pdf"
+    save_pc = api.save_document_to_pc(gen_doc["id"], dest_path=str(saved_dest))
+    assert save_pc["ok"] is True
+    assert saved_dest.exists()
+    assert saved_dest.stat().st_size == gen_doc["size_bytes"]
 
     # Offline clipboard API enforces auth lock & returns clean response shape
     set_res = api.set_clipboard_text("52544.60")
