@@ -346,6 +346,7 @@ window.I18N = {
     noItems: "None added yet.",
     savedMsg: "Saved & recalculated",
     pdfSavedMsg: "Official PDF generated:",
+    pdfSavedVaultAlsoMsg: "Official Packet saved to PC & stored in Vault:",
     appliedMsg: "Applied extracted document values to your return!",
     btnWaiverSidebar: "Liability Waiver (PDF)",
     waiverBadge: "BILINGUAL EN + ES",
@@ -444,6 +445,11 @@ window.I18N = {
     tipQuickExport: "Generate 1040 PDF: Generates your Form 1040 packet and saves it inside Documents Vault so you can preview, verify, and save it to your PC.",
     tipNewProfile: "Create a separate tax return profile (for another family member, client, or tax year).",
     tipDeleteProfile: "Permanently delete the currently selected profile and all of its attached Vault files.",
+    termsGateTitle: "TaxPrep Local — Terms, Conditions & Disclaimer",
+    termsGateSub: "Please review and accept before using the application (one-time setup).",
+    termsGateAgreeLbl: "I have read and accept the Terms, Conditions, EULA, and Liability Disclaimer (English / Español).",
+    termsGateDeclineBtn: "Decline & Exit",
+    termsGateAcceptBtn: "Accept & Start",
   },
   es: {
     appSubtitle: "100% Local • IRS 1040",
@@ -792,6 +798,7 @@ window.I18N = {
     noItems: "Ninguno agregado aún.",
     savedMsg: "Guardado y recalculado",
     pdfSavedMsg: "PDF oficial generado:",
+    pdfSavedVaultAlsoMsg: "Paquete oficial guardado en tu PC y en la Bóveda del perfil:",
     appliedMsg: "¡Datos del documento aplicados a tu declaración!",
     btnWaiverSidebar: "Exención de Responsabilidad (PDF)",
     waiverBadge: "BILINGÜE ES + EN",
@@ -890,5 +897,10 @@ window.I18N = {
     tipQuickExport: "Generar PDF 1040: Genera tu paquete Form 1040 y lo guarda dentro de la Bóveda para verlo, verificarlo y guardarlo en tu PC.",
     tipNewProfile: "Crea un perfil independiente para declarar otro año fiscal o ayudar a otro familiar.",
     tipDeleteProfile: "Elimina de forma permanente el perfil seleccionado actualmente y todos sus documentos adjuntos.",
+    termsGateTitle: "TaxPrep Local — Términos, Condiciones y Exención",
+    termsGateSub: "Revísalos y acéptalos para comenzar a usar la aplicación (solo la primera vez).",
+    termsGateAgreeLbl: "He leído y acepto los Términos, Condiciones, Licencia y Exención de Responsabilidad (Inglés / Español).",
+    termsGateDeclineBtn: "Rechazar y Salir",
+    termsGateAcceptBtn: "Aceptar y Comenzar",
   }
 };

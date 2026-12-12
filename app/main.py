@@ -195,6 +195,10 @@ class TaxPrepApi:
                 lang_val = str(seed.get("language", "")).lower()
                 if lang_val in ("en", "es"):
                     self.db.set_setting("language", lang_val)
+                self.db.set_setting("terms_accepted", "true")
+                if not self.db.get_setting("terms_accepted_at", ""):
+                    self.db.set_setting("terms_accepted_at", datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC"))
+                self.db.set_setting("terms_accepted_version", APP_VERSION)
                 self.db.set_setting("installer_initialized", "1")
             # Only initialize user/password if NO account exists yet (preserve existing credentials on updates)
             if not self.db.get_setting("auth_password_hash", "").strip():
@@ -250,6 +254,14 @@ class TaxPrepApi:
             })
         auth_enabled = self._is_auth_enabled()
         auth_username = self.db.get_setting("auth_username", "") if auth_enabled else ""
+        terms_accepted = self.db.get_setting("terms_accepted", "") == "true"
+        terms_accepted_at = self.db.get_setting("terms_accepted_at", "")
+        if not terms_accepted and self.db.get_setting("installer_initialized", "") == "1":
+            terms_accepted = True
+            self.db.set_setting("terms_accepted", "true")
+            if not terms_accepted_at:
+                terms_accepted_at = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
+                self.db.set_setting("terms_accepted_at", terms_accepted_at)
         base_meta: dict[str, Any] = {
             "app_name": APP_NAME,
             "app_version": APP_VERSION,
@@ -257,6 +269,9 @@ class TaxPrepApi:
             "app_copyright": APP_COPYRIGHT,
             "language": self.db.get_setting("language", "en"),
             "theme": self.db.get_setting("theme", "light"),
+            "terms_accepted": terms_accepted,
+            "terms_accepted_at": terms_accepted_at,
+            "terms_text": _load_terms_text() if not terms_accepted else "",
             "auth_enabled": auth_enabled,
             "auth_username": auth_username,
             "supported_tax_years": supported_years,
@@ -341,8 +356,33 @@ class TaxPrepApi:
         self._unlocked = True
         return {"ok": True, "auth_enabled": False, "auth_username": ""}
 
-    def get_terms_and_conditions(self) -> dict[str, str]:
-        return {"text": _load_terms_text()}
+    def get_terms_and_conditions(self) -> dict[str, Any]:
+        return {
+            "text": _load_terms_text(),
+            "accepted": self.db.get_setting("terms_accepted", "") == "true",
+            "accepted_at": self.db.get_setting("terms_accepted_at", ""),
+        }
+
+    def accept_terms_and_conditions(self) -> dict[str, Any]:
+        """Record one-time user acceptance of bilingual EULA & Disclaimer (Store/first-run)."""
+        now_utc = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
+        self.db.set_setting("terms_accepted", "true")
+        self.db.set_setting("terms_accepted_at", now_utc)
+        self.db.set_setting("terms_accepted_version", APP_VERSION)
+        return {
+            "accepted": True,
+            "terms_accepted_at": now_utc,
+            "terms_accepted_version": APP_VERSION,
+        }
+
+    def decline_terms_and_exit(self) -> dict[str, Any]:
+        """Close the desktop window if the user declines Terms & Conditions on first run."""
+        if self._window:
+            try:
+                self._window.destroy()
+            except Exception:
+                pass
+        return {"declined": True}
 
     def set_language(self, lang: str) -> dict[str, str]:
         clean = "es" if str(lang).lower().startswith("es") else "en"
@@ -847,6 +887,27 @@ class TaxPrepApi:
                 pass
         return {"cancelled": False, "path": str(saved), "size_bytes": saved.stat().st_size}
 
+    def _store_generated_pdf_in_vault(
+        self,
+        return_id: str,
+        src_pdf: Path,
+        display_filename: str,
+    ) -> dict[str, Any]:
+        """Store a generated Form 1040 PDF copy inside the active profile's Vault."""
+        stored = store_file_in_vault(src_pdf, return_id)
+        return self.db.add_document_record(
+            doc_id=stored.file_id,
+            return_id=return_id,
+            doc_type="FORM-1040",
+            original_filename=display_filename,
+            stored_path=stored.stored_path,
+            mime_type="application/pdf",
+            size_bytes=stored.size_bytes,
+            sha256=stored.sha256,
+            parse_status="generated_1040",
+            extracted_fields={},
+        )
+
     def export_pdf(
         self,
         return_id: str,
@@ -867,7 +928,12 @@ class TaxPrepApi:
             kind: FormKind = target  # type: ignore[assignment]
             saved = generate_form_pdf(inp, kind, out_path)
 
-        return self._finalize_pdf_export(saved, open_after)
+        res = self._finalize_pdf_export(saved, open_after)
+        if target == "packet":
+            vault_doc = self._store_generated_pdf_in_vault(return_id, saved, saved.name)
+            res["vault_document"] = vault_doc
+            res["documents"] = self.db.list_documents(return_id)
+        return res
 
     def generate_1040_to_vault(self, return_id: str) -> dict[str, Any]:
         """Generate official Form 1040 + active Schedules PDF and store it inside the Vault for review."""
@@ -882,20 +948,8 @@ class TaxPrepApi:
         with tempfile.TemporaryDirectory() as tmp_dir:
             tmp_pdf = Path(tmp_dir) / out_name
             generate_all_packet_pdf(inp, tmp_pdf, include_unused_schedules=False)
-            stored = store_file_in_vault(tmp_pdf, return_id)
+            doc_rec = self._store_generated_pdf_in_vault(return_id, tmp_pdf, out_name)
 
-        doc_rec = self.db.add_document_record(
-            doc_id=stored.file_id,
-            return_id=return_id,
-            doc_type="FORM-1040",
-            original_filename=out_name,
-            stored_path=stored.stored_path,
-            mime_type="application/pdf",
-            size_bytes=stored.size_bytes,
-            sha256=stored.sha256,
-            parse_status="generated_1040",
-            extracted_fields={},
-        )
         return {
             "cancelled": False,
             "document": doc_rec,

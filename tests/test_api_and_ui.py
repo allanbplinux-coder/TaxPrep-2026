@@ -125,6 +125,9 @@ def test_api_end_to_end_workflow(tmp_path: Path, monkeypatch):
 
     # Export official PDFs & bilingual Liability Waiver cleanly without GUI save prompt
     res_pkt = api.export_pdf(rid, target="packet", prompt_save_dialog=False, open_after=False)
+    assert res_pkt["vault_document"]["doc_type"] == "FORM-1040"
+    assert res_pkt["vault_document"]["parse_status"] == "generated_1040"
+    assert any(d["id"] == res_pkt["vault_document"]["id"] for d in db.list_documents(rid))
     res_sa = api.export_pdf(rid, target="schedule_a", prompt_save_dialog=False, open_after=False)
     res_8962 = api.export_pdf(rid, target="8962", prompt_save_dialog=False, open_after=False)
     res_w4 = api.export_pdf(rid, target="w4", prompt_save_dialog=False, open_after=False)
@@ -164,7 +167,13 @@ def test_api_multi_year_bootstrap_and_create_return(tmp_path: Path, monkeypatch)
     api = TaxPrepApi(db=db)
 
     boot = api.bootstrap()
-    assert boot["app_version"] == "1.3.22"
+    assert boot["app_version"] == "1.3.23"
+    assert boot["terms_accepted"] is False
+    assert "Bastidas TaxPrep Local" in boot["terms_text"]
+    acc = api.accept_terms_and_conditions()
+    assert acc["accepted"] is True
+    assert api.bootstrap()["terms_accepted"] is True
+    assert api.bootstrap()["terms_text"] == ""
     assert boot["active"]["return"]["input"]["account_type"] == ""
     assert boot["theme"] == "light"
     assert boot["locked"] is False
@@ -281,6 +290,7 @@ def test_installer_seed_auth_lock_and_terms(tmp_path: Path, monkeypatch):
 
     locked_boot = api.bootstrap()
     assert locked_boot["locked"] is True
+    assert locked_boot["terms_accepted"] is True
     assert locked_boot["auth_enabled"] is True
     assert locked_boot["theme"] == "dark"
     assert locked_boot["language"] == "es"
@@ -449,6 +459,18 @@ def test_reference_pdf_attach_and_floating_preview_api(tmp_path: Path, monkeypat
     assert 'id="btnPdfSaveToPc"' in html
     assert 'id="btnSidebarWaiver"' not in html
     assert html.index('id="tab-vault"') < html.index('id="btnQuickExport"') < html.index('id="btnVaultWaiver"')
+    assert (
+        html.index('data-i18n="pktTitle"')
+        < html.index('export-portal-card')
+        < html.index('export-waiver-card')
+        < html.index('<h3>Form 1040 (2026)</h3>')
+    )
+    assert 'id="termsGateScreen"' in html
+    assert 'id="chkAcceptTermsGate"' in html
+    assert 'id="btnAcceptTermsGate" class="btn-primary" disabled' in html
+    assert 'id="btnDeclineTermsGate"' in html
+    assert "terms-lang-btn" in html
+    assert "terms-theme-btn" in html
 
     # Generate Form 1040 directly into Vault, preview it inside app viewer, and save copy to PC
     gen_res = api.generate_1040_to_vault(rid)

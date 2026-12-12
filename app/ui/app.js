@@ -18,6 +18,8 @@
     supportedTaxYears: [2026, 2027],
     taxYearMeta: [],
     theme: "light",
+    termsAccepted: true,
+    lastBootPayload: null,
     revealedSsns: {},
     locked: false,
     authEnabled: false,
@@ -182,6 +184,9 @@
     const bDark = document.getElementById("btnSetThemeDark");
     if (bLight) bLight.classList.toggle("active", !isDark);
     if (bDark) bDark.classList.toggle("active", isDark);
+    document.querySelectorAll(".terms-theme-btn").forEach((btn) => {
+      btn.classList.toggle("active", btn.dataset.theme === (isDark ? "dark" : "light"));
+    });
   }
 
   function renderSettingsAuthStatus() {
@@ -228,9 +233,12 @@
     const lEs = document.getElementById("btnSetLangEs");
     if (lEn) lEn.classList.toggle("active", state.lang === "en");
     if (lEs) lEs.classList.toggle("active", state.lang === "es");
+    document.querySelectorAll(".terms-lang-btn").forEach((btn) => {
+      btn.classList.toggle("active", btn.dataset.lang === state.lang);
+    });
     renderSettingsAuthStatus();
     updatePdfDockBtnLabel();
-    if (!state.locked && state.input) {
+    if (state.termsAccepted && !state.locked && state.input) {
       renderAll();
     }
   }
@@ -1867,6 +1875,52 @@
       peek.textContent = show ? "🙈" : "👁️";
     });
 
+    // First-Run Terms & Conditions Gate (Store / unseeded installs)
+    const chkTermsGate = document.getElementById("chkAcceptTermsGate");
+    const btnAcceptTerms = document.getElementById("btnAcceptTermsGate");
+    const btnDeclineTerms = document.getElementById("btnDeclineTermsGate");
+    if (chkTermsGate && btnAcceptTerms) {
+      chkTermsGate.onchange = () => {
+        btnAcceptTerms.disabled = !chkTermsGate.checked;
+      };
+      btnAcceptTerms.onclick = async () => {
+        if (!chkTermsGate.checked) return;
+        const res = await window.pywebview.api.accept_terms_and_conditions();
+        if (res && res.accepted) {
+          state.termsAccepted = true;
+          document.getElementById("termsGateScreen")?.classList.add("hidden");
+          if (state.lastBootPayload) {
+            state.lastBootPayload.terms_accepted = true;
+            state.lastBootPayload.language = state.lang;
+            state.lastBootPayload.theme = state.theme;
+            applyBootPayload(state.lastBootPayload);
+          } else {
+            const boot = await window.pywebview.api.bootstrap();
+            applyBootPayload(boot);
+          }
+        }
+      };
+    }
+    if (btnDeclineTerms) {
+      btnDeclineTerms.onclick = () => {
+        window.pywebview.api.decline_terms_and_exit();
+      };
+    }
+    document.querySelectorAll(".terms-lang-btn").forEach((btn) => {
+      btn.onclick = async () => {
+        state.lang = btn.dataset.lang === "es" ? "es" : "en";
+        await window.pywebview.api.set_language(state.lang);
+        applyI18n();
+      };
+    });
+    document.querySelectorAll(".terms-theme-btn").forEach((btn) => {
+      btn.onclick = async () => {
+        state.theme = btn.dataset.theme === "dark" ? "dark" : "light";
+        applyTheme();
+        await window.pywebview.api.set_theme(state.theme);
+      };
+    });
+
     // Login Screen Actions
     const performLogin = async () => {
       const u = (document.getElementById("loginUsername").value || "").trim();
@@ -2620,7 +2674,12 @@
     await saveImmediate();
     const res = await window.pywebview.api.export_pdf(state.activeReturnId, target, true, true);
     if (!res.cancelled) {
-      showToast(`${t("pdfSavedMsg")} ${res.path}`);
+      if (res.documents) {
+        state.documents = res.documents;
+        renderVault();
+        renderReadinessChecklist();
+      }
+      showToast(res.vault_document ? `${t("pdfSavedVaultAlsoMsg")} ${res.path}` : `${t("pdfSavedMsg")} ${res.path}`);
     }
   }
 
@@ -2648,6 +2707,7 @@
   }
 
   function applyBootPayload(boot) {
+    state.lastBootPayload = boot;
     if (boot.supported_tax_years) state.supportedTaxYears = boot.supported_tax_years;
     if (boot.tax_year_meta) state.taxYearMeta = boot.tax_year_meta;
     if (boot.app_version) {
@@ -2656,6 +2716,7 @@
     }
     state.lang = boot.language || "en";
     state.theme = boot.theme || "light";
+    state.termsAccepted = boot.terms_accepted !== false;
     state.authEnabled = Boolean(boot.auth_enabled);
     state.authUsername = boot.auth_username || "";
     state.locked = Boolean(boot.locked);
@@ -2663,8 +2724,33 @@
     applyTheme();
     populateTaxYearSelects();
 
+    const termsScreen = document.getElementById("termsGateScreen");
     const shell = document.getElementById("appShell");
     const login = document.getElementById("loginScreen");
+
+    if (!state.termsAccepted) {
+      if (shell) shell.classList.add("hidden");
+      if (login) login.classList.add("hidden");
+      if (termsScreen) termsScreen.classList.remove("hidden");
+      const box = document.getElementById("termsGateText");
+      if (box) {
+        if (boot.terms_text) {
+          box.textContent = boot.terms_text;
+        } else {
+          window.pywebview.api.get_terms_and_conditions().then((r) => {
+            if (r && r.text) box.textContent = r.text;
+          });
+        }
+      }
+      const chk = document.getElementById("chkAcceptTermsGate");
+      const btnAcc = document.getElementById("btnAcceptTermsGate");
+      if (chk) chk.checked = false;
+      if (btnAcc) btnAcc.disabled = true;
+      applyI18n();
+      return;
+    }
+
+    if (termsScreen) termsScreen.classList.add("hidden");
     if (state.locked) {
       if (shell) shell.classList.add("hidden");
       if (login) login.classList.remove("hidden");

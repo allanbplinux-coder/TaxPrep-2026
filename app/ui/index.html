@@ -8,6 +8,40 @@
   <link rel="stylesheet" href="styles.css" />
 </head>
 <body>
+  <!-- First-Run Terms & Conditions Gate (shown on fresh Store/unseeded installs until accepted once) -->
+  <div id="termsGateScreen" class="login-screen hidden">
+    <div class="login-card terms-gate-card">
+      <div class="terms-gate-head">
+        <div class="login-brand" style="margin-bottom:0">
+          <img src="logo.png" alt="TaxPrep 1040" />
+          <div>
+            <h2 style="margin:0" data-i18n="termsGateTitle">TaxPrep Local — Terms, Conditions &amp; Disclaimer</h2>
+            <p class="muted-sm" data-i18n="termsGateSub">Please read and accept before using the application (one-time setup).</p>
+          </div>
+        </div>
+        <div class="terms-gate-prefs">
+          <div class="seg-group" role="group" aria-label="Language">
+            <button type="button" class="seg-btn terms-lang-btn active" data-lang="en">English (EN)</button>
+            <button type="button" class="seg-btn terms-lang-btn" data-lang="es">Español (ES)</button>
+          </div>
+          <div class="seg-group" role="group" aria-label="Appearance">
+            <button type="button" class="seg-btn terms-theme-btn active" data-theme="light" data-i18n="themeLightOpt">☀️ Light</button>
+            <button type="button" class="seg-btn terms-theme-btn" data-theme="dark" data-i18n="themeDarkOpt">🌙 Dark</button>
+          </div>
+        </div>
+      </div>
+      <pre id="termsGateText" class="terms-box terms-gate-box"></pre>
+      <label class="terms-gate-check">
+        <input type="checkbox" id="chkAcceptTermsGate" />
+        <span data-i18n="termsGateAgreeLbl">I have read and accept the Terms, Conditions, EULA, and Liability Disclaimer (English / Español).</span>
+      </label>
+      <div class="terms-gate-actions">
+        <button type="button" id="btnDeclineTermsGate" class="btn-secondary" data-i18n="termsGateDeclineBtn">Decline &amp; Exit</button>
+        <button type="button" id="btnAcceptTermsGate" class="btn-primary" disabled data-i18n="termsGateAcceptBtn">Accept &amp; Start</button>
+      </div>
+    </div>
+  </div>
+
   <!-- Lock / Login Gate Screen (shown only if local username & password are enabled) -->
   <div id="loginScreen" class="login-screen hidden">
     <div class="login-card">
@@ -1004,6 +1038,33 @@
               </div>
             </div>
 
+            <div class="card export-hero export-portal-card">
+              <div class="card-head-row" style="margin-bottom:8px">
+                <div>
+                  <h2 style="margin:0" data-i18n="irsPortalHead">Official IRS Filing, Free File &amp; IP PIN Links (irs.gov)</h2>
+                  <p class="muted-sm" data-i18n="irsPortalDesc">After reviewing your Form 1040, go straight to IRS Free File to submit electronically for free, request an IP PIN, or view official Form 1040 instructions:</p>
+                </div>
+                <div class="btn-row">
+                  <button type="button" class="btn-primary irs-freefile-open-btn" data-i18n="openFreeFileBtn">🚀 Open IRS Free File (E-File Free)</button>
+                  <button type="button" class="btn-secondary irs-ippin-open-btn" data-i18n="openIpPinBtn">🔐 Get / View IP PIN</button>
+                  <button type="button" id="btnCopyFreeFileLink" class="btn-secondary" data-i18n="copyFreeFileLinkBtn">📋 Copy Free File Link</button>
+                  <button type="button" class="btn-secondary irs-open-btn" data-i18n="openIrsLinkBtn">🌐 Open IRS.gov Form 1040</button>
+                </div>
+              </div>
+              <div class="mono muted-sm irs-url-box">Free File: https://www.irs.gov/freefile &nbsp;•&nbsp; IP PIN: https://www.irs.gov/identity-theft-fraud-scams/get-an-identity-protection-pin</div>
+            </div>
+
+            <div class="card export-hero export-waiver-card">
+              <div class="card-head-row" style="margin-bottom:4px">
+                <div>
+                  <div class="export-badge" data-i18n="waiverBadge">BILINGUAL EN + ES</div>
+                  <h2 style="margin:6px 0 4px 0" data-i18n="waiverCardTitle">Unpaid Assistance &amp; Liability Waiver (PDF)</h2>
+                  <p class="muted-sm" data-i18n="waiverCardDesc">Ready-to-sign bilingual agreement (English + Spanish) when assisting another person with Form 1040. Confirms free technical help (non-CPA), 100% taxpayer verification duty, and corroboration with a licensed CPA before filing.</p>
+                </div>
+                <button type="button" class="btn-primary waiver-open-modal-btn" data-i18n="waiverOpenBtn">🛡️ Generate Waiver PDF</button>
+              </div>
+            </div>
+
             <div class="card export-item">
               <h3>Form 1040 (2026)</h3>
               <p class="muted-sm" data-i18n="f1040Desc">U.S. Individual Income Tax Return (Pages 1 & 2).</p>
@@ -1098,31 +1159,6 @@
               <h3>Form 9465 (Payment Plan)</h3>
               <p class="muted-sm" data-i18n="f9465Desc">Monthly IRS Installment Agreement Request prefilled from Form 1040.</p>
               <button class="btn-secondary export-trigger" data-target="9465" data-i18n="generatePdfBtn">Generate PDF</button>
-            </div>
-            <div class="card export-hero export-waiver-card">
-              <div class="card-head-row" style="margin-bottom:4px">
-                <div>
-                  <div class="export-badge" data-i18n="waiverBadge">BILINGUAL EN + ES</div>
-                  <h2 style="margin:6px 0 4px 0" data-i18n="waiverCardTitle">Unpaid Assistance &amp; Liability Waiver (PDF)</h2>
-                  <p class="muted-sm" data-i18n="waiverCardDesc">Ready-to-sign bilingual agreement (English + Spanish) when assisting another person with Form 1040. Confirms free technical help (non-CPA), 100% taxpayer verification duty, and corroboration with a licensed CPA before filing.</p>
-                </div>
-                <button type="button" class="btn-primary waiver-open-modal-btn" data-i18n="waiverOpenBtn">🛡️ Generate Waiver PDF</button>
-              </div>
-            </div>
-            <div class="card export-hero export-portal-card">
-              <div class="card-head-row" style="margin-bottom:8px">
-                <div>
-                  <h2 style="margin:0" data-i18n="irsPortalHead">Official IRS Filing, Free File &amp; IP PIN Links (irs.gov)</h2>
-                  <p class="muted-sm" data-i18n="irsPortalDesc">After reviewing your Form 1040, go straight to IRS Free File to submit electronically for free, request an IP PIN, or view official Form 1040 instructions:</p>
-                </div>
-                <div class="btn-row">
-                  <button type="button" class="btn-primary irs-freefile-open-btn" data-i18n="openFreeFileBtn">🚀 Open IRS Free File (E-File Free)</button>
-                  <button type="button" class="btn-secondary irs-ippin-open-btn" data-i18n="openIpPinBtn">🔐 Get / View IP PIN</button>
-                  <button type="button" id="btnCopyFreeFileLink" class="btn-secondary" data-i18n="copyFreeFileLinkBtn">📋 Copy Free File Link</button>
-                  <button type="button" class="btn-secondary irs-open-btn" data-i18n="openIrsLinkBtn">🌐 Open IRS.gov Form 1040</button>
-                </div>
-              </div>
-              <div class="mono muted-sm irs-url-box">Free File: https://www.irs.gov/freefile &nbsp;•&nbsp; IP PIN: https://www.irs.gov/identity-theft-fraud-scams/get-an-identity-protection-pin</div>
             </div>
           </div>
         </section>
