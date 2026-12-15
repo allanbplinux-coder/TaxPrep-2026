@@ -87,6 +87,25 @@
     }, 3200);
   }
 
+  let pendingConfirmDeleteAction = null;
+  function closeConfirmDeleteModal() {
+    pendingConfirmDeleteAction = null;
+    document.getElementById("confirmDeleteModal")?.classList.add("hidden");
+  }
+  function openConfirmDeleteModal({ title, message, confirmLabel, onConfirm }) {
+    const modal = document.getElementById("confirmDeleteModal");
+    const titleEl = document.getElementById("confirmDeleteTitle");
+    const msgEl = document.getElementById("confirmDeleteMessage");
+    const confirmBtn = document.getElementById("btnConfirmDeleteAction");
+    if (!modal || !onConfirm) return;
+    if (titleEl) titleEl.textContent = title;
+    if (msgEl) msgEl.textContent = message;
+    if (confirmBtn) confirmBtn.textContent = confirmLabel;
+    pendingConfirmDeleteAction = onConfirm;
+    modal.classList.remove("hidden");
+    document.getElementById("btnCancelConfirmDelete")?.focus();
+  }
+
   function getByPath(obj, path) {
     return path.split(".").reduce((acc, k) => (acc ? acc[k] : undefined), obj);
   }
@@ -645,15 +664,22 @@
       card.querySelector(".btn-view-float").onclick = () => openFloatingPdfViewer(doc.id, { docked: true });
       const savePcBtn = card.querySelector(".btn-save-pc");
       if (savePcBtn) savePcBtn.onclick = () => saveDocumentToPc(doc.id);
-      card.querySelector(".btn-del-doc").onclick = async () => {
-        const res = await window.pywebview.api.delete_document(state.activeReturnId, doc.id);
-        state.documents = res.documents || [];
-        if (state.pdfViewer.docId === doc.id) {
-          closeFloatingPdfViewer();
-        }
-        syncFloatingPdfDocSelect();
-        renderVault();
-        renderReadinessChecklist();
+      card.querySelector(".btn-del-doc").onclick = () => {
+        openConfirmDeleteModal({
+          title: t("confirmRemovePdfTitle"),
+          message: t("confirmRemovePdfMsg").replace("{name}", doc.original_filename || "PDF"),
+          confirmLabel: t("confirmRemovePdfBtn"),
+          onConfirm: async () => {
+            const res = await window.pywebview.api.delete_document(state.activeReturnId, doc.id);
+            state.documents = res.documents || [];
+            if (state.pdfViewer.docId === doc.id) {
+              closeFloatingPdfViewer();
+            }
+            syncFloatingPdfDocSelect();
+            renderVault();
+            renderReadinessChecklist();
+          },
+        });
       };
       const revBtn = card.querySelector(".btn-review-doc");
       if (revBtn) revBtn.onclick = () => openExtractModal(doc);
@@ -2017,6 +2043,189 @@
     };
     document.getElementById("btnOpenSettings").onclick = openSettingsModal;
     document.getElementById("btnCloseSettings").onclick = closeSettings;
+
+    // Tools Modal: Basic Calculator & Quick Notes
+    const toolsModal = document.getElementById("toolsModal");
+    const calcDisplayEl = document.getElementById("calcDisplay");
+    const calcExprEl = document.getElementById("calcExpr");
+    const toolsNotesArea = document.getElementById("toolsNotesArea");
+    const NOTES_STORAGE_KEY = "taxprep_quick_notes";
+    const calcState = {
+      current: "0",
+      prev: null,
+      op: null,
+      resetNext: false,
+      error: false,
+    };
+    const opLabel = (op) => ({ "/": "÷", "*": "×", "-": "−", "+": "+" }[op] || "");
+    const formatCalcNum = (num) => {
+      if (!Number.isFinite(num)) return "Error";
+      const rounded = Math.round(num * 1e10) / 1e10;
+      return String(rounded);
+    };
+    const renderCalc = () => {
+      if (calcDisplayEl) calcDisplayEl.textContent = calcState.current;
+      if (calcExprEl) {
+        calcExprEl.textContent = calcState.prev !== null && calcState.op
+          ? `${calcState.prev} ${opLabel(calcState.op)}`
+          : "\u00A0";
+      }
+    };
+    const computeCalc = (a, b, op) => {
+      if (op === "+") return a + b;
+      if (op === "-") return a - b;
+      if (op === "*") return a * b;
+      if (op === "/") return b === 0 ? NaN : a / b;
+      return b;
+    };
+    const handleCalcAction = (action, val) => {
+      if (calcState.error && action !== "clear") {
+        calcState.current = "0";
+        calcState.prev = null;
+        calcState.op = null;
+        calcState.resetNext = false;
+        calcState.error = false;
+      }
+      if (action === "clear") {
+        calcState.current = "0";
+        calcState.prev = null;
+        calcState.op = null;
+        calcState.resetNext = false;
+        calcState.error = false;
+      } else if (action === "digit") {
+        if (calcState.resetNext || calcState.current === "0") {
+          calcState.current = String(val);
+          calcState.resetNext = false;
+        } else if (calcState.current.length < 16) {
+          calcState.current += String(val);
+        }
+      } else if (action === "dot") {
+        if (calcState.resetNext) {
+          calcState.current = "0.";
+          calcState.resetNext = false;
+        } else if (!calcState.current.includes(".")) {
+          calcState.current += ".";
+        }
+      } else if (action === "back") {
+        if (!calcState.resetNext) {
+          calcState.current = calcState.current.length > 1 ? calcState.current.slice(0, -1) : "0";
+          if (calcState.current === "-") calcState.current = "0";
+        }
+      } else if (action === "sign") {
+        if (calcState.current !== "0") {
+          calcState.current = calcState.current.startsWith("-")
+            ? calcState.current.slice(1)
+            : `-${calcState.current}`;
+        }
+      } else if (action === "percent") {
+        const cur = parseFloat(calcState.current) || 0;
+        const pct = calcState.prev !== null && (calcState.op === "+" || calcState.op === "-")
+          ? (calcState.prev * cur) / 100
+          : cur / 100;
+        calcState.current = formatCalcNum(pct);
+        calcState.resetNext = true;
+      } else if (action === "op") {
+        const cur = parseFloat(calcState.current);
+        if (calcState.prev !== null && calcState.op && !calcState.resetNext) {
+          const res = computeCalc(calcState.prev, cur, calcState.op);
+          const out = formatCalcNum(res);
+          calcState.current = out;
+          if (out === "Error") {
+            calcState.error = true;
+            calcState.prev = null;
+            calcState.op = null;
+            renderCalc();
+            return;
+          }
+          calcState.prev = parseFloat(out);
+        } else {
+          calcState.prev = Number.isFinite(cur) ? cur : 0;
+        }
+        calcState.op = val;
+        calcState.resetNext = true;
+      } else if (action === "eq") {
+        if (calcState.prev !== null && calcState.op) {
+          const cur = parseFloat(calcState.current);
+          const out = formatCalcNum(computeCalc(calcState.prev, cur, calcState.op));
+          calcState.current = out;
+          calcState.error = out === "Error";
+          calcState.prev = null;
+          calcState.op = null;
+          calcState.resetNext = true;
+        }
+      }
+      renderCalc();
+    };
+    const openToolsModal = () => {
+      if (!toolsModal) return;
+      if (toolsNotesArea) {
+        try {
+          toolsNotesArea.value = localStorage.getItem(NOTES_STORAGE_KEY) || "";
+        } catch (_) {}
+      }
+      renderCalc();
+      toolsModal.classList.remove("hidden");
+    };
+    const closeToolsModal = () => toolsModal?.classList.add("hidden");
+    document.getElementById("btnOpenTools").onclick = openToolsModal;
+    document.getElementById("btnCloseTools").onclick = closeToolsModal;
+    document.getElementById("btnFooterCloseTools").onclick = closeToolsModal;
+    toolsModal?.addEventListener("click", (e) => {
+      if (e.target && e.target.id === "toolsModal") closeToolsModal();
+    });
+    document.getElementById("calcKeypad")?.addEventListener("click", (e) => {
+      const btn = e.target.closest("[data-calc]");
+      if (!btn) return;
+      handleCalcAction(btn.dataset.calc, btn.dataset.val);
+    });
+    document.getElementById("btnCalcCopy")?.addEventListener("click", async () => {
+      const val = calcState.current || "0";
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        try { await navigator.clipboard.writeText(val); } catch (_) {}
+      }
+      showToast(t("toolsCalcCopiedMsg"));
+    });
+    toolsNotesArea?.addEventListener("input", () => {
+      try { localStorage.setItem(NOTES_STORAGE_KEY, toolsNotesArea.value); } catch (_) {}
+    });
+    document.getElementById("btnNotesCopy")?.addEventListener("click", async () => {
+      const txt = (toolsNotesArea && toolsNotesArea.value) || "";
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        try { await navigator.clipboard.writeText(txt); } catch (_) {}
+      }
+      showToast(t("toolsCalcCopiedMsg"));
+    });
+    document.getElementById("btnNotesClear")?.addEventListener("click", () => {
+      if (toolsNotesArea) toolsNotesArea.value = "";
+      try { localStorage.removeItem(NOTES_STORAGE_KEY); } catch (_) {}
+      showToast(t("toolsNotesClearedMsg"));
+    });
+    document.addEventListener("keydown", (e) => {
+      if (!toolsModal || toolsModal.classList.contains("hidden")) return;
+      if (document.activeElement === toolsNotesArea) return;
+      if (/^[0-9]$/.test(e.key)) {
+        e.preventDefault();
+        handleCalcAction("digit", e.key);
+      } else if (e.key === ".") {
+        e.preventDefault();
+        handleCalcAction("dot");
+      } else if (["+", "-", "*", "/"].includes(e.key)) {
+        e.preventDefault();
+        handleCalcAction("op", e.key);
+      } else if (e.key === "%") {
+        e.preventDefault();
+        handleCalcAction("percent");
+      } else if (e.key === "Enter" || e.key === "=") {
+        e.preventDefault();
+        handleCalcAction("eq");
+      } else if (e.key === "Backspace") {
+        e.preventDefault();
+        handleCalcAction("back");
+      } else if (e.key === "Delete") {
+        e.preventDefault();
+        handleCalcAction("clear");
+      }
+    });
     document.getElementById("btnDoneSettings").onclick = closeSettings;
     settingsModal.addEventListener("click", (e) => {
       if (e.target.id === "settingsModal") closeSettings();
@@ -2134,10 +2343,30 @@
       const res = await window.pywebview.api.create_return(name, fs, taxYear);
       applyBundle(res);
     };
-    document.getElementById("btnDeleteProfile").onclick = async () => {
+    document.getElementById("btnCloseConfirmDelete").onclick = closeConfirmDeleteModal;
+    document.getElementById("btnCancelConfirmDelete").onclick = closeConfirmDeleteModal;
+    document.getElementById("btnConfirmDeleteAction").onclick = async () => {
+      const fn = pendingConfirmDeleteAction;
+      closeConfirmDeleteModal();
+      if (fn) await fn();
+    };
+    document.getElementById("confirmDeleteModal").addEventListener("click", (e) => {
+      if (e.target && e.target.id === "confirmDeleteModal") closeConfirmDeleteModal();
+    });
+
+    document.getElementById("btnDeleteProfile").onclick = () => {
       if (!state.activeReturnId) return;
-      const res = await window.pywebview.api.delete_return(state.activeReturnId);
-      applyBundle(res);
+      const activeRet = (state.returns || []).find((r) => r.id === state.activeReturnId);
+      const profileName = (activeRet && activeRet.profile_name) || (state.input && state.input.profile_name) || "";
+      openConfirmDeleteModal({
+        title: t("confirmDeleteProfileTitle"),
+        message: t("confirmDeleteProfileMsg").replace("{name}", profileName),
+        confirmLabel: t("confirmDeleteProfileBtn"),
+        onConfirm: async () => {
+          const res = await window.pywebview.api.delete_return(state.activeReturnId);
+          applyBundle(res);
+        },
+      });
     };
 
     // Simple live input bindings (event delegation)
@@ -2251,8 +2480,17 @@
       if (rem && state.input) {
         const listName = rem.dataset.remove;
         const idx = Number(rem.dataset.idx);
-        state.input[listName].splice(idx, 1);
-        saveImmediate();
+        const itemTitle = rem.closest(".rep-item")?.querySelector(".rep-head strong")?.textContent?.trim() || `#${idx + 1}`;
+        openConfirmDeleteModal({
+          title: t("confirmRemoveFormItemTitle"),
+          message: t("confirmRemoveFormItemMsg").replace("{name}", itemTitle),
+          confirmLabel: t("confirmRemoveFormItemBtn"),
+          onConfirm: () => {
+            if (!state.input || !Array.isArray(state.input[listName])) return;
+            state.input[listName].splice(idx, 1);
+            saveImmediate();
+          },
+        });
         return;
       }
       const exp = e.target.closest(".export-trigger");
@@ -3425,6 +3663,8 @@
         return;
       }
       const openModal = [
+        "toolsModal",
+        "confirmDeleteModal",
         "packetWarningModal",
         "pdfPickerModal",
         "extractModal",

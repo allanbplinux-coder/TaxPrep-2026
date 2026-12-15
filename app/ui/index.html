@@ -190,6 +190,7 @@
 
         <div class="topbar-actions">
           <button type="button" id="btnLockApp" class="icon-action-btn hidden tip-right" data-tooltip-i18n="tipLockApp" aria-label="Lock Application">🔒</button>
+          <button type="button" id="btnOpenTools" class="icon-action-btn tip-right" data-tooltip-i18n="tipOpenTools" aria-label="Tools: Calculator &amp; Notes">🧰</button>
           <button type="button" id="btnOpenSettings" class="icon-action-btn tip-right" data-tooltip-i18n="tipOpenSettings" aria-label="Application Settings">⚙️</button>
         </div>
       </header>
@@ -1504,6 +1505,90 @@
       </div>
       <div class="modal-foot">
         <button type="button" id="btnCancelPdfPicker" class="btn-secondary" data-i18n="closeBtn">Close</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal for Confirming Profile Delete or Vault PDF Removal -->
+  <div id="confirmDeleteModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="confirmDeleteTitle">
+    <div class="modal" style="width:440px">
+      <div class="modal-head">
+        <h2 id="confirmDeleteTitle" style="margin:0">⚠️ Confirm Delete</h2>
+        <button type="button" id="btnCloseConfirmDelete" class="btn-ghost-sm" aria-label="Close">✕</button>
+      </div>
+      <div class="modal-body">
+        <div id="confirmDeleteMessage" class="alert-box alert-owe" style="margin:0; font-size:13.5px; line-height:1.5"></div>
+      </div>
+      <div class="modal-foot">
+        <button type="button" id="btnCancelConfirmDelete" class="btn-secondary" data-i18n="cancelBtn">Cancel</button>
+        <button type="button" id="btnConfirmDeleteAction" class="btn-danger-sm" style="padding:8px 16px; font-size:13px; font-weight:600">Delete</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal for Tools: Basic Calculator & Quick Notes -->
+  <div id="toolsModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="toolsModalTitle">
+    <div class="modal" style="width:720px; max-width:95vw">
+      <div class="modal-head">
+        <h2 id="toolsModalTitle" style="margin:0" data-i18n="toolsModalTitle">🧰 Tools — Calculator &amp; Notes</h2>
+        <button type="button" id="btnCloseTools" class="btn-ghost-sm" aria-label="Close">✕</button>
+      </div>
+      <div class="modal-body">
+        <div class="tools-grid">
+          <!-- Basic Calculator -->
+          <section class="tool-panel" aria-labelledby="toolsCalcTitle">
+            <div class="tool-panel-head">
+              <h3 id="toolsCalcTitle" style="margin:0" data-i18n="toolsCalcTitle">🧮 Calculator</h3>
+              <button type="button" id="btnCalcCopy" class="btn-ghost-sm" data-i18n="toolsCalcCopyBtn">📋 Copy</button>
+            </div>
+            <div class="calc-screen">
+              <div id="calcExpr" class="calc-expr mono">&nbsp;</div>
+              <div id="calcDisplay" class="calc-display mono">0</div>
+            </div>
+            <div class="calc-grid" id="calcKeypad">
+              <button type="button" class="calc-btn calc-fn" data-calc="clear">C</button>
+              <button type="button" class="calc-btn calc-fn" data-calc="back" aria-label="Backspace">⌫</button>
+              <button type="button" class="calc-btn calc-fn" data-calc="percent">%</button>
+              <button type="button" class="calc-btn calc-op" data-calc="op" data-val="/">÷</button>
+
+              <button type="button" class="calc-btn" data-calc="digit" data-val="7">7</button>
+              <button type="button" class="calc-btn" data-calc="digit" data-val="8">8</button>
+              <button type="button" class="calc-btn" data-calc="digit" data-val="9">9</button>
+              <button type="button" class="calc-btn calc-op" data-calc="op" data-val="*">×</button>
+
+              <button type="button" class="calc-btn" data-calc="digit" data-val="4">4</button>
+              <button type="button" class="calc-btn" data-calc="digit" data-val="5">5</button>
+              <button type="button" class="calc-btn" data-calc="digit" data-val="6">6</button>
+              <button type="button" class="calc-btn calc-op" data-calc="op" data-val="-">−</button>
+
+              <button type="button" class="calc-btn" data-calc="digit" data-val="1">1</button>
+              <button type="button" class="calc-btn" data-calc="digit" data-val="2">2</button>
+              <button type="button" class="calc-btn" data-calc="digit" data-val="3">3</button>
+              <button type="button" class="calc-btn calc-op" data-calc="op" data-val="+">+</button>
+
+              <button type="button" class="calc-btn calc-fn" data-calc="sign">±</button>
+              <button type="button" class="calc-btn" data-calc="digit" data-val="0">0</button>
+              <button type="button" class="calc-btn" data-calc="dot">.</button>
+              <button type="button" class="calc-btn calc-eq" data-calc="eq">=</button>
+            </div>
+          </section>
+
+          <!-- Quick Notes -->
+          <section class="tool-panel tool-panel-notes" aria-labelledby="toolsNotesTitle">
+            <div class="tool-panel-head">
+              <h3 id="toolsNotesTitle" style="margin:0" data-i18n="toolsNotesTitle">📝 Quick Notes</h3>
+              <span id="toolsNotesStatus" class="muted-sm" data-i18n="toolsNotesSavedHint">Saved locally</span>
+            </div>
+            <textarea id="toolsNotesArea" class="tools-notes-area" data-i18n-placeholder="toolsNotesPlaceholder" placeholder="Write amounts, reminders, or tax notes here..."></textarea>
+            <div class="btn-row" style="justify-content:flex-end; margin-top:8px">
+              <button type="button" id="btnNotesClear" class="btn-secondary" data-i18n="toolsNotesClearBtn">Clear</button>
+              <button type="button" id="btnNotesCopy" class="btn-primary" data-i18n="toolsNotesCopyBtn">📋 Copy Notes</button>
+            </div>
+          </section>
+        </div>
+      </div>
+      <div class="modal-foot">
+        <button type="button" id="btnFooterCloseTools" class="btn-secondary" data-i18n="closeBtn">Close</button>
       </div>
     </div>
   </div>
