@@ -450,6 +450,14 @@ window.I18N = {
     termsGateAgreeLbl: "I have read and accept the Terms, Conditions, EULA, and Liability Disclaimer (English / Español).",
     termsGateDeclineBtn: "Decline & Exit",
     termsGateAcceptBtn: "Accept & Start",
+    setVersionHead: "Application Version & Updates",
+    setReleaseDateLbl: "Update Date:",
+    checkStoreUpdatesBtn: "🛒 Check Updates on Microsoft Store",
+    savePacketSafeBtn: "💾 Save Complete Packet",
+    previewPacketInAppBtn: "👁️ View Complete Packet",
+    packetWarnTitle: "⚠️ Important Legal Notice",
+    continueBtn: "Continue",
+    pdfAttachedVaultMsg: "PDF saved in Documents Vault.",
   },
   es: {
     appSubtitle: "100% Local • IRS 1040",
@@ -902,5 +910,13 @@ window.I18N = {
     termsGateAgreeLbl: "He leído y acepto los Términos, Condiciones, Licencia y Exención de Responsabilidad (Inglés / Español).",
     termsGateDeclineBtn: "Rechazar y Salir",
     termsGateAcceptBtn: "Aceptar y Comenzar",
+    setVersionHead: "Versión de la Aplicación y Actualizaciones",
+    setReleaseDateLbl: "Fecha de actualización:",
+    checkStoreUpdatesBtn: "🛒 Verificar Actualizaciones en Microsoft Store",
+    savePacketSafeBtn: "💾 Guardar Paquete Completo",
+    previewPacketInAppBtn: "👁️ Ver Paquete Completo",
+    packetWarnTitle: "⚠️ Advertencia Legal Importante",
+    continueBtn: "Continuar",
+    pdfAttachedVaultMsg: "PDF guardado en la Bóveda de Documentos.",
   }
 };

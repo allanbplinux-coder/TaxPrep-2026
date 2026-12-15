@@ -223,6 +223,12 @@ class TaxDatabase:
     def delete_return(self, return_id: str) -> None:
         with self._connect() as conn:
             conn.execute("DELETE FROM returns WHERE id = ?;", (return_id,))
+        try:
+            conn = self._connect()
+            conn.commit()
+            conn.execute("VACUUM;")
+        except sqlite3.Error:
+            pass
 
     def ensure_default_return(self) -> dict[str, Any]:
         existing = self.list_returns()

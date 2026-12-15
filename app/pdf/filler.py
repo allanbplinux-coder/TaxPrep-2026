@@ -1417,6 +1417,8 @@ def generate_form_pdf(
     """Fill a single official 2026 IRS PDF template and save to output_path."""
     calc = res if res is not None else calculate_return(inp)
     doc = _fill_doc_for_kind(kind, inp, calc)
+    if hasattr(doc, "bake"):
+        doc.bake()
     output_path.parent.mkdir(parents=True, exist_ok=True)
     doc.save(
         output_path,
@@ -1441,6 +1443,8 @@ def generate_all_packet_pdf(
 
     def _append(kind: FormKind) -> None:
         sub = _fill_doc_for_kind(kind, inp, calc)
+        if hasattr(sub, "bake"):
+            sub.bake()
         packet.insert_pdf(sub)
         sub.close()
 

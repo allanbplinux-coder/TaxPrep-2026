@@ -3,6 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'none';" />
   <title>TaxPrep 2026 — Federal Income Tax</title>
   <link rel="icon" type="image/png" href="logo.png" />
   <link rel="stylesheet" href="styles.css" />
@@ -76,7 +77,7 @@
       <div class="brand">
         <img src="logo.png" alt="TaxPrep 1040" class="brand-logo" />
         <div>
-          <div class="brand-title">TaxPrep 2026 <span id="appVersionBadge" style="font-size:11px; color:#38bdf8; font-weight:600">v1.3.14</span> <span id="activeTaxYearBadge" style="font-size:10px; padding:1px 6px; border-radius:999px; background:#1e3a8a; color:#bae6fd; font-weight:600; vertical-align:middle">2026</span></div>
+          <div class="brand-title">TaxPrep 2026 <span id="appVersionBadge" style="font-size:11px; color:#38bdf8; font-weight:600">v1.3.24</span> <span id="activeTaxYearBadge" style="font-size:10px; padding:1px 6px; border-radius:999px; background:#1e3a8a; color:#bae6fd; font-weight:600; vertical-align:middle">2026</span></div>
           <div class="brand-sub" data-i18n="appSubtitle">100% Local • IRS 1040</div>
         </div>
       </div>
@@ -237,14 +238,6 @@
                 <option value="1095-C">Form 1095-C (Employer Health)</option>
               </select>
               <button id="btnAttachRefPdf" class="btn-primary tip-right" data-i18n="attachPdfOnlyBtn" data-tooltip-i18n="tipAttachPdfOnly">+ Attach PDF</button>
-            </div>
-          </div>
-
-          <div class="vault-output-bar" id="vaultOutputBar">
-            <span class="muted-sm" data-i18n="vaultGenBarLabel">Generate Form 1040 draft into Vault to inspect, verify &amp; save to PC:</span>
-            <div class="btn-row" style="gap:8px;align-items:center">
-              <button type="button" id="btnQuickExport" class="btn-primary tip-right" data-i18n="quickExportBtn" data-tooltip-i18n="tipQuickExport">Generate 1040 PDF</button>
-              <button type="button" id="btnVaultWaiver" class="btn-secondary waiver-open-modal-btn"><span>🛡️</span> <span data-i18n="btnWaiverSidebar">Liability Waiver (PDF)</span></button>
             </div>
           </div>
 
@@ -1028,13 +1021,14 @@
           </div>
 
           <div class="export-grid">
-            <div class="card export-hero">
+            <div class="card export-hero" id="completePacketCard">
               <div class="export-badge">RECOMMENDED</div>
               <h2 data-i18n="pktTitle">Complete 2026 Federal Return Packet</h2>
               <p class="muted-sm" data-i18n="pktDesc">Form 1040 (pp. 1–2) + all applicable Schedules (1, 1-A, 2, 3) merged in IRS Attachment Sequence order.</p>
               <div class="btn-row" style="margin-top:14px">
-                <button class="btn-primary export-trigger" data-target="packet" data-i18n="genPacketBtn">Save & Open Return Packet</button>
-                <button class="btn-secondary export-trigger" data-target="packet_all" data-i18n="genPacketAllBtn">Include All Schedules</button>
+                <button type="button" id="btnSavePacketSafe" class="btn-primary" data-i18n="savePacketSafeBtn">💾 Save Complete Packet</button>
+                <button type="button" id="btnPreviewPacketInApp" class="btn-secondary" data-i18n="previewPacketInAppBtn">👁️ View Complete Packet</button>
+                <button type="button" class="btn-secondary export-trigger" data-target="packet_all" data-i18n="genPacketAllBtn">Include All Schedules</button>
               </div>
             </div>
 
@@ -1167,11 +1161,11 @@
   </div>
 
   <!-- Modal for Creating a New Return Profile -->
-  <div id="newProfileModal" class="modal-backdrop hidden">
+  <div id="newProfileModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="newProfileModalTitle">
     <div class="modal" style="width:440px">
       <div class="modal-head">
-        <h2 data-i18n="newProfileTitle">New Tax Return Profile</h2>
-        <button id="btnCloseNewProfile" class="btn-ghost-sm">✕</button>
+        <h2 id="newProfileModalTitle" data-i18n="newProfileTitle">New Tax Return Profile</h2>
+        <button id="btnCloseNewProfile" class="btn-ghost-sm" aria-label="Close">✕</button>
       </div>
       <div class="modal-body">
         <div class="form-grid" style="grid-template-columns:1fr">
@@ -1206,11 +1200,11 @@
   </div>
 
   <!-- Modal for Reviewing Extracted Document Fields -->
-  <div id="extractModal" class="modal-backdrop hidden">
+  <div id="extractModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
     <div class="modal modal-extract">
       <div class="modal-head">
         <h2 id="modalTitle">Extracted Fields</h2>
-        <button id="btnCloseModal" class="btn-ghost-sm">✕</button>
+        <button id="btnCloseModal" class="btn-ghost-sm" aria-label="Close">✕</button>
       </div>
       <div id="modalBody" class="modal-body"></div>
       <div class="modal-foot">
@@ -1223,14 +1217,14 @@
   </div>
 
   <!-- Modal for Step-by-Step User Guide -->
-  <div id="guideModal" class="modal-backdrop hidden">
+  <div id="guideModal" class="modal-backdrop hidden" role="dialog" aria-modal="true">
     <div class="modal modal-wide">
       <div class="modal-head">
         <div>
           <h2 data-i18n="guideTitle" style="margin:0">How to Use TaxPrep 2026 Step-by-Step</h2>
           <p class="muted-sm" data-i18n="guideSubtitle">Follow the left sidebar buttons from top to bottom to complete your 2026 return.</p>
         </div>
-        <button id="btnCloseGuide" class="btn-ghost-sm">✕</button>
+        <button id="btnCloseGuide" class="btn-ghost-sm" aria-label="Close">✕</button>
       </div>
       <div id="guideBody" class="modal-body"></div>
       <div class="modal-foot">
@@ -1240,14 +1234,14 @@
   </div>
 
   <!-- Modal for Common 1040 FAQs (5 Filing Statuses) -->
-  <div id="faqModal" class="modal-backdrop hidden">
+  <div id="faqModal" class="modal-backdrop hidden" role="dialog" aria-modal="true">
     <div class="modal modal-wide">
       <div class="modal-head">
         <div>
           <h2 data-i18n="faqTitle" style="margin:0">Frequently Asked Questions — 2026 Form 1040</h2>
           <p class="muted-sm" data-i18n="faqSubtitle">Answers covering all 5 filing statuses based on the 2026 IRS Form 1040 Instructions.</p>
         </div>
-        <button id="btnCloseFaq" class="btn-ghost-sm">✕</button>
+        <button id="btnCloseFaq" class="btn-ghost-sm" aria-label="Close">✕</button>
       </div>
       <div class="modal-body">
         <div class="faq-filters" id="faqFilters">
@@ -1271,14 +1265,14 @@
   </div>
 
   <!-- Modal for Bilingual Liability Waiver PDF -->
-  <div id="waiverModal" class="modal-backdrop hidden">
+  <div id="waiverModal" class="modal-backdrop hidden" role="dialog" aria-modal="true">
     <div class="modal" style="width:480px">
       <div class="modal-head">
         <div>
           <h2 data-i18n="waiverModalTitle" style="margin:0">Bilingual Liability Waiver PDF</h2>
           <p class="muted-sm" data-i18n="waiverModalSub">Includes English (p. 1) &amp; Español (p. 2) prefilled from the active return.</p>
         </div>
-        <button id="btnCloseWaiver" class="btn-ghost-sm">✕</button>
+        <button id="btnCloseWaiver" class="btn-ghost-sm" aria-label="Close">✕</button>
       </div>
       <div class="modal-body">
         <div class="form-grid" style="grid-template-columns:1fr">
@@ -1298,15 +1292,34 @@
     </div>
   </div>
 
+  <!-- Modal for Pre-Save Legal Warning on Complete Return Packet -->
+  <div id="packetWarningModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="packetWarnTitle">
+    <div class="modal" style="width:480px">
+      <div class="modal-head">
+        <h2 id="packetWarnTitle" style="margin:0" data-i18n="packetWarnTitle">⚠️ Important Legal Notice</h2>
+        <button type="button" id="btnClosePacketWarning" class="btn-ghost-sm" aria-label="Close">✕</button>
+      </div>
+      <div class="modal-body">
+        <div class="alert-box alert-warn" style="margin:0; font-size:13px; line-height:1.5" data-i18n="waiverLegalNote">
+          Unpaid technical software help only: never charge a fee or compensation without an active IRS PTIN. The taxpayer remains 100% responsible for reviewing Form 1040 and corroborating it with a licensed CPA before IRS submission.
+        </div>
+      </div>
+      <div class="modal-foot">
+        <button type="button" id="btnCancelPacketWarning" class="btn-secondary" data-i18n="cancelBtn">Cancel</button>
+        <button type="button" id="btnConfirmPacketWarning" class="btn-primary" data-i18n="continueBtn">Continue</button>
+      </div>
+    </div>
+  </div>
+
   <!-- Modal for IRS Payment Plan & Extension Options (when Balance Due > 0) -->
-  <div id="irsPaymentModal" class="modal-backdrop hidden">
+  <div id="irsPaymentModal" class="modal-backdrop hidden" role="dialog" aria-modal="true">
     <div class="modal" style="width:740px; max-width:94vw; max-height:88vh; display:flex; flex-direction:column;">
       <div class="modal-head">
         <div>
           <h2 data-i18n="irsPayModalTitle" style="margin:0">IRS Payment Plans &amp; Balance Due Options</h2>
           <p class="muted-sm" data-i18n="irsPayModalSub">What to do if you cannot pay the full amount due by the April IRS deadline.</p>
         </div>
-        <button id="btnCloseIrsPay" class="btn-ghost-sm">✕</button>
+        <button id="btnCloseIrsPay" class="btn-ghost-sm" aria-label="Close">✕</button>
       </div>
       <div class="modal-body" style="overflow-y:auto;">
         <div id="irsPayModalAmountBanner" class="alert-box alert-owe" style="margin-bottom:12px;"></div>
@@ -1357,14 +1370,14 @@
   </div>
 
   <!-- Settings Modal (Gear Icon) -->
-  <div id="settingsModal" class="modal-backdrop hidden">
+  <div id="settingsModal" class="modal-backdrop hidden" role="dialog" aria-modal="true">
     <div class="modal" style="width:640px; max-width:94vw; max-height:88vh; display:flex; flex-direction:column;">
       <div class="modal-head">
         <div>
           <h2 data-i18n="settingsTitle" style="margin:0">⚙️ Application Settings</h2>
           <p class="muted-sm" data-i18n="settingsSub">Appearance, language, local user access protection, and legal terms.</p>
         </div>
-        <button id="btnCloseSettings" class="btn-ghost-sm">✕</button>
+        <button id="btnCloseSettings" class="btn-ghost-sm" aria-label="Close">✕</button>
       </div>
       <div class="modal-body" style="overflow-y:auto;">
         <!-- Appearance & Language -->
@@ -1401,7 +1414,7 @@
               <label data-i18n="authCurrPassLbl">Current Password (Required to Edit or Remove)</label>
               <div class="ssn-input-wrap">
                 <input type="password" id="authCurrentPassInput" autocomplete="current-password" />
-                <button type="button" class="ssn-eye-btn pass-peek-btn" data-peek-target="authCurrentPassInput">👁️</button>
+                <button type="button" class="ssn-eye-btn pass-peek-btn" data-peek-target="authCurrentPassInput" aria-label="Show or hide password">👁️</button>
               </div>
             </div>
             <div class="field span-2">
@@ -1412,14 +1425,14 @@
               <label data-i18n="authNewPassLbl">Password (min 4 chars)</label>
               <div class="ssn-input-wrap">
                 <input type="password" id="authNewPassInput" autocomplete="new-password" />
-                <button type="button" class="ssn-eye-btn pass-peek-btn" data-peek-target="authNewPassInput">👁️</button>
+                <button type="button" class="ssn-eye-btn pass-peek-btn" data-peek-target="authNewPassInput" aria-label="Show or hide password">👁️</button>
               </div>
             </div>
             <div class="field">
               <label data-i18n="authConfirmPassLbl">Confirm Password</label>
               <div class="ssn-input-wrap">
                 <input type="password" id="authConfirmPassInput" autocomplete="new-password" />
-                <button type="button" class="ssn-eye-btn pass-peek-btn" data-peek-target="authConfirmPassInput">👁️</button>
+                <button type="button" class="ssn-eye-btn pass-peek-btn" data-peek-target="authConfirmPassInput" aria-label="Show or hide password">👁️</button>
               </div>
             </div>
           </div>
@@ -1440,6 +1453,20 @@
           </div>
         </div>
 
+        <!-- App Version, Release Notes & Microsoft Store Updates -->
+        <div class="settings-section">
+          <div class="card-head-row" style="margin-bottom:6px">
+            <h3 style="margin:0" data-i18n="setVersionHead">Application Version &amp; Updates</h3>
+            <span id="settingsAppVersionPill" class="pill parsed mono">v1.3.24</span>
+          </div>
+          <div class="muted-sm" style="margin-bottom:6px">
+            <strong data-i18n="setReleaseDateLbl">Update Date:</strong>
+            <span id="settingsReleaseDate" class="mono">2026-12-14</span>
+          </div>
+          <p id="settingsReleaseNotes" class="muted-sm" style="margin:0 0 10px 0; line-height:1.45"></p>
+          <button type="button" id="btnCheckStoreUpdates" class="btn-secondary" data-i18n="checkStoreUpdatesBtn">🛒 Check Updates on Microsoft Store</button>
+        </div>
+
         <!-- Terms & Conditions -->
         <div class="settings-section" style="margin-bottom:0">
           <div class="card-head-row" style="margin-bottom:4px">
@@ -1456,14 +1483,14 @@
   </div>
 
   <!-- PDF PICKER MODAL (From Income & Forms cards) -->
-  <div id="pdfPickerModal" class="modal-backdrop hidden">
+  <div id="pdfPickerModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="pdfPickerTitle">
     <div class="modal-card" style="width:min(540px, 94vw);">
       <div class="modal-head">
         <div>
           <h2 id="pdfPickerTitle" style="margin:0" data-i18n="pdfPickerTitle">Select Attached PDF</h2>
           <p id="pdfPickerSub" class="muted-sm" style="margin:2px 0 0 0" data-i18n="pdfPickerSub">Choose a document from your local Documents vault to open in the floating viewer.</p>
         </div>
-        <button id="btnClosePdfPicker" class="btn-ghost-sm">✕</button>
+        <button id="btnClosePdfPicker" class="btn-ghost-sm" aria-label="Close">✕</button>
       </div>
       <div class="modal-body" style="padding:14px 18px;">
         <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:10px;">
@@ -1490,30 +1517,30 @@
       </div>
       <div class="floating-pdf-win-btns">
         <button type="button" id="btnPdfDockToggle" class="btn-ghost-sm" title="Dock Side-by-Side / Float" data-i18n="pdfDockBtn">◧ Dock</button>
-        <button type="button" id="btnPdfMinimize" class="btn-ghost-sm" title="Minimize">―</button>
-        <button type="button" id="btnPdfClose" class="btn-ghost-sm" title="Close">✕</button>
+        <button type="button" id="btnPdfMinimize" class="btn-ghost-sm" title="Minimize" aria-label="Minimize">―</button>
+        <button type="button" id="btnPdfFullscreen" class="btn-ghost-sm" title="Full Screen" aria-label="Full Screen">⛶</button>
+        <button type="button" id="btnPdfClose" class="btn-ghost-sm" title="Close" aria-label="Close">✕</button>
       </div>
     </div>
     <div id="floatingPdfToolbar" class="floating-pdf-toolbar">
-      <select id="floatingPdfDocSelect" class="input-ctrl floating-pdf-doc-sel"></select>
+      <select id="floatingPdfDocSelect" class="input-ctrl floating-pdf-doc-sel" aria-label="Select PDF document"></select>
       <div class="floating-pdf-ctrl-group">
-        <button type="button" id="btnPdfPrevPage" class="btn-secondary" style="padding:4px 8px;font-size:12px">◀</button>
+        <button type="button" id="btnPdfPrevPage" class="btn-secondary" style="padding:4px 8px;font-size:12px" aria-label="Previous page">◀</button>
         <span id="floatingPdfPageLbl" class="mono" style="font-size:12px;min-width:44px;text-align:center">1 / 1</span>
-        <button type="button" id="btnPdfNextPage" class="btn-secondary" style="padding:4px 8px;font-size:12px">▶</button>
+        <button type="button" id="btnPdfNextPage" class="btn-secondary" style="padding:4px 8px;font-size:12px" aria-label="Next page">▶</button>
       </div>
       <div class="floating-pdf-ctrl-group">
-        <button type="button" id="btnPdfZoomOut" class="btn-secondary" style="padding:4px 8px;font-size:12px">−</button>
+        <button type="button" id="btnPdfZoomOut" class="btn-secondary" style="padding:4px 8px;font-size:12px" aria-label="Zoom out">−</button>
         <span id="floatingPdfZoomLbl" class="mono" style="font-size:12px;min-width:42px;text-align:center">100%</span>
-        <button type="button" id="btnPdfZoomIn" class="btn-secondary" style="padding:4px 8px;font-size:12px">+</button>
+        <button type="button" id="btnPdfZoomIn" class="btn-secondary" style="padding:4px 8px;font-size:12px" aria-label="Zoom in">+</button>
         <div class="floating-pdf-mode-seg" role="group" aria-label="PDF Cursor Tool">
-          <button type="button" id="btnPdfModePan" class="pdf-mode-btn active" data-i18n="pdfModePanBtn" data-tooltip-i18n="tipPdfModePan">✋ Move</button>
-          <button type="button" id="btnPdfModeSelect" class="pdf-mode-btn" data-i18n="pdfModeSelectBtn" data-tooltip-i18n="tipPdfModeSelect">🔤 Select</button>
+          <button type="button" id="btnPdfModePan" class="pdf-mode-btn" data-i18n="pdfModePanBtn" data-tooltip-i18n="tipPdfModePan">✋ Move</button>
+          <button type="button" id="btnPdfModeSelect" class="pdf-mode-btn active" data-i18n="pdfModeSelectBtn" data-tooltip-i18n="tipPdfModeSelect">🔤 Select</button>
         </div>
         <button type="button" id="btnPdfSaveToPc" class="btn-primary" style="padding:4px 9px;font-size:12px" data-i18n="saveToPcBtn">💾 Save to PC</button>
-        <button type="button" id="btnPdfOpenExternal" class="btn-secondary" style="padding:4px 8px;font-size:12px" data-i18n="openBtn">Open File</button>
       </div>
     </div>
-    <div id="floatingPdfBody" class="floating-pdf-body mode-pan">
+    <div id="floatingPdfBody" class="floating-pdf-body mode-select">
       <div id="floatingPdfStatus" class="muted-sm hidden" style="padding:18px;text-align:center"></div>
       <div id="floatingPdfNoTextNotice" class="floating-pdf-notext hidden" data-i18n="pdfNoTextNotice">Scanned image without selectable text layer (use Hand mode to read).</div>
       <div id="floatingPdfStage" class="pdf-page-stage">

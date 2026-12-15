@@ -20,6 +20,11 @@
     theme: "light",
     termsAccepted: true,
     lastBootPayload: null,
+    appVersion: "1.3.24",
+    appReleaseDate: "2026-12-14",
+    appReleaseNotesEn: "",
+    appReleaseNotesEs: "",
+    storeUrl: "https://apps.microsoft.com/detail/9P1TG0PH7JL8",
     revealedSsns: {},
     locked: false,
     authEnabled: false,
@@ -32,12 +37,14 @@
       zoom: 1.0,
       docked: true,
       minimized: false,
-      cursorMode: "pan",
+      fullscreen: false,
+      cursorMode: "select",
       hasTextLayer: false,
     },
   };
 
   let saveTimer = null;
+  let toastTimer = null;
   let saveInFlight = false;
   let saveDirtyVersion = 0;
   let savedVersion = 0;
@@ -59,11 +66,25 @@
     return `${sign}$${str}`;
   }
 
+  function escHtml(v) {
+    return String(v ?? "")
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;")
+      .replace(/'/g, "&#39;");
+  }
+
   function showToast(msg) {
     const el = document.getElementById("toast");
+    if (!el) return;
+    if (toastTimer) clearTimeout(toastTimer);
     el.textContent = msg;
     el.classList.remove("hidden");
-    setTimeout(() => el.classList.add("hidden"), 3000);
+    toastTimer = setTimeout(() => {
+      el.classList.add("hidden");
+      toastTimer = null;
+    }, 3200);
   }
 
   function getByPath(obj, path) {
@@ -238,6 +259,10 @@
     });
     renderSettingsAuthStatus();
     updatePdfDockBtnLabel();
+    const rn = document.getElementById("settingsReleaseNotes");
+    if (rn) {
+      rn.textContent = state.lang === "es" ? state.appReleaseNotesEs : state.appReleaseNotesEn;
+    }
     if (state.termsAccepted && !state.locked && state.input) {
       renderAll();
     }
@@ -385,9 +410,7 @@
       txtSpan.innerHTML = `<strong>💳 ${t("oweAlertTitle")} ${fmtMoney(c.line_37_amount_owed)}</strong> — ${t("oweAlertSummary")}`;
       const actBtn = document.createElement("button");
       actBtn.type = "button";
-      actBtn.className = "btn-secondary";
-      actBtn.style.borderColor = "#fca5a5";
-      actBtn.style.color = "#991b1b";
+      actBtn.className = "btn-secondary btn-owe-help";
       actBtn.textContent = t("oweAlertBtn");
       actBtn.onclick = openIrsPaymentModal;
       dOwe.appendChild(txtSpan);
@@ -587,32 +610,31 @@
         ? `
           <button class="btn-primary btn-view-float" style="padding:5px 10px;font-size:12px">${t("viewPdfBtn")}</button>
           <button class="btn-secondary btn-save-pc" style="padding:5px 10px;font-size:12px">${t("saveToPcBtn")}</button>
-          <button class="btn-secondary btn-open-doc" style="padding:5px 10px;font-size:12px">${t("openBtn")}</button>
           <button class="btn-danger-sm btn-del-doc">${t("removeBtn")}</button>
         `
         : (isRefOnly
             ? `
               <button class="btn-primary btn-view-float" style="padding:5px 10px;font-size:12px">${t("viewPdfBtn")}</button>
-              <button class="btn-secondary btn-open-doc" style="padding:5px 10px;font-size:12px">${t("openBtn")}</button>
+              <button class="btn-secondary btn-save-pc" style="padding:5px 10px;font-size:12px">${t("saveToPcBtn")}</button>
               <button class="btn-danger-sm btn-del-doc">${t("removeBtn")}</button>
             `
             : `
               <button class="btn-primary btn-review-doc" style="padding:5px 10px;font-size:12px">${t("reviewApplyBtn")}</button>
               <button class="btn-secondary btn-view-float" style="padding:5px 10px;font-size:12px">${t("viewPdfBtn")}</button>
-              <button class="btn-secondary btn-open-doc" style="padding:5px 10px;font-size:12px">${t("openBtn")}</button>
+              <button class="btn-secondary btn-save-pc" style="padding:5px 10px;font-size:12px">${t("saveToPcBtn")}</button>
               <button class="btn-danger-sm btn-del-doc">${t("removeBtn")}</button>
             `);
 
       card.innerHTML = `
         <div>
           <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap;margin-bottom:6px">
-            <span class="pill">${doc.doc_type}</span>
+            <span class="pill">${escHtml(doc.doc_type)}</span>
             <div style="display:flex;gap:5px;align-items:center;flex-wrap:wrap">
               ${statusBadgeHtml}
-              <span class="pill ${doc.parse_status}">${parseStatusLabel}</span>
+              <span class="pill ${escHtml(doc.parse_status)}">${escHtml(parseStatusLabel)}</span>
             </div>
           </div>
-          <div style="font-weight:600;word-break:break-word">${doc.original_filename}</div>
+          <div style="font-weight:600;word-break:break-word">${escHtml(doc.original_filename)}</div>
           <div class="muted-sm">${(doc.size_bytes / 1024).toFixed(1)} KB</div>
           <div style="margin-top:8px;font-size:12px">${bodySubHtml}</div>
         </div>
@@ -620,10 +642,9 @@
           ${actionBtnsHtml}
         </div>
       `;
-      card.querySelector(".btn-view-float").onclick = () => openFloatingPdfViewer(doc.id);
+      card.querySelector(".btn-view-float").onclick = () => openFloatingPdfViewer(doc.id, { docked: true });
       const savePcBtn = card.querySelector(".btn-save-pc");
       if (savePcBtn) savePcBtn.onclick = () => saveDocumentToPc(doc.id);
-      card.querySelector(".btn-open-doc").onclick = () => window.pywebview.api.open_document(doc.id);
       card.querySelector(".btn-del-doc").onclick = async () => {
         const res = await window.pywebview.api.delete_document(state.activeReturnId, doc.id);
         state.documents = res.documents || [];
@@ -1565,9 +1586,14 @@
     ];
 
     const readyCount = checks.filter((x) => x.ok).length;
+    const allReady = readyCount === checks.length;
     if (badge) {
-      badge.className = readyCount === checks.length ? "pill parsed" : "pill";
+      badge.className = allReady ? "pill parsed" : "pill";
       badge.textContent = L(`${readyCount}/${checks.length} Ready`, `${readyCount}/${checks.length} Listos`);
+    }
+    const packetCard = document.getElementById("completePacketCard");
+    if (packetCard) {
+      packetCard.classList.toggle("export-ready-green", allReady);
     }
     const jumpTip = L("Click to go directly to this section", "Haz clic para ir directo a esta sección");
     box.innerHTML = checks.map((x, idx) => `
@@ -2358,7 +2384,7 @@
       };
     }
 
-    // Document Attach (Reference PDF without PowerShell OCR subprocesses)
+    // Document Attach (Reference PDF -> store in Vault without auto-opening viewer)
     const btnAttachRefPdf = document.getElementById("btnAttachRefPdf");
     if (btnAttachRefPdf) {
       btnAttachRefPdf.onclick = async () => {
@@ -2368,9 +2394,7 @@
         state.documents = res.documents || [];
         renderVault();
         renderReadinessChecklist();
-        if (res.attached && res.attached.length === 1) {
-          openFloatingPdfViewer(res.attached[0].document.id);
-        }
+        showToast(t("pdfAttachedVaultMsg"));
       };
     }
 
@@ -2399,10 +2423,8 @@
         state.documents = res.documents || [];
         renderVault();
         renderReadinessChecklist();
-        closePdfPicker();
-        if (res.attached && res.attached.length >= 1) {
-          openFloatingPdfViewer(res.attached[0].document.id);
-        }
+        renderPdfPickerList();
+        showToast(t("pdfAttachedVaultMsg"));
       };
     }
 
@@ -2410,9 +2432,29 @@
     initFloatingPdfViewerEvents();
     initCustomContextMenu();
 
-    // Quick Export to Vault, Bilingual Waiver, Folder & Official IRS Portal Links
-    const btnQuickExp = document.getElementById("btnQuickExport");
-    if (btnQuickExp) btnQuickExp.onclick = () => generate1040ToVault();
+    // Packet Export (Legal Warning -> Save PC + Vault without Edge), In-App Floating View, Store Check
+    const closePacketWarn = () => document.getElementById("packetWarningModal")?.classList.add("hidden");
+    const btnSavePacketSafe = document.getElementById("btnSavePacketSafe");
+    if (btnSavePacketSafe) {
+      btnSavePacketSafe.onclick = () => {
+        document.getElementById("packetWarningModal")?.classList.remove("hidden");
+      };
+    }
+    document.getElementById("btnClosePacketWarning")?.addEventListener("click", closePacketWarn);
+    document.getElementById("btnCancelPacketWarning")?.addEventListener("click", closePacketWarn);
+    document.getElementById("packetWarningModal")?.addEventListener("click", (e) => {
+      if (e.target.id === "packetWarningModal") closePacketWarn();
+    });
+    document.getElementById("btnConfirmPacketWarning")?.addEventListener("click", async () => {
+      closePacketWarn();
+      await triggerExport("packet", { openAfter: false });
+    });
+    document.getElementById("btnPreviewPacketInApp")?.addEventListener("click", async () => {
+      await previewPacketInAppFloating();
+    });
+    document.getElementById("btnCheckStoreUpdates")?.addEventListener("click", () => {
+      window.pywebview.api.open_external_url(state.storeUrl);
+    });
     document.getElementById("btnOpenExports").onclick = () => window.pywebview.api.open_exports_folder();
 
     const closeWaiverModal = () => document.getElementById("waiverModal").classList.add("hidden");
@@ -2669,10 +2711,11 @@
     });
   }
 
-  async function triggerExport(target) {
+  async function triggerExport(target, opts = {}) {
     if (!state.activeReturnId) return;
     await saveImmediate();
-    const res = await window.pywebview.api.export_pdf(state.activeReturnId, target, true, true);
+    const openAfter = opts.openAfter === true;
+    const res = await window.pywebview.api.export_pdf(state.activeReturnId, target, true, openAfter);
     if (!res.cancelled) {
       if (res.documents) {
         state.documents = res.documents;
@@ -2683,7 +2726,7 @@
     }
   }
 
-  async function generate1040ToVault() {
+  async function previewPacketInAppFloating() {
     if (!state.activeReturnId) return;
     await saveImmediate();
     const res = await window.pywebview.api.generate_1040_to_vault(state.activeReturnId);
@@ -2691,9 +2734,8 @@
     state.documents = res.documents || [];
     renderVault();
     renderReadinessChecklist();
-    showToast(t("gen1040VaultSavedMsg"));
     if (res.document && res.document.id) {
-      openFloatingPdfViewer(res.document.id);
+      openFloatingPdfViewer(res.document.id, { docked: false });
     }
   }
 
@@ -2711,9 +2753,20 @@
     if (boot.supported_tax_years) state.supportedTaxYears = boot.supported_tax_years;
     if (boot.tax_year_meta) state.taxYearMeta = boot.tax_year_meta;
     if (boot.app_version) {
+      state.appVersion = boot.app_version;
       const vb = document.getElementById("appVersionBadge");
       if (vb) vb.textContent = `v${boot.app_version}`;
+      const sp = document.getElementById("settingsAppVersionPill");
+      if (sp) sp.textContent = `v${boot.app_version}`;
     }
+    if (boot.app_release_date) {
+      state.appReleaseDate = boot.app_release_date;
+      const rd = document.getElementById("settingsReleaseDate");
+      if (rd) rd.textContent = boot.app_release_date;
+    }
+    if (boot.app_release_notes_en !== undefined) state.appReleaseNotesEn = boot.app_release_notes_en;
+    if (boot.app_release_notes_es !== undefined) state.appReleaseNotesEs = boot.app_release_notes_es;
+    if (boot.store_url) state.storeUrl = boot.store_url;
     state.lang = boot.language || "en";
     state.theme = boot.theme || "light";
     state.termsAccepted = boot.terms_accepted !== false;
@@ -2851,8 +2904,12 @@
 
   function closeFloatingPdfViewer() {
     const el = document.getElementById("floatingPdfViewer");
+    if (el) el.classList.remove("fullscreen");
     if (el) el.classList.add("hidden");
+    const fsBtn = document.getElementById("btnPdfFullscreen");
+    if (fsBtn) fsBtn.textContent = "⛶";
     document.body.classList.remove("pdf-docked-open");
+    state.pdfViewer.fullscreen = false;
     state.pdfViewer.docId = null;
   }
 
@@ -2902,16 +2959,27 @@
     if (zoomLbl) zoomLbl.textContent = `${Math.round(state.pdfViewer.zoom * 100)}%`;
   }
 
-  async function openFloatingPdfViewer(docId) {
+  async function openFloatingPdfViewer(docId, opts = {}) {
     const viewer = document.getElementById("floatingPdfViewer");
     if (!viewer || !docId) return;
     state.pdfViewer.docId = docId;
     state.pdfViewer.pageIndex = 0;
     state.pdfViewer.minimized = false;
-    viewer.classList.remove("hidden", "minimized");
+    state.pdfViewer.fullscreen = false;
+    state.pdfViewer.cursorMode = "select";
+    if (typeof opts.docked === "boolean") {
+      state.pdfViewer.docked = opts.docked;
+    }
+    viewer.classList.remove("hidden", "minimized", "fullscreen");
     viewer.classList.toggle("docked", Boolean(state.pdfViewer.docked));
     document.body.classList.toggle("pdf-docked-open", Boolean(state.pdfViewer.docked));
+    if (!state.pdfViewer.docked) {
+      viewer.style.left = "";
+      viewer.style.top = "84px";
+      viewer.style.right = "18px";
+    }
     updatePdfDockBtnLabel();
+    applyPdfCursorMode();
     syncFloatingPdfDocSelect();
     await loadFloatingPdfPage();
   }
@@ -2947,16 +3015,16 @@
       row.innerHTML = `
         <div class="pdf-picker-item-meta">
           <div style="display:flex;gap:6px;align-items:center;margin-bottom:3px;flex-wrap:wrap">
-            <span class="pill">${doc.doc_type}</span>
+            <span class="pill">${escHtml(doc.doc_type)}</span>
             <span class="muted-sm">${(doc.size_bytes / 1024).toFixed(1)} KB</span>
           </div>
-          <div class="pdf-picker-item-name">${doc.original_filename}</div>
+          <div class="pdf-picker-item-name">${escHtml(doc.original_filename)}</div>
         </div>
         <button type="button" class="btn-primary btn-pick-open" style="padding:6px 12px;font-size:12px">${t("viewPdfBtn")}</button>
       `;
       row.querySelector(".btn-pick-open").onclick = () => {
         document.getElementById("pdfPickerModal")?.classList.add("hidden");
-        openFloatingPdfViewer(doc.id);
+        openFloatingPdfViewer(doc.id, { docked: true });
       };
       listEl.appendChild(row);
     });
@@ -2989,6 +3057,10 @@
     document.getElementById("btnPdfClose").onclick = closeFloatingPdfViewer;
     document.getElementById("btnPdfMinimize").onclick = () => {
       state.pdfViewer.minimized = !state.pdfViewer.minimized;
+      if (state.pdfViewer.minimized) {
+        state.pdfViewer.fullscreen = false;
+        viewer.classList.remove("fullscreen");
+      }
       viewer.classList.toggle("minimized", state.pdfViewer.minimized);
       if (state.pdfViewer.minimized) {
         document.body.classList.remove("pdf-docked-open");
@@ -2996,10 +3068,26 @@
         document.body.classList.add("pdf-docked-open");
       }
     };
+    document.getElementById("btnPdfFullscreen")?.addEventListener("click", () => {
+      state.pdfViewer.fullscreen = !state.pdfViewer.fullscreen;
+      state.pdfViewer.minimized = false;
+      viewer.classList.remove("minimized");
+      viewer.classList.toggle("fullscreen", state.pdfViewer.fullscreen);
+      if (state.pdfViewer.fullscreen) {
+        document.body.classList.remove("pdf-docked-open");
+      } else if (state.pdfViewer.docked) {
+        document.body.classList.add("pdf-docked-open");
+      }
+      const fsBtn = document.getElementById("btnPdfFullscreen");
+      if (fsBtn) fsBtn.textContent = state.pdfViewer.fullscreen ? "🗗" : "⛶";
+    });
     document.getElementById("btnPdfDockToggle").onclick = () => {
       state.pdfViewer.docked = !state.pdfViewer.docked;
       state.pdfViewer.minimized = false;
-      viewer.classList.remove("minimized");
+      state.pdfViewer.fullscreen = false;
+      viewer.classList.remove("minimized", "fullscreen");
+      const fsBtn = document.getElementById("btnPdfFullscreen");
+      if (fsBtn) fsBtn.textContent = "⛶";
       viewer.classList.toggle("docked", state.pdfViewer.docked);
       document.body.classList.toggle("pdf-docked-open", state.pdfViewer.docked);
       if (!state.pdfViewer.docked) {
@@ -3052,11 +3140,6 @@
         saveDocumentToPc(state.pdfViewer.docId);
       }
     });
-    document.getElementById("btnPdfOpenExternal").onclick = () => {
-      if (state.pdfViewer.docId) {
-        window.pywebview.api.open_document(state.pdfViewer.docId);
-      }
-    };
 
     // Hand-tool drag-to-pan inside PDF viewport without touching scrollbars
     const bodyEl = document.getElementById("floatingPdfBody");
@@ -3103,7 +3186,7 @@
     // Dragging in floating mode
     let dragState = null;
     header.addEventListener("pointerdown", (e) => {
-      if (e.target.closest("button") || state.pdfViewer.docked) return;
+      if (e.target.closest("button") || state.pdfViewer.docked || state.pdfViewer.fullscreen) return;
       const rect = viewer.getBoundingClientRect();
       dragState = { dx: e.clientX - rect.left, dy: e.clientY - rect.top };
       header.setPointerCapture(e.pointerId);
@@ -3336,7 +3419,41 @@
       if (!e.target.closest("#appContextMenu")) hideMenu();
     });
     document.addEventListener("keydown", (e) => {
-      if (e.key === "Escape") hideMenu();
+      if (e.key !== "Escape") return;
+      if (!menu.classList.contains("hidden")) {
+        hideMenu();
+        return;
+      }
+      const openModal = [
+        "packetWarningModal",
+        "pdfPickerModal",
+        "extractModal",
+        "waiverModal",
+        "irsPaymentModal",
+        "newProfileModal",
+        "settingsModal",
+        "guideModal",
+        "faqModal",
+      ].find((id) => {
+        const m = document.getElementById(id);
+        return m && !m.classList.contains("hidden");
+      });
+      if (openModal) {
+        document.getElementById(openModal)?.classList.add("hidden");
+        return;
+      }
+      const pdfV = document.getElementById("floatingPdfViewer");
+      if (pdfV && !pdfV.classList.contains("hidden")) {
+        if (state.pdfViewer.fullscreen) {
+          state.pdfViewer.fullscreen = false;
+          pdfV.classList.remove("fullscreen");
+          if (state.pdfViewer.docked) document.body.classList.add("pdf-docked-open");
+          const fsBtn = document.getElementById("btnPdfFullscreen");
+          if (fsBtn) fsBtn.textContent = "⛶";
+        } else {
+          closeFloatingPdfViewer();
+        }
+      }
     });
     window.addEventListener("blur", hideMenu);
   }

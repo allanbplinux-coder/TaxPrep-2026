@@ -167,7 +167,11 @@ def test_api_multi_year_bootstrap_and_create_return(tmp_path: Path, monkeypatch)
     api = TaxPrepApi(db=db)
 
     boot = api.bootstrap()
-    assert boot["app_version"] == "1.3.23"
+    assert boot["app_version"] == "1.3.24"
+    assert boot["app_release_date"] == "2026-12-14"
+    assert boot["store_url"] == "https://apps.microsoft.com/detail/9P1TG0PH7JL8"
+    assert boot["app_release_notes_en"]
+    assert boot["app_release_notes_es"]
     assert boot["terms_accepted"] is False
     assert "Bastidas TaxPrep Local" in boot["terms_text"]
     acc = api.accept_terms_and_conditions()
@@ -453,12 +457,21 @@ def test_reference_pdf_attach_and_floating_preview_api(tmp_path: Path, monkeypat
         assert f'value="{opt_val}"' in html
     for flt in ("1099-B,1099-DA", "1099-G,W-2G", "1098-E,1099-SA", "1098-T", "W-2G,1099-G"):
         assert f'data-pdf-filter="{flt}"' in html
-    assert 'id="vaultOutputBar"' in html
-    assert 'id="btnQuickExport"' in html
-    assert 'id="btnVaultWaiver"' in html
+    assert 'id="vaultOutputBar"' not in html
+    assert 'id="btnQuickExport"' not in html
+    assert 'id="btnVaultWaiver"' not in html
+    assert 'id="btnPdfOpenExternal"' not in html
     assert 'id="btnPdfSaveToPc"' in html
+    assert 'id="btnPdfFullscreen"' in html
+    assert 'id="btnSavePacketSafe"' in html
+    assert 'id="btnPreviewPacketInApp"' in html
+    assert 'id="packetWarningModal"' in html
+    assert 'id="btnConfirmPacketWarning"' in html
+    assert 'id="completePacketCard"' in html
+    assert 'id="btnCheckStoreUpdates"' in html
+    assert 'id="btnPdfModeSelect" class="pdf-mode-btn active"' in html
+    assert 'Content-Security-Policy' in html
     assert 'id="btnSidebarWaiver"' not in html
-    assert html.index('id="tab-vault"') < html.index('id="btnQuickExport"') < html.index('id="btnVaultWaiver"')
     assert (
         html.index('data-i18n="pktTitle"')
         < html.index('export-portal-card')
@@ -486,6 +499,19 @@ def test_reference_pdf_attach_and_floating_preview_api(tmp_path: Path, monkeypat
     assert save_pc["ok"] is True
     assert saved_dest.exists()
     assert saved_dest.stat().st_size == gen_doc["size_bytes"]
+
+    # Flattened packet_all has 0 live AcroForm widgets (prevents Edge PDFium sad-face crash)
+    res_all = api.export_pdf(rid, target="packet_all", prompt_save_dialog=False, open_after=False)
+    d_all = pymupdf.open(res_all["path"])
+    assert len(d_all) >= 20
+    assert sum(len(list(pg.widgets() or [])) for pg in d_all) == 0
+    d_all.close()
+
+    # Delete return wipes its Vault directory completely
+    vault_subdir = Path(gen_doc["stored_path"]).parent
+    assert vault_subdir.exists()
+    api.delete_return(rid)
+    assert not vault_subdir.exists()
 
     # Offline clipboard API enforces auth lock & returns clean response shape
     set_res = api.set_clipboard_text("52544.60")

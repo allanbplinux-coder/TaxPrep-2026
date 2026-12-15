@@ -6,7 +6,11 @@ import sys
 from pathlib import Path
 
 APP_NAME = "TaxPrep 2026"
-APP_VERSION = "1.3.23"
+APP_VERSION = "1.3.24"
+APP_RELEASE_DATE = "2026-12-14"
+APP_RELEASE_NOTES_EN = "Modern Flat UI with tactile button microinteractions, security & accessibility hardening, Microsoft Store link in Settings, in-app floating/fullscreen Form 1040 viewer, pre-save legal notice, and flattened IRS PDFs."
+APP_RELEASE_NOTES_ES = "Interfaz plana moderna con microinteracciones táctiles en botones, blindaje de seguridad y accesibilidad, enlace a Microsoft Store en Ajustes, visor flotante/pantalla completa del paquete 1040, aviso legal previo y PDFs del IRS aplanados sin errores."
+MICROSOFT_STORE_URL = "https://apps.microsoft.com/detail/9P1TG0PH7JL8"
 APP_PUBLISHER = "Bastidas TaxPrep Local"
 APP_COPYRIGHT = "© 2026 Bastidas TaxPrep Local. All rights reserved."
 

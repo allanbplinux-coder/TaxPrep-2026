@@ -23,9 +23,23 @@ from typing import Any, Optional
 import pymupdf
 import webview
 
-from app.config import APP_COPYRIGHT, APP_NAME, APP_PUBLISHER, APP_VERSION, DATA_DIR, UI_DIR, get_app_data_dir, get_exports_dir, get_vault_dir
+from app.config import (
+    APP_COPYRIGHT,
+    APP_NAME,
+    APP_PUBLISHER,
+    APP_RELEASE_DATE,
+    APP_RELEASE_NOTES_EN,
+    APP_RELEASE_NOTES_ES,
+    APP_VERSION,
+    DATA_DIR,
+    MICROSOFT_STORE_URL,
+    UI_DIR,
+    get_app_data_dir,
+    get_exports_dir,
+    get_vault_dir,
+)
 from app.documents.parser import classify_pdf_type_fast, parse_tax_document
-from app.documents.vault import delete_vault_file, store_file_in_vault
+from app.documents.vault import _safe_filename, delete_vault_file, store_file_in_vault
 from app.engine import (
     calculate_1040es,
     calculate_4868,
@@ -265,6 +279,10 @@ class TaxPrepApi:
         base_meta: dict[str, Any] = {
             "app_name": APP_NAME,
             "app_version": APP_VERSION,
+            "app_release_date": APP_RELEASE_DATE,
+            "app_release_notes_en": APP_RELEASE_NOTES_EN,
+            "app_release_notes_es": APP_RELEASE_NOTES_ES,
+            "store_url": MICROSOFT_STORE_URL,
             "app_publisher": APP_PUBLISHER,
             "app_copyright": APP_COPYRIGHT,
             "language": self.db.get_setting("language", "en"),
@@ -438,6 +456,7 @@ class TaxPrepApi:
         self._require_unlocked()
         for d in self.db.list_documents(return_id):
             delete_vault_file(d["stored_path"])
+        shutil.rmtree(get_vault_dir() / _safe_filename(return_id), ignore_errors=True)
         self.db.delete_return(return_id)
         active = self.db.ensure_default_return()
         return {
@@ -973,39 +992,6 @@ class TaxPrepApi:
         saved = generate_waiver_pdf(inp, out_path, assistant_name=assistant_name)
         return self._finalize_pdf_export(saved, open_after)
 
-    def generate_1040_to_vault(self, return_id: str) -> dict[str, Any]:
-        """Generate official Form 1040 + active Schedules PDF and store it inside the Vault for review."""
-        self._require_unlocked()
-        rec = self.db.get_return(return_id)
-        if not rec:
-            raise KeyError("Return not found")
-        inp = TaxReturnInput.from_dict(rec["input"])
-        safe_profile = "".join(c if c.isalnum() or c in "-_" else "_" for c in inp.profile_name).strip("_") or "Return"
-        out_name = f"Form1040_{inp.tax_year}_{safe_profile}.pdf"
-
-        with tempfile.TemporaryDirectory() as tmp_dir:
-            tmp_pdf = Path(tmp_dir) / out_name
-            generate_all_packet_pdf(inp, tmp_pdf, include_unused_schedules=False)
-            stored = store_file_in_vault(tmp_pdf, return_id)
-
-        doc_rec = self.db.add_document_record(
-            doc_id=stored.file_id,
-            return_id=return_id,
-            doc_type="FORM-1040",
-            original_filename=out_name,
-            stored_path=stored.stored_path,
-            mime_type="application/pdf",
-            size_bytes=stored.size_bytes,
-            sha256=stored.sha256,
-            parse_status="generated_1040",
-            extracted_fields={},
-        )
-        return {
-            "cancelled": False,
-            "document": doc_rec,
-            "documents": self.db.list_documents(return_id),
-        }
-
     def open_exports_folder(self) -> dict[str, Any]:
         self._require_unlocked()
         folder = get_exports_dir()
@@ -1015,8 +1001,8 @@ class TaxPrepApi:
 
     def open_external_url(self, url: str) -> dict[str, Any]:
         clean = (url or "").strip()
-        if not clean.startswith("https://www.irs.gov/"):
-            raise ValueError("Only official irs.gov HTTPS links are allowed.")
+        if not (clean.startswith("https://www.irs.gov/") or clean == MICROSOFT_STORE_URL):
+            raise ValueError("Only official irs.gov or TaxPrep Microsoft Store HTTPS links are allowed.")
         webbrowser.open(clean)
         return {"opened": True, "url": clean}
 
@@ -1206,9 +1192,17 @@ class TaxPrepApi:
 
         imported_returns: list[dict[str, Any]] = []
         vault_root = get_vault_dir()
+        max_entry_bytes = 50 * 1024 * 1024
+        max_total_bytes = 250 * 1024 * 1024
         with zipfile.ZipFile(src_zip, "r") as zf:
-            if "backup.json" not in zf.namelist():
+            infos = {zi.filename: zi for zi in zf.infolist()}
+            if "backup.json" not in infos:
                 raise ValueError("Invalid TaxPrep backup archive (missing backup.json).")
+            total_uncompressed = sum(max(0, int(zi.file_size)) for zi in infos.values())
+            if total_uncompressed > max_total_bytes:
+                raise ValueError("Backup archive exceeds safe maximum uncompressed size.")
+            if infos["backup.json"].file_size > max_entry_bytes:
+                raise ValueError("Backup manifest exceeds safe size limit.")
             manifest = json.loads(zf.read("backup.json").decode("utf-8"))
             for item in manifest.get("returns", []):
                 inp = TaxReturnInput.from_dict(item.get("input", {}))
@@ -1222,7 +1216,7 @@ class TaxPrepApi:
                     orig_name = Path(str(doc.get("original_filename", "doc.pdf"))).name
                     dest_file = ret_vault / f"{new_doc_id}_{orig_name}"
                     raw_bytes = b""
-                    if arc and arc in zf.namelist():
+                    if arc and arc in infos and infos[arc].file_size <= max_entry_bytes:
                         raw_bytes = zf.read(arc)
                         dest_file.write_bytes(raw_bytes)
                     sha = hashlib.sha256(raw_bytes).hexdigest() if raw_bytes else str(doc.get("sha256", ""))
