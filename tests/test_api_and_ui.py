@@ -167,7 +167,7 @@ def test_api_multi_year_bootstrap_and_create_return(tmp_path: Path, monkeypatch)
     api = TaxPrepApi(db=db)
 
     boot = api.bootstrap()
-    assert boot["app_version"] == "1.3.24"
+    assert boot["app_version"] == "1.3.25"
     assert boot["app_release_date"] == "2026-12-14"
     assert boot["store_url"] == "https://apps.microsoft.com/detail/9P1TG0PH7JL8"
     assert boot["app_release_notes_en"]

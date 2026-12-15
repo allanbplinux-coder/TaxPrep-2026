@@ -20,7 +20,7 @@
     theme: "light",
     termsAccepted: true,
     lastBootPayload: null,
-    appVersion: "1.3.24",
+    appVersion: "1.3.25",
     appReleaseDate: "2026-12-14",
     appReleaseNotesEn: "",
     appReleaseNotesEs: "",
