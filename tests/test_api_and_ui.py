@@ -167,8 +167,8 @@ def test_api_multi_year_bootstrap_and_create_return(tmp_path: Path, monkeypatch)
     api = TaxPrepApi(db=db)
 
     boot = api.bootstrap()
-    assert boot["app_version"] == "1.3.25"
-    assert boot["app_release_date"] == "2026-12-14"
+    assert boot["app_version"] == "1.3.26"
+    assert boot["app_release_date"] == "2026-12-15"
     assert boot["store_url"] == "https://apps.microsoft.com/detail/9P1TG0PH7JL8"
     assert boot["app_release_notes_en"]
     assert boot["app_release_notes_es"]
@@ -521,4 +521,180 @@ def test_reference_pdf_attach_and_floating_preview_api(tmp_path: Path, monkeypat
     assert isinstance(get_res.get("text", ""), str)
     if set_res["ok"] and get_res["ok"]:
         assert get_res["text"] == "52544.60"
+    db.close()
+
+
+def test_save_note_to_vault_isolated_per_profile(tmp_path: Path, monkeypatch):
+    monkeypatch.setenv("TAXPREP_DATA_DIR", str(tmp_path / "appdata_notes"))
+    db = TaxDatabase(tmp_path / "appdata_notes" / "taxprep.db")
+    api = TaxPrepApi(db=db)
+
+    boot = api.bootstrap()
+    rid_a = boot["active"]["return"]["id"]
+    b_res = api.create_return("Persona B", "single", 2026)
+    rid_b = b_res["active"]["return"]["id"]
+
+    # Save a note to Profile A's Vault
+    saved = api.save_note_to_vault(rid_a, "Pendientes W-2", "Falta W-2 del segundo empleo.\nRevisar 1099-INT.")
+    assert saved["saved"] is True
+    note_doc = saved["document"]
+    assert note_doc["return_id"] == rid_a
+    assert note_doc["doc_type"] == "NOTE"
+    assert note_doc["original_filename"].startswith("Note_Pendientes_W-2_")
+    assert note_doc["original_filename"].endswith(".pdf")
+
+    # Switching to Profile B shows 0 documents in Profile B's Vault
+    sw_b = api.select_return(rid_b)
+    assert sw_b["active"]["documents"] == []
+
+    # Switching back to Profile A still shows the saved note PDF
+    sw_a = api.select_return(rid_a)
+    assert any(d["id"] == note_doc["id"] for d in sw_a["active"]["documents"])
+
+    # Rendered PDF can be previewed in-app cleanly
+    prev = api.get_document_preview(note_doc["id"], 0, 1.0)
+    assert prev["ok"] is True
+    assert prev["page_count"] == 1
+    assert Path(note_doc["stored_path"]).exists()
+    db.close()
+
+
+def test_textodocx_export_docx_pdf_and_vault_isolation(tmp_path: Path, monkeypatch):
+    import zipfile
+    import io
+    import base64
+    from PIL import Image
+
+    monkeypatch.setenv("TAXPREP_DATA_DIR", str(tmp_path / "appdata_tdx"))
+    db = TaxDatabase(tmp_path / "appdata_tdx" / "taxprep.db")
+    api = TaxPrepApi(db=db)
+
+    boot = api.bootstrap()
+    rid_a = boot["active"]["return"]["id"]
+    b_res = api.create_return("Cliente B", "single", 2026)
+    rid_b = b_res["active"]["return"]["id"]
+
+    # Create a small 4x4 PNG file and verify native pick_textodocx_image helper
+    img = Image.new("RGB", (4, 4), color=(37, 99, 235))
+    img_file = tmp_path / "sample_logo.png"
+    img.save(img_file, format="PNG")
+    picked = api.pick_textodocx_image(str(img_file))
+    assert picked["cancelled"] is False
+    assert picked["alt"] == "sample_logo.png"
+    assert picked["src"].startswith("data:image/png;base64,")
+    img_url = picked["src"]
+
+    doc_model = {
+        "id": "tdx_1",
+        "title": "Carta de Aclaracion IRS",
+        "lang": "es",
+        "spacing": "normal",
+        "fontFamily": "Georgia",
+        "fontSize": 14,
+        "blocks": [
+            {"id": "b1", "type": "h1", "align": "left", "content": "Resumen Fiscal"},
+            {"id": "b1b", "type": "h2", "align": "left", "content": "Seccion Dos"},
+            {"id": "b2", "type": "subtitle", "align": "left", "content": "Detalle de ingresos"},
+            {"id": "b3", "type": "paragraph", "align": "left", "content": "Texto en <b>negrita</b> y <a href=\"https://www.irs.gov\">IRS</a>."},
+            {"id": "b4", "type": "ul", "align": "left", "items": ["W-2 Empleador", "1099-INT Banco"]},
+            {"id": "b5", "type": "quote", "align": "left", "content": "Verificado con el contribuyente."},
+            {"id": "b6", "type": "table", "align": "left", "rows": [["Forma", "Monto"], ["W-2", "$45,000"]]},
+            {"id": "b7", "type": "image", "align": "center", "src": img_url, "alt": "Logo"},
+        ],
+    }
+
+    # Export .docx
+    dx = api.export_textodocx_docx(rid_a, doc_model, prompt_save_dialog=False)
+    assert dx["cancelled"] is False
+    dx_path = Path(dx["path"])
+    assert dx_path.exists() and dx_path.suffix == ".docx"
+    with zipfile.ZipFile(dx_path, "r") as zf:
+        names = zf.namelist()
+        assert "word/document.xml" in names
+        assert "word/media/image_1.png" in names
+        xml_txt = zf.read("word/document.xml").decode("utf-8")
+        assert "Carta de Aclaracion IRS" in xml_txt
+        assert "Resumen Fiscal" in xml_txt
+        assert 'w:ascii="Georgia"' in xml_txt
+
+    # Export .pdf
+    dp = api.export_textodocx_pdf(rid_a, doc_model, prompt_save_dialog=False)
+    assert dp["cancelled"] is False
+    dp_path = Path(dp["path"])
+    assert dp_path.exists() and dp_path.suffix == ".pdf"
+    pdoc = pymupdf.open(dp_path)
+    assert len(pdoc) >= 1
+    pdoc.close()
+
+    # Save to Profile A's Vault and confirm Profile B does NOT see it
+    sv = api.save_textodocx_to_vault(rid_a, doc_model)
+    assert sv["saved"] is True
+    assert sv["document"]["doc_type"] == "TEXTODOCX"
+    assert sv["document"]["return_id"] == rid_a
+    assert api.select_return(rid_b)["active"]["documents"] == []
+    assert any(d["id"] == sv["document"]["id"] for d in api.select_return(rid_a)["active"]["documents"])
+
+    # Offline ES & EN spellcheck detects real typos and honors ignored_words
+    es_check = api.spellcheck_textodocx(
+        {"lang": "es", "blocks": [{"id": "s1", "type": "paragraph", "content": "La cassa y la declarasion del IRS."}]},
+        lang="es",
+    )
+    assert es_check["lang"] == "es"
+    es_words = {i["word"]: i["suggestions"] for i in es_check["issues"]}
+    assert "cassa" in es_words and "casa" in es_words["cassa"]
+    assert "IRS" not in es_words
+
+    es_ignored = api.spellcheck_textodocx(
+        {"lang": "es", "blocks": [{"id": "s1", "type": "paragraph", "content": "La cassa."}]},
+        lang="es",
+        ignored_words=["cassa"],
+    )
+    assert es_ignored["issues"] == []
+
+    en_check = api.spellcheck_textodocx(
+        {"lang": "en", "blocks": [{"id": "e1", "type": "paragraph", "content": "Please recieve this tax documnet."}]},
+        lang="en",
+    )
+    assert en_check["lang"] == "en"
+    en_words = {i["word"]: i["suggestions"] for i in en_check["issues"]}
+    assert "recieve" in en_words and "receive" in en_words["recieve"]
+    assert "documnet" in en_words and "document" in en_words["documnet"]
+
+    # Contractions, URLs, emails, and Spanish accented verbs have 0 false positives
+    en_clean = api.spellcheck_textodocx(
+        {"lang": "en", "blocks": [{"id": "e2", "type": "paragraph", "content": "I don't think it's wrong and we've checked https://www.irs.gov or test@example.com."}]},
+        lang="en",
+    )
+    assert en_clean["issues"] == []
+    es_clean = api.spellcheck_textodocx(
+        {"lang": "es", "blocks": [{"id": "s2", "type": "paragraph", "content": "El contribuyente verificó la información y presentó la declaración."}]},
+        lang="es",
+    )
+    assert es_clean["issues"] == []
+
+    # Empty title does NOT inject "Untitled Document", and long accented/table text is never dropped in PDF
+    empty_dx = api.export_textodocx_docx(rid_a, {"title": "", "lang": "es", "blocks": [{"id": "1", "type": "paragraph", "content": ""}]}, prompt_save_dialog=False)
+    with zipfile.ZipFile(empty_dx["path"], "r") as zf:
+        assert "Untitled Document" not in zf.read("word/document.xml").decode("utf-8")
+
+    long_pdf = api.export_textodocx_pdf(
+        rid_a,
+        {
+            "title": "",
+            "lang": "es",
+            "fontFamily": "Arial",
+            "fontSize": 12,
+            "blocks": [
+                {"id": "p1", "type": "paragraph", "content": "Revisión fiscal completa: áéíóúüñ ¿Cómo estás? ¡Éxito!"},
+                {"id": "t1", "type": "table", "rows": [["Concepto", "Detalle"], ["Gastos", "Texto largo de prueba " * 6]]},
+            ],
+        },
+        prompt_save_dialog=False,
+    )
+    lpd = pymupdf.open(long_pdf["path"])
+    extracted = "\n".join(pg.get_text() for pg in lpd)
+    lpd.close()
+    assert "Untitled Document" not in extracted
+    assert "Revisión fiscal completa" in extracted
+    assert "Texto largo de prueba" in extracted
     db.close()

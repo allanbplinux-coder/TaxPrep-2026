@@ -77,7 +77,7 @@
       <div class="brand">
         <img src="logo.png" alt="TaxPrep 1040" class="brand-logo" />
         <div>
-          <div class="brand-title">TaxPrep 2026 <span id="appVersionBadge" style="font-size:11px; color:#38bdf8; font-weight:600">v1.3.25</span> <span id="activeTaxYearBadge" style="font-size:10px; padding:1px 6px; border-radius:999px; background:#1e3a8a; color:#bae6fd; font-weight:600; vertical-align:middle">2026</span></div>
+          <div class="brand-title">TaxPrep 2026 <span id="appVersionBadge" style="font-size:11px; color:#38bdf8; font-weight:600">v1.3.26</span> <span id="activeTaxYearBadge" style="font-size:10px; padding:1px 6px; border-radius:999px; background:#1e3a8a; color:#bae6fd; font-weight:600; vertical-align:middle">2026</span></div>
           <div class="brand-sub" data-i18n="appSubtitle">100% Local • IRS 1040</div>
         </div>
       </div>
@@ -190,7 +190,18 @@
 
         <div class="topbar-actions">
           <button type="button" id="btnLockApp" class="icon-action-btn hidden tip-right" data-tooltip-i18n="tipLockApp" aria-label="Lock Application">🔒</button>
-          <button type="button" id="btnOpenTools" class="icon-action-btn tip-right" data-tooltip-i18n="tipOpenTools" aria-label="Tools: Calculator &amp; Notes">🧰</button>
+          <div class="tools-menu-wrap">
+            <button type="button" id="btnOpenTools" class="icon-action-btn tip-right" data-tooltip-i18n="tipOpenTools" aria-label="Tools: Calculator &amp; Notes" aria-haspopup="true" aria-expanded="false">🧰</button>
+            <div id="toolsMenu" class="tools-dropdown hidden" role="menu" aria-label="Tools">
+              <button type="button" id="btnMenuOpenCalc" class="tools-dropdown-item" role="menuitem" data-i18n="toolsMenuCalc">🧮 Basic Calculator</button>
+              <button type="button" id="btnMenuOpenNotes" class="tools-dropdown-item" role="menuitem" data-i18n="toolsMenuNotes">📝 Quick Notes</button>
+              <button type="button" id="btnMenuOpenAdder" class="tools-dropdown-item" role="menuitem" data-i18n="toolsMenuAdder">🧾 Amount / Mileage Adder</button>
+              <button type="button" id="btnMenuOpenDates" class="tools-dropdown-item" role="menuitem" data-i18n="toolsMenuDates">📅 Days &amp; Months Calculator</button>
+              <button type="button" id="btnMenuOpenValidator" class="tools-dropdown-item" role="menuitem" data-i18n="toolsMenuValidator">🏦 Routing / SSN / EIN Check</button>
+              <button type="button" id="btnMenuOpenPending" class="tools-dropdown-item" role="menuitem" data-i18n="toolsMenuPending">✅ Missing Docs Checklist</button>
+              <button type="button" id="btnMenuOpenTextoDocx" class="tools-dropdown-item" role="menuitem" data-i18n="toolsMenuTextoDocx">📄 TextoDocx (Editor)</button>
+            </div>
+          </div>
           <button type="button" id="btnOpenSettings" class="icon-action-btn tip-right" data-tooltip-i18n="tipOpenSettings" aria-label="Application Settings">⚙️</button>
         </div>
       </header>
@@ -203,7 +214,7 @@
           <span data-i18n="checklistReturnHint">Reviewing item from Pre-Export Checklist. Ready to finish &amp; export?</span>
           <div class="btn-row" style="gap:8px;align-items:center">
             <button type="button" id="btnReturnToChecklist" class="btn-primary" style="padding:5px 12px;font-size:12px" data-i18n="backToChecklistBtn">← Back to Pre-Export Checklist</button>
-            <button type="button" id="btnCloseReturnBar" class="btn-secondary" style="padding:4px 9px;font-size:12px" aria-label="Close">✕</button>
+            <button type="button" id="btnCloseReturnBar" class="btn-secondary" style="padding:4px 9px;font-size:12px" data-title-i18n="tipClose" title="Close" aria-label="Close">✕</button>
           </div>
         </div>
 
@@ -247,7 +258,7 @@
             <div class="btn-row" style="gap:8px;align-items:center">
               <button type="button" id="btnBannerGoChecklist" class="btn-primary" style="padding:5px 12px;font-size:12px" data-i18n="backToChecklistBtn">← Back to Pre-Export Checklist</button>
               <button type="button" id="btnBannerGoIncome" class="btn-secondary" style="padding:5px 12px;font-size:12px" data-i18n="goIncomeFormsBtn">Go to Income &amp; Forms →</button>
-              <button type="button" id="btnCloseReviewedBanner" class="btn-secondary" style="padding:4px 9px;font-size:12px" aria-label="Close">✕</button>
+              <button type="button" id="btnCloseReviewedBanner" class="btn-secondary" style="padding:4px 9px;font-size:12px" data-title-i18n="tipClose" title="Close" aria-label="Close">✕</button>
             </div>
           </div>
 
@@ -1166,7 +1177,7 @@
     <div class="modal" style="width:440px">
       <div class="modal-head">
         <h2 id="newProfileModalTitle" data-i18n="newProfileTitle">New Tax Return Profile</h2>
-        <button id="btnCloseNewProfile" class="btn-ghost-sm" aria-label="Close">✕</button>
+        <button id="btnCloseNewProfile" class="btn-ghost-sm" data-title-i18n="tipClose" title="Close" aria-label="Close">✕</button>
       </div>
       <div class="modal-body">
         <div class="form-grid" style="grid-template-columns:1fr">
@@ -1205,7 +1216,7 @@
     <div class="modal modal-extract">
       <div class="modal-head">
         <h2 id="modalTitle">Extracted Fields</h2>
-        <button id="btnCloseModal" class="btn-ghost-sm" aria-label="Close">✕</button>
+        <button id="btnCloseModal" class="btn-ghost-sm" data-title-i18n="tipClose" title="Close" aria-label="Close">✕</button>
       </div>
       <div id="modalBody" class="modal-body"></div>
       <div class="modal-foot">
@@ -1225,7 +1236,7 @@
           <h2 data-i18n="guideTitle" style="margin:0">How to Use TaxPrep 2026 Step-by-Step</h2>
           <p class="muted-sm" data-i18n="guideSubtitle">Follow the left sidebar buttons from top to bottom to complete your 2026 return.</p>
         </div>
-        <button id="btnCloseGuide" class="btn-ghost-sm" aria-label="Close">✕</button>
+        <button id="btnCloseGuide" class="btn-ghost-sm" data-title-i18n="tipClose" title="Close" aria-label="Close">✕</button>
       </div>
       <div id="guideBody" class="modal-body"></div>
       <div class="modal-foot">
@@ -1242,7 +1253,7 @@
           <h2 data-i18n="faqTitle" style="margin:0">Frequently Asked Questions — 2026 Form 1040</h2>
           <p class="muted-sm" data-i18n="faqSubtitle">Answers covering all 5 filing statuses based on the 2026 IRS Form 1040 Instructions.</p>
         </div>
-        <button id="btnCloseFaq" class="btn-ghost-sm" aria-label="Close">✕</button>
+        <button id="btnCloseFaq" class="btn-ghost-sm" data-title-i18n="tipClose" title="Close" aria-label="Close">✕</button>
       </div>
       <div class="modal-body">
         <div class="faq-filters" id="faqFilters">
@@ -1273,7 +1284,7 @@
           <h2 data-i18n="waiverModalTitle" style="margin:0">Bilingual Liability Waiver PDF</h2>
           <p class="muted-sm" data-i18n="waiverModalSub">Includes English (p. 1) &amp; Español (p. 2) prefilled from the active return.</p>
         </div>
-        <button id="btnCloseWaiver" class="btn-ghost-sm" aria-label="Close">✕</button>
+        <button id="btnCloseWaiver" class="btn-ghost-sm" data-title-i18n="tipClose" title="Close" aria-label="Close">✕</button>
       </div>
       <div class="modal-body">
         <div class="form-grid" style="grid-template-columns:1fr">
@@ -1298,7 +1309,7 @@
     <div class="modal" style="width:480px">
       <div class="modal-head">
         <h2 id="packetWarnTitle" style="margin:0" data-i18n="packetWarnTitle">⚠️ Important Legal Notice</h2>
-        <button type="button" id="btnClosePacketWarning" class="btn-ghost-sm" aria-label="Close">✕</button>
+        <button type="button" id="btnClosePacketWarning" class="btn-ghost-sm" data-title-i18n="tipClose" title="Close" aria-label="Close">✕</button>
       </div>
       <div class="modal-body">
         <div class="alert-box alert-warn" style="margin:0; font-size:13px; line-height:1.5" data-i18n="waiverLegalNote">
@@ -1320,7 +1331,7 @@
           <h2 data-i18n="irsPayModalTitle" style="margin:0">IRS Payment Plans &amp; Balance Due Options</h2>
           <p class="muted-sm" data-i18n="irsPayModalSub">What to do if you cannot pay the full amount due by the April IRS deadline.</p>
         </div>
-        <button id="btnCloseIrsPay" class="btn-ghost-sm" aria-label="Close">✕</button>
+        <button id="btnCloseIrsPay" class="btn-ghost-sm" data-title-i18n="tipClose" title="Close" aria-label="Close">✕</button>
       </div>
       <div class="modal-body" style="overflow-y:auto;">
         <div id="irsPayModalAmountBanner" class="alert-box alert-owe" style="margin-bottom:12px;"></div>
@@ -1378,7 +1389,7 @@
           <h2 data-i18n="settingsTitle" style="margin:0">⚙️ Application Settings</h2>
           <p class="muted-sm" data-i18n="settingsSub">Appearance, language, local user access protection, and legal terms.</p>
         </div>
-        <button id="btnCloseSettings" class="btn-ghost-sm" aria-label="Close">✕</button>
+        <button id="btnCloseSettings" class="btn-ghost-sm" data-title-i18n="tipClose" title="Close" aria-label="Close">✕</button>
       </div>
       <div class="modal-body" style="overflow-y:auto;">
         <!-- Appearance & Language -->
@@ -1458,11 +1469,11 @@
         <div class="settings-section">
           <div class="card-head-row" style="margin-bottom:6px">
             <h3 style="margin:0" data-i18n="setVersionHead">Application Version &amp; Updates</h3>
-            <span id="settingsAppVersionPill" class="pill parsed mono">v1.3.25</span>
+            <span id="settingsAppVersionPill" class="pill parsed mono">v1.3.26</span>
           </div>
           <div class="muted-sm" style="margin-bottom:6px">
             <strong data-i18n="setReleaseDateLbl">Update Date:</strong>
-            <span id="settingsReleaseDate" class="mono">2026-12-14</span>
+            <span id="settingsReleaseDate" class="mono">2026-12-15</span>
           </div>
           <p id="settingsReleaseNotes" class="muted-sm" style="margin:0 0 10px 0; line-height:1.45"></p>
           <button type="button" id="btnCheckStoreUpdates" class="btn-secondary" data-i18n="checkStoreUpdatesBtn">🛒 Check Updates on Microsoft Store</button>
@@ -1491,7 +1502,7 @@
           <h2 id="pdfPickerTitle" style="margin:0" data-i18n="pdfPickerTitle">Select Attached PDF</h2>
           <p id="pdfPickerSub" class="muted-sm" style="margin:2px 0 0 0" data-i18n="pdfPickerSub">Choose a document from your local Documents vault to open in the floating viewer.</p>
         </div>
-        <button id="btnClosePdfPicker" class="btn-ghost-sm" aria-label="Close">✕</button>
+        <button id="btnClosePdfPicker" class="btn-ghost-sm" data-title-i18n="tipClose" title="Close" aria-label="Close">✕</button>
       </div>
       <div class="modal-body" style="padding:14px 18px;">
         <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:10px;">
@@ -1514,7 +1525,7 @@
     <div class="modal" style="width:440px">
       <div class="modal-head">
         <h2 id="confirmDeleteTitle" style="margin:0">⚠️ Confirm Delete</h2>
-        <button type="button" id="btnCloseConfirmDelete" class="btn-ghost-sm" aria-label="Close">✕</button>
+        <button type="button" id="btnCloseConfirmDelete" class="btn-ghost-sm" data-title-i18n="tipClose" title="Close" aria-label="Close">✕</button>
       </div>
       <div class="modal-body">
         <div id="confirmDeleteMessage" class="alert-box alert-owe" style="margin:0; font-size:13.5px; line-height:1.5"></div>
@@ -1526,71 +1537,357 @@
     </div>
   </div>
 
-  <!-- Modal for Tools: Basic Calculator & Quick Notes -->
-  <div id="toolsModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="toolsModalTitle">
-    <div class="modal" style="width:720px; max-width:95vw">
-      <div class="modal-head">
-        <h2 id="toolsModalTitle" style="margin:0" data-i18n="toolsModalTitle">🧰 Tools — Calculator &amp; Notes</h2>
-        <button type="button" id="btnCloseTools" class="btn-ghost-sm" aria-label="Close">✕</button>
-      </div>
-      <div class="modal-body">
-        <div class="tools-grid">
-          <!-- Basic Calculator -->
-          <section class="tool-panel" aria-labelledby="toolsCalcTitle">
-            <div class="tool-panel-head">
-              <h3 id="toolsCalcTitle" style="margin:0" data-i18n="toolsCalcTitle">🧮 Calculator</h3>
-              <button type="button" id="btnCalcCopy" class="btn-ghost-sm" data-i18n="toolsCalcCopyBtn">📋 Copy</button>
-            </div>
-            <div class="calc-screen">
-              <div id="calcExpr" class="calc-expr mono">&nbsp;</div>
-              <div id="calcDisplay" class="calc-display mono">0</div>
-            </div>
-            <div class="calc-grid" id="calcKeypad">
-              <button type="button" class="calc-btn calc-fn" data-calc="clear">C</button>
-              <button type="button" class="calc-btn calc-fn" data-calc="back" aria-label="Backspace">⌫</button>
-              <button type="button" class="calc-btn calc-fn" data-calc="percent">%</button>
-              <button type="button" class="calc-btn calc-op" data-calc="op" data-val="/">÷</button>
-
-              <button type="button" class="calc-btn" data-calc="digit" data-val="7">7</button>
-              <button type="button" class="calc-btn" data-calc="digit" data-val="8">8</button>
-              <button type="button" class="calc-btn" data-calc="digit" data-val="9">9</button>
-              <button type="button" class="calc-btn calc-op" data-calc="op" data-val="*">×</button>
-
-              <button type="button" class="calc-btn" data-calc="digit" data-val="4">4</button>
-              <button type="button" class="calc-btn" data-calc="digit" data-val="5">5</button>
-              <button type="button" class="calc-btn" data-calc="digit" data-val="6">6</button>
-              <button type="button" class="calc-btn calc-op" data-calc="op" data-val="-">−</button>
-
-              <button type="button" class="calc-btn" data-calc="digit" data-val="1">1</button>
-              <button type="button" class="calc-btn" data-calc="digit" data-val="2">2</button>
-              <button type="button" class="calc-btn" data-calc="digit" data-val="3">3</button>
-              <button type="button" class="calc-btn calc-op" data-calc="op" data-val="+">+</button>
-
-              <button type="button" class="calc-btn calc-fn" data-calc="sign">±</button>
-              <button type="button" class="calc-btn" data-calc="digit" data-val="0">0</button>
-              <button type="button" class="calc-btn" data-calc="dot">.</button>
-              <button type="button" class="calc-btn calc-eq" data-calc="eq">=</button>
-            </div>
-          </section>
-
-          <!-- Quick Notes -->
-          <section class="tool-panel tool-panel-notes" aria-labelledby="toolsNotesTitle">
-            <div class="tool-panel-head">
-              <h3 id="toolsNotesTitle" style="margin:0" data-i18n="toolsNotesTitle">📝 Quick Notes</h3>
-              <span id="toolsNotesStatus" class="muted-sm" data-i18n="toolsNotesSavedHint">Saved locally</span>
-            </div>
-            <textarea id="toolsNotesArea" class="tools-notes-area" data-i18n-placeholder="toolsNotesPlaceholder" placeholder="Write amounts, reminders, or tax notes here..."></textarea>
-            <div class="btn-row" style="justify-content:flex-end; margin-top:8px">
-              <button type="button" id="btnNotesClear" class="btn-secondary" data-i18n="toolsNotesClearBtn">Clear</button>
-              <button type="button" id="btnNotesCopy" class="btn-primary" data-i18n="toolsNotesCopyBtn">📋 Copy Notes</button>
-            </div>
-          </section>
-        </div>
-      </div>
-      <div class="modal-foot">
-        <button type="button" id="btnFooterCloseTools" class="btn-secondary" data-i18n="closeBtn">Close</button>
+  <!-- Floating Non-Blocking Basic Calculator Window -->
+  <div id="floatingCalcWin" class="floating-tool-win floating-calc-win hidden" role="dialog" aria-label="Calculator">
+    <div id="floatingCalcHeader" class="floating-tool-head">
+      <span class="floating-tool-title" data-i18n="toolsCalcTitle">🧮 Calculator</span>
+      <div class="floating-tool-win-btns">
+        <button type="button" id="btnCalcHistory" class="btn-ghost-sm" data-title-i18n="toolsCalcHistoryTitle" title="Recent Operations" aria-label="History">🕒</button>
+        <button type="button" id="btnCalcMinimize" class="btn-ghost-sm" data-title-i18n="tipMinimize" title="Minimize" aria-label="Minimize">―</button>
+        <button type="button" id="btnCalcClose" class="btn-ghost-sm" data-title-i18n="tipClose" title="Close" aria-label="Close">✕</button>
       </div>
     </div>
+    <div class="floating-tool-body">
+      <div id="calcHistoryPanel" class="calc-history-panel hidden">
+        <div class="calc-history-head">
+          <span data-i18n="toolsCalcHistoryTitle">Recent Operations</span>
+        </div>
+        <div id="calcHistoryList" class="calc-history-list"></div>
+      </div>
+      <div class="calc-screen">
+        <div class="calc-screen-top">
+          <button type="button" id="btnCalcCopy" class="btn-ghost-sm" style="padding:2px 7px; font-size:11px" data-i18n="toolsCalcCopyBtn">📋 Copy</button>
+          <div id="calcExpr" class="calc-expr mono">&nbsp;</div>
+        </div>
+        <div id="calcDisplay" class="calc-display mono">0</div>
+      </div>
+      <div class="calc-grid" id="calcKeypad">
+        <button type="button" class="calc-btn calc-fn" data-calc="clear">C</button>
+        <button type="button" class="calc-btn calc-fn" data-calc="back" aria-label="Backspace">⌫</button>
+        <button type="button" class="calc-btn calc-fn" data-calc="percent">%</button>
+        <button type="button" class="calc-btn calc-op" data-calc="op" data-val="/">÷</button>
+
+        <button type="button" class="calc-btn" data-calc="digit" data-val="7">7</button>
+        <button type="button" class="calc-btn" data-calc="digit" data-val="8">8</button>
+        <button type="button" class="calc-btn" data-calc="digit" data-val="9">9</button>
+        <button type="button" class="calc-btn calc-op" data-calc="op" data-val="*">×</button>
+
+        <button type="button" class="calc-btn" data-calc="digit" data-val="4">4</button>
+        <button type="button" class="calc-btn" data-calc="digit" data-val="5">5</button>
+        <button type="button" class="calc-btn" data-calc="digit" data-val="6">6</button>
+        <button type="button" class="calc-btn calc-op" data-calc="op" data-val="-">−</button>
+
+        <button type="button" class="calc-btn" data-calc="digit" data-val="1">1</button>
+        <button type="button" class="calc-btn" data-calc="digit" data-val="2">2</button>
+        <button type="button" class="calc-btn" data-calc="digit" data-val="3">3</button>
+        <button type="button" class="calc-btn calc-op" data-calc="op" data-val="+">+</button>
+
+        <button type="button" class="calc-btn calc-fn" data-calc="sign">±</button>
+        <button type="button" class="calc-btn" data-calc="digit" data-val="0">0</button>
+        <button type="button" class="calc-btn" data-calc="dot">.</button>
+        <button type="button" class="calc-btn calc-eq" data-calc="eq">=</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Floating Non-Blocking Quick Notes Window (Per-Profile + Save to Vault) -->
+  <div id="floatingNotesWin" class="floating-tool-win floating-notes-win hidden" role="dialog" aria-label="Quick Notes">
+    <div id="floatingNotesHeader" class="floating-tool-head">
+      <span class="floating-tool-title" data-i18n="toolsNotesTitle">📝 Quick Notes</span>
+      <div class="floating-tool-win-btns">
+        <button type="button" id="btnNotesMinimize" class="btn-ghost-sm" data-title-i18n="tipMinimize" title="Minimize" aria-label="Minimize">―</button>
+        <button type="button" id="btnNotesClose" class="btn-ghost-sm" data-title-i18n="tipClose" title="Close" aria-label="Close">✕</button>
+      </div>
+    </div>
+    <div class="floating-tool-body floating-notes-body">
+      <input type="text" id="toolsNotesTitle" class="input-ctrl tools-notes-title" data-i18n-placeholder="toolsNotesTitlePlaceholder" placeholder="Note title (optional)..." />
+      <textarea id="toolsNotesArea" class="tools-notes-area" data-i18n-placeholder="toolsNotesPlaceholder" placeholder="Write amounts, reminders, or tax notes here..."></textarea>
+      <div class="floating-notes-foot">
+        <span id="toolsNotesStatus" class="muted-sm" data-i18n="toolsNotesSavedHint">Saved locally</span>
+        <div class="btn-row" style="gap:6px">
+          <button type="button" id="btnNotesClear" class="btn-secondary" style="padding:5px 10px; font-size:12px" data-i18n="toolsNotesClearBtn">Clear</button>
+          <button type="button" id="btnNotesCopy" class="btn-primary" style="padding:5px 10px; font-size:12px" data-i18n="toolsNotesCopyBtn">📋 Copy</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Floating Non-Blocking Amount / Mileage Adder Window (Per-Profile + Save to Vault) -->
+  <div id="floatingAdderWin" class="floating-tool-win floating-adder-win hidden" role="dialog" aria-label="Amount Adder">
+    <div id="floatingAdderHeader" class="floating-tool-head">
+      <span class="floating-tool-title" data-i18n="toolsAdderTitle">🧾 Amount / Mileage Adder</span>
+      <div class="floating-tool-win-btns">
+        <button type="button" id="btnAdderMinimize" class="btn-ghost-sm" data-title-i18n="tipMinimize" title="Minimize" aria-label="Minimize">―</button>
+        <button type="button" id="btnAdderClose" class="btn-ghost-sm" data-title-i18n="tipClose" title="Close" aria-label="Close">✕</button>
+      </div>
+    </div>
+    <div class="floating-tool-body">
+      <div class="adder-input-row">
+        <input type="text" id="adderDescInput" class="input-ctrl" style="flex:1; padding:6px 8px; font-size:12.5px" data-i18n-placeholder="toolsAdderDescPlaceholder" placeholder="Description (optional)..." />
+        <input type="number" step="0.01" id="adderAmountInput" class="input-ctrl mono" style="width:98px; padding:6px 8px; font-size:12.5px" placeholder="0.00" />
+        <button type="button" id="btnAdderAdd" class="btn-primary" style="padding:6px 11px; font-size:12.5px">+</button>
+      </div>
+      <div class="adder-mileage-bar">
+        <label class="chk-inline" style="font-size:12px; gap:5px">
+          <input type="checkbox" id="adderMileageChk" />
+          <span data-i18n="toolsAdderMileageLbl">Multiply by rate:</span>
+        </label>
+        <input type="number" step="0.001" id="adderRateInput" class="input-ctrl mono" style="width:74px; padding:3px 6px; font-size:12px" value="0.70" />
+      </div>
+      <div id="adderList" class="adder-list"></div>
+      <div class="adder-total-bar">
+        <span data-i18n="toolsAdderTotalLbl">Total:</span>
+        <strong id="adderTotalVal" class="mono" style="font-size:16px">$0.00</strong>
+      </div>
+      <div class="floating-notes-foot">
+        <button type="button" id="btnAdderClear" class="btn-secondary" style="padding:5px 10px; font-size:12px" data-i18n="toolsNotesClearBtn">Clear</button>
+        <div class="btn-row" style="gap:6px">
+          <button type="button" id="btnAdderCopy" class="btn-secondary" style="padding:5px 10px; font-size:12px" data-i18n="toolsAdderCopyBtn">📋 Copy Total</button>
+          <button type="button" id="btnAdderSaveVault" class="btn-primary" style="padding:5px 11px; font-size:12px" data-i18n="toolsNotesSaveVaultBtn">💾 Save to Vault</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Floating Non-Blocking Days & Months Calculator Window -->
+  <div id="floatingDatesWin" class="floating-tool-win floating-dates-win hidden" role="dialog" aria-label="Days and Months Calculator">
+    <div id="floatingDatesHeader" class="floating-tool-head">
+      <span class="floating-tool-title" data-i18n="toolsDatesTitle">📅 Days &amp; Months</span>
+      <div class="floating-tool-win-btns">
+        <button type="button" id="btnDatesMinimize" class="btn-ghost-sm" data-title-i18n="tipMinimize" title="Minimize" aria-label="Minimize">―</button>
+        <button type="button" id="btnDatesClose" class="btn-ghost-sm" data-title-i18n="tipClose" title="Close" aria-label="Close">✕</button>
+      </div>
+    </div>
+    <div class="floating-tool-body">
+      <div class="dates-grid">
+        <div>
+          <label class="field-label-sm" data-i18n="toolsDatesStartLbl">Start Date</label>
+          <input type="date" id="toolsDateStart" class="input-ctrl" value="2026-01-01" />
+        </div>
+        <div>
+          <label class="field-label-sm" data-i18n="toolsDatesEndLbl">End Date</label>
+          <input type="date" id="toolsDateEnd" class="input-ctrl" value="2026-12-31" />
+        </div>
+      </div>
+      <div class="dates-result-box">
+        <div class="dates-stat"><span data-i18n="toolsDatesDaysLbl">Days (inclusive):</span> <strong id="toolsDatesDaysVal" class="mono">365</strong></div>
+        <div class="dates-stat"><span data-i18n="toolsDatesMonthsLbl">Approx. full months:</span> <strong id="toolsDatesMonthsVal" class="mono">12</strong></div>
+        <div id="toolsDatesHalfYearBadge" class="pill parsed" style="margin-top:6px; text-align:center"></div>
+      </div>
+      <div class="btn-row" style="justify-content:flex-end">
+        <button type="button" id="btnDatesCopyDays" class="btn-secondary" style="padding:5px 11px; font-size:12px" data-i18n="toolsDatesCopyBtn">📋 Copy Days</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Floating Non-Blocking Format Validator Window (Zero Storage) -->
+  <div id="floatingValidatorWin" class="floating-tool-win floating-validator-win hidden" role="dialog" aria-label="Format Validator">
+    <div id="floatingValidatorHeader" class="floating-tool-head">
+      <span class="floating-tool-title" data-i18n="toolsValTitle">🏦 Format Check (Zero Storage)</span>
+      <div class="floating-tool-win-btns">
+        <button type="button" id="btnValMinimize" class="btn-ghost-sm" data-title-i18n="tipMinimize" title="Minimize" aria-label="Minimize">―</button>
+        <button type="button" id="btnValClose" class="btn-ghost-sm" data-title-i18n="tipClose" title="Close" aria-label="Close">✕</button>
+      </div>
+    </div>
+    <div class="floating-tool-body">
+      <select id="toolsValType" class="input-ctrl" style="font-size:12.5px">
+        <option value="routing" data-i18n="toolsValOptRouting">Bank Routing # (ABA 9 digits)</option>
+        <option value="ssn" data-i18n="toolsValOptSsn">SSN (9 digits)</option>
+        <option value="itin" data-i18n="toolsValOptItin">ITIN (9 digits)</option>
+        <option value="ein" data-i18n="toolsValOptEin">EIN (9 digits)</option>
+      </select>
+      <input type="text" id="toolsValInput" class="input-ctrl mono" autocomplete="off" data-i18n-placeholder="toolsValPlaceholder" placeholder="Enter 9-digit number..." />
+      <div id="toolsValResult" class="alert-box alert-note" style="margin:0; font-size:12.5px" data-i18n="toolsValHint">Checks format locally in memory only (never saved).</div>
+      <div class="btn-row" style="justify-content:flex-end">
+        <button type="button" id="btnValClear" class="btn-secondary" style="padding:5px 11px; font-size:12px" data-i18n="toolsNotesClearBtn">Clear</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Floating Non-Blocking Missing Docs Checklist Window (Per-Profile) -->
+  <div id="floatingPendingWin" class="floating-tool-win floating-pending-win hidden" role="dialog" aria-label="Missing Docs Checklist">
+    <div id="floatingPendingHeader" class="floating-tool-head">
+      <span class="floating-tool-title" data-i18n="toolsPendingTitle">✅ Missing Docs (Profile)</span>
+      <div class="floating-tool-win-btns">
+        <button type="button" id="btnPendingMinimize" class="btn-ghost-sm" data-title-i18n="tipMinimize" title="Minimize" aria-label="Minimize">―</button>
+        <button type="button" id="btnPendingClose" class="btn-ghost-sm" data-title-i18n="tipClose" title="Close" aria-label="Close">✕</button>
+      </div>
+    </div>
+    <div class="floating-tool-body">
+      <div id="pendingToolList" class="pending-tool-list"></div>
+      <div class="adder-input-row">
+        <input type="text" id="pendingCustomInput" class="input-ctrl" style="flex:1; padding:6px 8px; font-size:12.5px" data-i18n-placeholder="toolsPendingCustomPlaceholder" placeholder="Add custom pending item..." />
+        <button type="button" id="btnPendingAddCustom" class="btn-primary" style="padding:6px 11px; font-size:12.5px">+</button>
+      </div>
+      <div class="floating-notes-foot">
+        <button type="button" id="btnPendingClear" class="btn-secondary" style="padding:5px 10px; font-size:12px" data-i18n="toolsNotesClearBtn">Clear</button>
+        <button type="button" id="btnPendingCopy" class="btn-primary" style="padding:5px 11px; font-size:12px" data-i18n="toolsPendingCopyBtn">📋 Copy Missing List</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Floating Non-Blocking TextoDocx Document Studio (White Paper + Side Rail + Single Format Strip) -->
+  <div id="floatingTextoDocxWin" class="floating-tool-win floating-textodocx-win hidden" role="dialog" aria-label="TextoDocx Studio">
+    <!-- Top Window Bar -->
+    <div id="floatingTextoDocxHeader" class="floating-tool-head tdx-head">
+      <div class="btn-row" style="gap:8px; flex-wrap:nowrap; min-width:0; flex:1">
+        <span class="floating-tool-title">📄 TextoDocx</span>
+        <input type="text" id="tdxDocTitle" class="tdx-head-title-input" data-i18n-placeholder="tdxTitlePlaceholder" placeholder="Untitled Document..." />
+      </div>
+      <div class="floating-tool-win-btns">
+        <button type="button" id="btnTdxNewDoc" class="btn-ghost-sm" data-i18n="tdxNewBtn">New</button>
+        <button type="button" id="btnTdxExportDocx" class="btn-secondary" style="padding:4px 9px; font-size:11.5px" data-i18n="tdxExportDocxBtn">.DOCX</button>
+        <button type="button" id="btnTdxExportPdf" class="btn-secondary" style="padding:4px 9px; font-size:11.5px" data-i18n="tdxExportPdfBtn">.PDF</button>
+        <button type="button" id="btnTdxSaveVault" class="btn-primary" style="padding:4px 10px; font-size:11.5px" data-i18n="tdxSaveVaultBtn">💾 Vault</button>
+        <button type="button" id="btnTdxMinimize" class="btn-ghost-sm" data-title-i18n="tipMinimize" title="Minimize" aria-label="Minimize">―</button>
+        <button type="button" id="btnTdxFullscreen" class="btn-ghost-sm" data-title-i18n="tipMaximize" title="Maximize / Full Screen" aria-label="Full Screen">⛶</button>
+        <button type="button" id="btnTdxClose" class="btn-ghost-sm" data-title-i18n="tipClose" title="Close" aria-label="Close">✕</button>
+      </div>
+    </div>
+
+    <!-- Compact Single-Row Format Strip -->
+    <div id="tdxToolbar" class="tdx-toolbar">
+      <div class="tdx-tb-group">
+        <button type="button" class="tdx-tb-btn" id="btnTdxUndo" data-title-i18n="tdxTipUndo" title="Undo (Ctrl+Z)" aria-label="Undo">↶</button>
+        <button type="button" class="tdx-tb-btn" id="btnTdxRedo" data-title-i18n="tdxTipRedo" title="Redo (Ctrl+Y)" aria-label="Redo">↷</button>
+      </div>
+
+      <span class="tdx-tb-sep"></span>
+
+      <div class="tdx-tb-group">
+        <select id="tdxFontSelect" class="input-ctrl tdx-tb-sel" aria-label="Font Family">
+          <option value="Arial" selected>Arial</option>
+          <option value="Calibri">Calibri</option>
+          <option value="Georgia">Georgia</option>
+          <option value="Times New Roman">Times New Roman</option>
+        </select>
+        <select id="tdxSizeSelect" class="input-ctrl tdx-tb-sel tdx-tb-size" aria-label="Font Size">
+          <option value="10">10</option>
+          <option value="11" selected>11</option>
+          <option value="12">12</option>
+          <option value="14">14</option>
+          <option value="16">16</option>
+          <option value="18">18</option>
+          <option value="20">20</option>
+          <option value="24">24</option>
+        </select>
+      </div>
+
+      <span class="tdx-tb-sep"></span>
+
+      <div class="tdx-tb-group">
+        <button type="button" class="tdx-tb-btn" data-tdx-cmd="bold" data-title-i18n="tdxTipBold" title="Bold"><b>B</b></button>
+        <button type="button" class="tdx-tb-btn" data-tdx-cmd="italic" data-title-i18n="tdxTipItalic" title="Italic"><i>I</i></button>
+        <button type="button" class="tdx-tb-btn" data-tdx-cmd="underline" data-title-i18n="tdxTipUnderline" title="Underline"><u>U</u></button>
+        <button type="button" class="tdx-tb-btn" id="btnTdxLinkToggle" data-title-i18n="tdxTipLink" title="Insert Link">🔗</button>
+      </div>
+
+      <span class="tdx-tb-sep"></span>
+
+      <div class="tdx-tb-group">
+        <button type="button" class="tdx-tb-btn" data-tdx-align-active="left" data-title-i18n="tdxTipAlignLeft" title="Align Left">◧</button>
+        <button type="button" class="tdx-tb-btn" data-tdx-align-active="center" data-title-i18n="tdxTipAlignCenter" title="Center">◫</button>
+        <button type="button" class="tdx-tb-btn" data-tdx-align-active="right" data-title-i18n="tdxTipAlignRight" title="Align Right">◨</button>
+        <button type="button" class="tdx-tb-btn" data-tdx-align-active="justify" data-title-i18n="tdxTipAlignJustify" title="Justify">≡</button>
+      </div>
+
+      <span class="tdx-tb-sep"></span>
+
+      <div class="tdx-tb-group">
+        <button type="button" class="tdx-tb-btn" data-tdx-style="ul" data-title-i18n="tdxTipUl" title="Bulleted List">•≡</button>
+        <button type="button" class="tdx-tb-btn" data-tdx-style="ol" data-title-i18n="tdxTipOl" title="Numbered List">1.</button>
+        <select id="tdxSpacingSelect" class="input-ctrl tdx-tb-sel" aria-label="Line Spacing">
+          <option value="compact" data-i18n="tdxSpaceCompact">Compact</option>
+          <option value="normal" selected data-i18n="tdxSpaceNormal">Normal</option>
+          <option value="relaxed" data-i18n="tdxSpaceRelaxed">Relaxed</option>
+        </select>
+      </div>
+
+      <span class="tdx-tb-sep"></span>
+
+      <!-- Crisp White Style Preview Tiles -->
+      <div class="tdx-style-cards" role="group" aria-label="Paragraph Styles">
+        <button type="button" class="tdx-style-card" data-tdx-style="paragraph" data-i18n="tdxStyleNormal">Normal</button>
+        <button type="button" class="tdx-style-card tdx-sc-h1" data-tdx-style="h1" data-i18n="tdxStyleH1">Title 1</button>
+        <button type="button" class="tdx-style-card tdx-sc-h2" data-tdx-style="h2" data-i18n="tdxStyleH2">Title 2</button>
+        <button type="button" class="tdx-style-card tdx-sc-sub" data-tdx-style="subtitle" data-i18n="tdxStyleSub">Subtitle</button>
+        <button type="button" class="tdx-style-card tdx-sc-quote" data-tdx-style="quote" data-i18n="tdxStyleQuote">Quote</button>
+      </div>
+    </div>
+
+    <!-- Inline Non-Blocking Link Popover (replaces window.prompt) -->
+    <div id="tdxLinkBar" class="tdx-link-bar hidden">
+      <span style="font-size:12px; font-weight:600" data-i18n="tdxLinkUrlLbl">Link URL:</span>
+      <input type="text" id="tdxLinkInput" class="input-ctrl" style="flex:1; padding:4px 8px; font-size:12px" placeholder="https://www.irs.gov" />
+      <button type="button" id="btnTdxLinkApply" class="btn-primary" style="padding:4px 10px; font-size:12px" data-i18n="tdxLinkApplyBtn">Apply</button>
+      <button type="button" id="btnTdxLinkCancel" class="btn-ghost-sm" data-title-i18n="tipClose" title="Close" aria-label="Close">✕</button>
+    </div>
+
+    <div class="tdx-studio-body">
+      <!-- Left Structure Rail & Block Palette -->
+      <aside class="tdx-rail">
+        <div class="tdx-rail-sec">
+          <div class="tdx-rail-label" data-i18n="tdxAddBlockLbl">+ Insert Block</div>
+          <div class="tdx-palette">
+            <button type="button" class="tdx-pal-btn" data-tdx-add="paragraph" data-i18n="tdxBlkText">Text</button>
+            <button type="button" class="tdx-pal-btn" data-tdx-add="h1" data-i18n="tdxStyleH1">Title 1</button>
+            <button type="button" class="tdx-pal-btn" data-tdx-add="h2" data-i18n="tdxStyleH2">Title 2</button>
+            <button type="button" class="tdx-pal-btn" data-tdx-add="subtitle" data-i18n="tdxBlkSub">Sub</button>
+            <button type="button" class="tdx-pal-btn" data-tdx-add="ul">• List</button>
+            <button type="button" class="tdx-pal-btn" data-tdx-add="ol">1. List</button>
+            <button type="button" class="tdx-pal-btn" data-tdx-add="quote" data-i18n="tdxBlkQuote">Quote</button>
+            <button type="button" class="tdx-pal-btn" data-tdx-add="table" data-i18n="tdxBlkTable">Table</button>
+            <button type="button" class="tdx-pal-btn" style="grid-column:span 2" data-tdx-add="image" data-i18n="tdxBlkImg">🖼 Image (PNG/JPG)</button>
+          </div>
+        </div>
+        <div class="tdx-rail-sec" style="flex:1; min-height:0; display:flex; flex-direction:column">
+          <div class="tdx-rail-label" data-i18n="tdxOutlineLbl">Document Structure</div>
+          <div id="tdxOutline" class="tdx-outline"></div>
+        </div>
+      </aside>
+
+      <!-- Center Desk Backdrop + Crisp White Letter Paper Sheet -->
+      <div class="tdx-desk" id="tdxDesk">
+        <div id="tdxSpellPopover" class="tdx-spell-popover hidden">
+          <div class="tdx-spell-head">
+            <strong data-i18n="tdxSpellPanelTitle">Spelling Corrections</strong>
+            <div class="btn-row" style="gap:6px">
+              <button type="button" id="btnTdxFixAll" class="btn-primary hidden" style="padding:3px 9px; font-size:11.5px" data-i18n="tdxSpellFixAllBtn">✨ Fix All</button>
+              <button type="button" id="btnTdxSpellClose" class="btn-ghost-sm" data-title-i18n="tipClose" title="Close" aria-label="Close">✕</button>
+            </div>
+          </div>
+          <div id="tdxSpellList" class="tdx-spell-list"></div>
+        </div>
+
+        <div class="tdx-page-scaler" id="tdxPageScaler">
+          <div class="tdx-page" id="tdxCanvas" data-spacing="normal">
+            <div id="tdxBlocks" class="tdx-blocks"></div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Bottom Status Bar (Word Count | Language | Spellcheck | Zoom) -->
+    <div class="tdx-statusbar">
+      <div class="tdx-status-left">
+        <span id="tdxWordCount">0 words</span>
+        <span class="tdx-status-dot">•</span>
+        <span id="tdxBlockCount">1 block</span>
+      </div>
+      <div class="tdx-status-right">
+        <div class="tdx-lang-seg" role="group" aria-label="Document Language">
+          <button type="button" id="btnTdxLangEs" class="tdx-pill-btn active" data-tdx-lang="es" data-title-i18n="tdxTipLangEs" title="Spanish spelling dictionary (ES)">ES</button>
+          <button type="button" id="btnTdxLangEn" class="tdx-pill-btn" data-tdx-lang="en" data-title-i18n="tdxTipLangEn" title="English spelling dictionary (EN)">EN</button>
+        </div>
+        <button type="button" id="btnTdxSpellToggle" class="tdx-pill-btn tdx-spell-pill tip-up tip-right" data-tooltip-i18n="tdxSpellTip" data-title-i18n="tdxSpellTip" title="ES/EN Spellcheck &amp; Corrections">🔍 <span id="tdxSpellCount">0</span></button>
+        <div class="tdx-zoom-ctrl">
+          <button type="button" id="btnTdxZoomOut" class="tdx-mini-btn" data-title-i18n="tipZoomOut" title="Zoom out" aria-label="Zoom out">−</button>
+          <span id="tdxZoomLbl" class="mono">100%</span>
+          <button type="button" id="btnTdxZoomIn" class="tdx-mini-btn" data-title-i18n="tipZoomIn" title="Zoom in" aria-label="Zoom in">+</button>
+        </div>
+      </div>
+    </div>
+    <input type="file" id="tdxImagePicker" accept="image/png,image/jpeg,image/webp" style="position:fixed;left:-9999px;opacity:0" />
   </div>
 
   <!-- FLOATING IN-APP PDF VIEWER (Non-blocking, Draggable, Resizable, Side-by-Side Dockable) -->
@@ -1601,23 +1898,23 @@
         <span id="floatingPdfFilename" class="floating-pdf-name" data-i18n="pdfViewerTitle">PDF Viewer</span>
       </div>
       <div class="floating-pdf-win-btns">
-        <button type="button" id="btnPdfDockToggle" class="btn-ghost-sm" title="Dock Side-by-Side / Float" data-i18n="pdfDockBtn">◧ Dock</button>
-        <button type="button" id="btnPdfMinimize" class="btn-ghost-sm" title="Minimize" aria-label="Minimize">―</button>
-        <button type="button" id="btnPdfFullscreen" class="btn-ghost-sm" title="Full Screen" aria-label="Full Screen">⛶</button>
-        <button type="button" id="btnPdfClose" class="btn-ghost-sm" title="Close" aria-label="Close">✕</button>
+        <button type="button" id="btnPdfDockToggle" class="btn-ghost-sm" data-title-i18n="tipDockPdf" title="Dock Side-by-Side / Float" data-i18n="pdfDockBtn">◧ Dock</button>
+        <button type="button" id="btnPdfMinimize" class="btn-ghost-sm" data-title-i18n="tipMinimize" title="Minimize" aria-label="Minimize">―</button>
+        <button type="button" id="btnPdfFullscreen" class="btn-ghost-sm" data-title-i18n="tipMaximize" title="Full Screen" aria-label="Full Screen">⛶</button>
+        <button type="button" id="btnPdfClose" class="btn-ghost-sm" data-title-i18n="tipClose" title="Close" aria-label="Close">✕</button>
       </div>
     </div>
     <div id="floatingPdfToolbar" class="floating-pdf-toolbar">
       <select id="floatingPdfDocSelect" class="input-ctrl floating-pdf-doc-sel" aria-label="Select PDF document"></select>
       <div class="floating-pdf-ctrl-group">
-        <button type="button" id="btnPdfPrevPage" class="btn-secondary" style="padding:4px 8px;font-size:12px" aria-label="Previous page">◀</button>
+        <button type="button" id="btnPdfPrevPage" class="btn-secondary" style="padding:4px 8px;font-size:12px" data-title-i18n="tipPrevPage" title="Previous page" aria-label="Previous page">◀</button>
         <span id="floatingPdfPageLbl" class="mono" style="font-size:12px;min-width:44px;text-align:center">1 / 1</span>
-        <button type="button" id="btnPdfNextPage" class="btn-secondary" style="padding:4px 8px;font-size:12px" aria-label="Next page">▶</button>
+        <button type="button" id="btnPdfNextPage" class="btn-secondary" style="padding:4px 8px;font-size:12px" data-title-i18n="tipNextPage" title="Next page" aria-label="Next page">▶</button>
       </div>
       <div class="floating-pdf-ctrl-group">
-        <button type="button" id="btnPdfZoomOut" class="btn-secondary" style="padding:4px 8px;font-size:12px" aria-label="Zoom out">−</button>
+        <button type="button" id="btnPdfZoomOut" class="btn-secondary" style="padding:4px 8px;font-size:12px" data-title-i18n="tipZoomOut" title="Zoom out" aria-label="Zoom out">−</button>
         <span id="floatingPdfZoomLbl" class="mono" style="font-size:12px;min-width:42px;text-align:center">100%</span>
-        <button type="button" id="btnPdfZoomIn" class="btn-secondary" style="padding:4px 8px;font-size:12px" aria-label="Zoom in">+</button>
+        <button type="button" id="btnPdfZoomIn" class="btn-secondary" style="padding:4px 8px;font-size:12px" data-title-i18n="tipZoomIn" title="Zoom in" aria-label="Zoom in">+</button>
         <div class="floating-pdf-mode-seg" role="group" aria-label="PDF Cursor Tool">
           <button type="button" id="btnPdfModePan" class="pdf-mode-btn" data-i18n="pdfModePanBtn" data-tooltip-i18n="tipPdfModePan">✋ Move</button>
           <button type="button" id="btnPdfModeSelect" class="pdf-mode-btn active" data-i18n="pdfModeSelectBtn" data-tooltip-i18n="tipPdfModeSelect">🔤 Select</button>

@@ -6,10 +6,10 @@ import sys
 from pathlib import Path
 
 APP_NAME = "TaxPrep 2026"
-APP_VERSION = "1.3.25"
-APP_RELEASE_DATE = "2026-12-14"
-APP_RELEASE_NOTES_EN = "Built-in Tools (Basic Calculator & local Quick Notes), delete confirmation dialogs for profiles, Vault PDFs, and form entries, plus Modern Flat UI with tactile button microinteractions."
-APP_RELEASE_NOTES_ES = "Herramientas integradas (Calculadora básica y Notas rápidas locales), ventanas de confirmación al borrar perfiles, PDFs de Bóveda o registros de formularios, e interfaz plana moderna con microinteracciones táctiles."
+APP_VERSION = "1.3.26"
+APP_RELEASE_DATE = "2026-12-15"
+APP_RELEASE_NOTES_EN = "Independent floating Tools menu (Calculator with history, per-profile Notes, Amount/Mileage Adder, Days & Months Calculator, Format Validator, Missing Docs Checklist, and TextoDocx studio with offline ES/EN spellcheck and .docx/.pdf/Vault export) plus full QA hardening."
+APP_RELEASE_NOTES_ES = "Menú de Herramientas flotantes simultáneas (Calculadora con historial, Bloc de Notas por perfil, Sumadora de Montos/Millas, Días y Meses, Validador Routing/SSN/EIN, Documentos Pendientes y editor TextoDocx con corrector ES/EN offline y exportación .docx/.pdf/Bóveda) más auditoría QA completa."
 MICROSOFT_STORE_URL = "https://apps.microsoft.com/detail/9P1TG0PH7JL8"
 APP_PUBLISHER = "Bastidas TaxPrep Local"
 APP_COPYRIGHT = "© 2026 Bastidas TaxPrep Local. All rights reserved."

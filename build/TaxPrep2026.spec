@@ -16,7 +16,15 @@ hiddenimports = [
     "pythonnet",
     "clr_loader",
     "pymupdf",
+    "spellchecker",
 ]
+
+import spellchecker as _sc_pkg
+_sc_res = Path(_sc_pkg.__file__).resolve().parent / "resources"
+for _lang_gz in ("en.json.gz", "es.json.gz"):
+    _gz_path = _sc_res / _lang_gz
+    if _gz_path.exists():
+        datas.append((str(_gz_path), "spellchecker/resources"))
 
 for pkg in ("webview", "pymupdf"):
     p_datas, p_bins, p_hidden = collect_all(pkg)

@@ -63,6 +63,11 @@ from app.engine.models import (
     W2Entry,
 )
 from app.pdf.filler import FormKind, generate_all_packet_pdf, generate_form_pdf
+from app.pdf.textodocx_export import (
+    check_textodocx_spelling,
+    generate_textodocx_docx,
+    generate_textodocx_pdf,
+)
 from app.pdf.waiver import generate_waiver_pdf
 from app.storage.db import TaxDatabase
 
@@ -911,19 +916,21 @@ class TaxPrepApi:
         return_id: str,
         src_pdf: Path,
         display_filename: str,
+        doc_type: str = "FORM-1040",
+        parse_status: str = "generated_1040",
     ) -> dict[str, Any]:
-        """Store a generated Form 1040 PDF copy inside the active profile's Vault."""
+        """Store a generated PDF copy inside the active profile's Vault."""
         stored = store_file_in_vault(src_pdf, return_id)
         return self.db.add_document_record(
             doc_id=stored.file_id,
             return_id=return_id,
-            doc_type="FORM-1040",
+            doc_type=doc_type,
             original_filename=display_filename,
             stored_path=stored.stored_path,
             mime_type="application/pdf",
             size_bytes=stored.size_bytes,
             sha256=stored.sha256,
-            parse_status="generated_1040",
+            parse_status=parse_status,
             extracted_fields={},
         )
 
@@ -974,6 +981,191 @@ class TaxPrepApi:
             "document": doc_rec,
             "documents": self.db.list_documents(return_id),
         }
+
+    def save_note_to_vault(self, return_id: str, title: str = "", body: str = "") -> dict[str, Any]:
+        """Render a user note as a UTF-8 PDF and store it strictly inside the active profile's Vault."""
+        self._require_unlocked()
+        rec = self.db.get_return(return_id)
+        if not rec:
+            raise KeyError("Return not found")
+        clean_body = (body or "").strip()
+        if not clean_body:
+            raise ValueError("Note text cannot be empty.")
+        inp = TaxReturnInput.from_dict(rec["input"])
+        clean_title = (title or "").strip()
+        now_local = datetime.now()
+        stamp = now_local.strftime("%Y-%m-%d_%H%M")
+        safe_title = "".join(c if c.isalnum() or c in "-_" else "_" for c in clean_title).strip("_")
+        out_name = f"Note_{safe_title}_{stamp}.pdf" if safe_title else f"Note_{stamp}.pdf"
+        display_title = clean_title or f"TaxPrep Note ({now_local.strftime('%Y-%m-%d %H:%M')})"
+
+        import textwrap
+        lines: list[str] = []
+        for raw_line in clean_body.splitlines():
+            wrapped = textwrap.wrap(raw_line, width=84) if raw_line.strip() else [""]
+            lines.extend(wrapped)
+
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            tmp_pdf = Path(tmp_dir) / out_name
+            pdf_doc = pymupdf.open()
+            page = pdf_doc.new_page(width=612, height=792)
+            y = 54.0
+            page.insert_text((48, y), display_title, fontsize=15, fontname="helv", color=(0.08, 0.22, 0.55))
+            y += 18
+            meta_line = f"Profile: {inp.profile_name} ({inp.tax_year})  |  {now_local.strftime('%Y-%m-%d %H:%M')}"
+            page.insert_text((48, y), meta_line, fontsize=9.5, fontname="helv", color=(0.35, 0.42, 0.52))
+            y += 10
+            page.draw_line((48, y), (564, y), color=(0.78, 0.83, 0.9), width=0.8)
+            y += 22
+            for line in lines:
+                if y > 744:
+                    page = pdf_doc.new_page(width=612, height=792)
+                    y = 54.0
+                page.insert_text((48, y), line, fontsize=11, fontname="helv", color=(0.08, 0.12, 0.2))
+                y += 15.5
+            pdf_doc.save(str(tmp_pdf))
+            pdf_doc.close()
+            doc_rec = self._store_generated_pdf_in_vault(
+                return_id, tmp_pdf, out_name, doc_type="NOTE", parse_status="reference"
+            )
+
+        return {
+            "saved": True,
+            "profile_name": inp.profile_name,
+            "document": doc_rec,
+            "documents": self.db.list_documents(return_id),
+        }
+
+    def _resolve_textodocx_dest(
+        self,
+        return_id: str,
+        doc_model: dict[str, Any],
+        ext: str,
+        file_filter: str,
+        prompt_save_dialog: bool,
+    ) -> tuple[TaxReturnInput, Optional[Path]]:
+        rec = self.db.get_return(return_id)
+        if not rec:
+            raise KeyError("Return not found")
+        inp = TaxReturnInput.from_dict(rec["input"])
+        raw_title = str((doc_model or {}).get("title") or "TextoDocx_Document").strip()
+        safe_title = "".join(c if c.isalnum() or c in "-_" else "_" for c in raw_title).strip("_") or "TextoDocx_Document"
+        default_name = f"{safe_title}.{ext}"
+        if prompt_save_dialog and self._window:
+            dest_choice = self._window.create_file_dialog(
+                webview.FileDialog.SAVE,
+                directory=str(get_exports_dir()),
+                save_filename=default_name,
+                file_types=(file_filter,),
+            )
+            if not dest_choice:
+                return inp, None
+            chosen = dest_choice[0] if isinstance(dest_choice, (list, tuple)) else dest_choice
+            out_path = Path(str(chosen))
+            if out_path.suffix.lower() != f".{ext}":
+                out_path = out_path.with_suffix(f".{ext}")
+            return inp, out_path
+        return inp, get_exports_dir() / default_name
+
+    def export_textodocx_docx(
+        self,
+        return_id: str,
+        doc_model: dict[str, Any],
+        prompt_save_dialog: bool = True,
+    ) -> dict[str, Any]:
+        """Export a TextoDocx structured document model to a local .docx file."""
+        self._require_unlocked()
+        _, out_path = self._resolve_textodocx_dest(
+            return_id, doc_model, "docx", "Word Document (*.docx)", prompt_save_dialog
+        )
+        if out_path is None:
+            return {"cancelled": True}
+        saved = generate_textodocx_docx(doc_model or {}, out_path)
+        return {"cancelled": False, "path": str(saved), "filename": saved.name}
+
+    def export_textodocx_pdf(
+        self,
+        return_id: str,
+        doc_model: dict[str, Any],
+        prompt_save_dialog: bool = True,
+    ) -> dict[str, Any]:
+        """Export a TextoDocx structured document model to a local .pdf file."""
+        self._require_unlocked()
+        _, out_path = self._resolve_textodocx_dest(
+            return_id, doc_model, "pdf", "PDF Document (*.pdf)", prompt_save_dialog
+        )
+        if out_path is None:
+            return {"cancelled": True}
+        saved = generate_textodocx_pdf(doc_model or {}, out_path)
+        return {"cancelled": False, "path": str(saved), "filename": saved.name}
+
+    def save_textodocx_to_vault(
+        self,
+        return_id: str,
+        doc_model: dict[str, Any],
+    ) -> dict[str, Any]:
+        """Render a TextoDocx document as PDF and store it strictly inside the active profile's Vault."""
+        self._require_unlocked()
+        rec = self.db.get_return(return_id)
+        if not rec:
+            raise KeyError("Return not found")
+        inp = TaxReturnInput.from_dict(rec["input"])
+        raw_title = str((doc_model or {}).get("title") or "TextoDocx").strip()
+        safe_title = "".join(c if c.isalnum() or c in "-_" else "_" for c in raw_title).strip("_") or "TextoDocx"
+        stamp = datetime.now().strftime("%Y-%m-%d_%H%M")
+        out_name = f"TextoDocx_{safe_title}_{stamp}.pdf"
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            tmp_pdf = Path(tmp_dir) / out_name
+            generate_textodocx_pdf(doc_model or {}, tmp_pdf)
+            doc_rec = self._store_generated_pdf_in_vault(
+                return_id, tmp_pdf, out_name, doc_type="TEXTODOCX", parse_status="reference"
+            )
+        return {
+            "saved": True,
+            "profile_name": inp.profile_name,
+            "document": doc_rec,
+            "documents": self.db.list_documents(return_id),
+        }
+
+    def pick_textodocx_image(self, image_path: str = "") -> dict[str, Any]:
+        """Open native Windows file dialog to pick a PNG/JPG/WEBP image for TextoDocx (100% local)."""
+        self._require_unlocked()
+        chosen_path: Optional[Path] = None
+        if image_path:
+            chosen_path = Path(image_path)
+        elif self._window:
+            res = self._window.create_file_dialog(
+                webview.FileDialog.OPEN,
+                allow_multiple=False,
+                file_types=("Image Files (*.png;*.jpg;*.jpeg;*.webp)",),
+            )
+            if not res:
+                return {"cancelled": True}
+            raw_choice = res[0] if isinstance(res, (list, tuple)) else res
+            chosen_path = Path(str(raw_choice))
+        else:
+            return {"cancelled": True}
+
+        if not chosen_path.exists() or not chosen_path.is_file():
+            raise FileNotFoundError("Selected image file not found.")
+        ext = chosen_path.suffix.lower().lstrip(".")
+        mime = {"png": "image/png", "jpg": "image/jpeg", "jpeg": "image/jpeg", "webp": "image/webp"}.get(ext, "image/png")
+        b64 = base64.b64encode(chosen_path.read_bytes()).decode("ascii")
+        return {
+            "cancelled": False,
+            "src": f"data:{mime};base64,{b64}",
+            "alt": chosen_path.name,
+        }
+
+    def spellcheck_textodocx(
+        self,
+        doc_model: dict[str, Any],
+        lang: str = "",
+        ignored_words: Optional[list[str]] = None,
+    ) -> dict[str, Any]:
+        """Run 100% offline ES/EN spellchecking on a TextoDocx structured document."""
+        self._require_unlocked()
+        return check_textodocx_spelling(doc_model or {}, lang=(lang or None), ignored_words=ignored_words)
 
     def export_waiver_pdf(
         self,

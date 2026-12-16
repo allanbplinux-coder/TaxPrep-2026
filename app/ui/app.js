@@ -20,8 +20,8 @@
     theme: "light",
     termsAccepted: true,
     lastBootPayload: null,
-    appVersion: "1.3.25",
-    appReleaseDate: "2026-12-14",
+    appVersion: "1.3.26",
+    appReleaseDate: "2026-12-15",
     appReleaseNotesEn: "",
     appReleaseNotesEs: "",
     storeUrl: "https://apps.microsoft.com/detail/9P1TG0PH7JL8",
@@ -85,6 +85,50 @@
       el.classList.add("hidden");
       toastTimer = null;
     }, 3200);
+  }
+
+  async function copyTextReliable(text) {
+    const str = String(text ?? "");
+    let ok = false;
+    try {
+      if (window.pywebview && window.pywebview.api && window.pywebview.api.set_clipboard_text) {
+        const res = await window.pywebview.api.set_clipboard_text(str);
+        if (res && res.ok) ok = true;
+      }
+    } catch (_) {}
+    try {
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        await navigator.clipboard.writeText(str);
+        ok = true;
+      }
+    } catch (_) {}
+    return ok;
+  }
+
+  function hideAllFloatingTools() {
+    [
+      "toolsMenu",
+      "floatingCalcWin",
+      "floatingNotesWin",
+      "floatingAdderWin",
+      "floatingDatesWin",
+      "floatingValidatorWin",
+      "floatingPendingWin",
+      "floatingTextoDocxWin",
+    ].forEach((id) => document.getElementById(id)?.classList.add("hidden"));
+    document.getElementById("btnOpenTools")?.setAttribute("aria-expanded", "false");
+  }
+
+  function clearProfileToolsStorage(returnId) {
+    if (!returnId) return;
+    [
+      `taxprep_quick_notes_${returnId}`,
+      `taxprep_adder_${returnId}`,
+      `taxprep_pending_${returnId}`,
+      `taxprep_textodocx_${returnId}`,
+    ].forEach((k) => {
+      try { localStorage.removeItem(k); } catch (_) {}
+    });
   }
 
   let pendingConfirmDeleteAction = null;
@@ -266,6 +310,12 @@
     document.querySelectorAll("[data-tooltip-i18n]").forEach((el) => {
       el.setAttribute("data-tooltip", t(el.dataset.tooltipI18n));
     });
+    document.querySelectorAll("[data-title-i18n]").forEach((el) => {
+      el.setAttribute("title", t(el.dataset.titleI18n));
+    });
+    document.querySelectorAll("[data-i18n-placeholder]").forEach((el) => {
+      el.setAttribute("placeholder", t(el.dataset.i18nPlaceholder));
+    });
     populateTaxYearSelects();
     updateDynamicYearLabels();
     applyTheme();
@@ -340,6 +390,31 @@
       state.documents = resp.active.documents || [];
     }
     renderAll(!opts.preserveLocalInput && opts.forceAll, Boolean(opts.preserveLocalInput));
+    syncNotesForActiveProfile();
+    if (typeof syncProfileToolsState === "function") syncProfileToolsState();
+  }
+
+  function getNotesStorageKey() {
+    return `taxprep_quick_notes_${state.activeReturnId || "default"}`;
+  }
+
+  function syncNotesForActiveProfile() {
+    const titleEl = document.getElementById("toolsNotesTitle");
+    const areaEl = document.getElementById("toolsNotesArea");
+    if (!titleEl && !areaEl) return;
+    let saved = { title: "", body: "" };
+    try {
+      const raw = localStorage.getItem(getNotesStorageKey());
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (parsed && typeof parsed === "object") {
+          saved.title = String(parsed.title || "");
+          saved.body = String(parsed.body || "");
+        }
+      }
+    } catch (_) {}
+    if (titleEl) titleEl.value = saved.title;
+    if (areaEl) areaEl.value = saved.body;
   }
 
   function renderProfileSelect() {
@@ -2014,6 +2089,7 @@
         const res = await window.pywebview.api.lock_session();
         if (res && res.locked) {
           closeFloatingPdfViewer();
+          hideAllFloatingTools();
           state.locked = true;
           state.input = null;
           state.calc1040 = null;
@@ -2044,24 +2120,133 @@
     document.getElementById("btnOpenSettings").onclick = openSettingsModal;
     document.getElementById("btnCloseSettings").onclick = closeSettings;
 
-    // Tools Modal: Basic Calculator & Quick Notes
-    const toolsModal = document.getElementById("toolsModal");
+    // Tools Menu & Independent Floating Windows (Calculator + Per-Profile Notes)
+    const btnOpenTools = document.getElementById("btnOpenTools");
+    const toolsMenu = document.getElementById("toolsMenu");
+    const floatingCalcWin = document.getElementById("floatingCalcWin");
+    const floatingNotesWin = document.getElementById("floatingNotesWin");
     const calcDisplayEl = document.getElementById("calcDisplay");
     const calcExprEl = document.getElementById("calcExpr");
+    const calcHistoryPanel = document.getElementById("calcHistoryPanel");
+    const calcHistoryList = document.getElementById("calcHistoryList");
+    const toolsNotesTitle = document.getElementById("toolsNotesTitle");
     const toolsNotesArea = document.getElementById("toolsNotesArea");
-    const NOTES_STORAGE_KEY = "taxprep_quick_notes";
+    let toolTopZ = 625;
+    const bringToolToFront = (winEl) => {
+      if (!winEl) return;
+      toolTopZ += 1;
+      winEl.style.zIndex = String(toolTopZ);
+    };
+    const trackedFloatingTools = [];
+    const clampFloatingToolPosition = (winEl) => {
+      if (!winEl || winEl.classList.contains("hidden") || winEl.classList.contains("fullscreen")) return;
+      const rect = winEl.getBoundingClientRect();
+      const keepVisible = 110;
+      const minX = -(winEl.offsetWidth - keepVisible);
+      const maxX = Math.max(0, window.innerWidth - keepVisible);
+      const maxY = Math.max(0, window.innerHeight - 40);
+      const nx = Math.min(maxX, Math.max(minX, rect.left));
+      const ny = Math.min(maxY, Math.max(0, rect.top));
+      if (Math.abs(nx - rect.left) > 1 || Math.abs(ny - rect.top) > 1) {
+        winEl.style.left = `${nx}px`;
+        winEl.style.top = `${ny}px`;
+        winEl.style.right = "auto";
+        winEl.style.bottom = "auto";
+      }
+    };
+    window.addEventListener("resize", () => {
+      trackedFloatingTools.forEach(clampFloatingToolPosition);
+    });
+
+    const makeToolDraggable = (winEl, handleEl) => {
+      if (!winEl || !handleEl) return;
+      trackedFloatingTools.push(winEl);
+      winEl.addEventListener("mousedown", () => bringToolToFront(winEl));
+      let dragging = false;
+      let startX = 0;
+      let startY = 0;
+      let origLeft = 0;
+      let origTop = 0;
+      handleEl.addEventListener("mousedown", (e) => {
+        if (winEl.classList.contains("fullscreen")) return;
+        if (e.target.closest("button, input, select, textarea, a")) return;
+        const rect = winEl.getBoundingClientRect();
+        winEl.style.left = `${rect.left}px`;
+        winEl.style.top = `${rect.top}px`;
+        winEl.style.right = "auto";
+        winEl.style.bottom = "auto";
+        dragging = true;
+        startX = e.clientX;
+        startY = e.clientY;
+        origLeft = rect.left;
+        origTop = rect.top;
+        bringToolToFront(winEl);
+        e.preventDefault();
+      });
+      document.addEventListener("mousemove", (e) => {
+        if (!dragging) return;
+        const keepVisible = 110;
+        const minX = -(winEl.offsetWidth - keepVisible);
+        const maxX = Math.max(0, window.innerWidth - keepVisible);
+        const maxY = Math.max(0, window.innerHeight - 40);
+        const nx = Math.min(maxX, Math.max(minX, origLeft + (e.clientX - startX)));
+        const ny = Math.min(maxY, Math.max(0, origTop + (e.clientY - startY)));
+        winEl.style.left = `${nx}px`;
+        winEl.style.top = `${ny}px`;
+      });
+      document.addEventListener("mouseup", () => {
+        dragging = false;
+      });
+    };
+    makeToolDraggable(floatingCalcWin, document.getElementById("floatingCalcHeader"));
+    makeToolDraggable(floatingNotesWin, document.getElementById("floatingNotesHeader"));
+
+    const closeToolsMenu = () => {
+      toolsMenu?.classList.add("hidden");
+      btnOpenTools?.setAttribute("aria-expanded", "false");
+    };
+    btnOpenTools?.addEventListener("click", (e) => {
+      e.stopPropagation();
+      const willOpen = toolsMenu?.classList.contains("hidden");
+      if (willOpen) {
+        toolsMenu.classList.remove("hidden");
+        btnOpenTools.setAttribute("aria-expanded", "true");
+      } else {
+        closeToolsMenu();
+      }
+    });
+    document.addEventListener("click", (e) => {
+      if (toolsMenu && !toolsMenu.classList.contains("hidden")) {
+        if (!e.target.closest(".tools-menu-wrap")) closeToolsMenu();
+      }
+    });
+
     const calcState = {
       current: "0",
       prev: null,
       op: null,
       resetNext: false,
       error: false,
+      history: [],
     };
     const opLabel = (op) => ({ "/": "÷", "*": "×", "-": "−", "+": "+" }[op] || "");
     const formatCalcNum = (num) => {
       if (!Number.isFinite(num)) return "Error";
       const rounded = Math.round(num * 1e10) / 1e10;
-      return String(rounded);
+      return Object.is(rounded, -0) || rounded === 0 ? "0" : String(rounded);
+    };
+    const renderCalcHistory = () => {
+      if (!calcHistoryList) return;
+      if (!calcState.history.length) {
+        calcHistoryList.innerHTML = `<div class="muted-sm" style="text-align:center;padding:4px">${escHtml(t("toolsCalcHistoryEmpty"))}</div>`;
+        return;
+      }
+      calcHistoryList.innerHTML = calcState.history
+        .map(
+          (item, idx) =>
+            `<button type="button" class="calc-history-item mono" data-hist-idx="${idx}">${escHtml(item.expr)} = <strong>${escHtml(item.result)}</strong></button>`
+        )
+        .join("");
     };
     const renderCalc = () => {
       if (calcDisplayEl) calcDisplayEl.textContent = calcState.current;
@@ -2146,7 +2331,13 @@
       } else if (action === "eq") {
         if (calcState.prev !== null && calcState.op) {
           const cur = parseFloat(calcState.current);
+          const expr = `${calcState.prev} ${opLabel(calcState.op)} ${Number.isFinite(cur) ? cur : 0}`;
           const out = formatCalcNum(computeCalc(calcState.prev, cur, calcState.op));
+          if (out !== "Error") {
+            calcState.history.unshift({ expr, result: out });
+            if (calcState.history.length > 6) calcState.history.pop();
+            renderCalcHistory();
+          }
           calcState.current = out;
           calcState.error = out === "Error";
           calcState.prev = null;
@@ -2156,22 +2347,49 @@
       }
       renderCalc();
     };
-    const openToolsModal = () => {
-      if (!toolsModal) return;
-      if (toolsNotesArea) {
-        try {
-          toolsNotesArea.value = localStorage.getItem(NOTES_STORAGE_KEY) || "";
-        } catch (_) {}
-      }
+
+    document.getElementById("btnMenuOpenCalc")?.addEventListener("click", () => {
+      closeToolsMenu();
       renderCalc();
-      toolsModal.classList.remove("hidden");
-    };
-    const closeToolsModal = () => toolsModal?.classList.add("hidden");
-    document.getElementById("btnOpenTools").onclick = openToolsModal;
-    document.getElementById("btnCloseTools").onclick = closeToolsModal;
-    document.getElementById("btnFooterCloseTools").onclick = closeToolsModal;
-    toolsModal?.addEventListener("click", (e) => {
-      if (e.target && e.target.id === "toolsModal") closeToolsModal();
+      renderCalcHistory();
+      floatingCalcWin?.classList.remove("hidden", "minimized");
+      bringToolToFront(floatingCalcWin);
+    });
+    document.getElementById("btnMenuOpenNotes")?.addEventListener("click", () => {
+      closeToolsMenu();
+      syncNotesForActiveProfile();
+      floatingNotesWin?.classList.remove("hidden", "minimized");
+      bringToolToFront(floatingNotesWin);
+      toolsNotesArea?.focus();
+    });
+    document.getElementById("btnCalcMinimize")?.addEventListener("click", () => {
+      floatingCalcWin?.classList.toggle("minimized");
+    });
+    document.getElementById("btnCalcClose")?.addEventListener("click", () => {
+      floatingCalcWin?.classList.add("hidden");
+    });
+    document.getElementById("btnNotesMinimize")?.addEventListener("click", () => {
+      floatingNotesWin?.classList.toggle("minimized");
+    });
+    document.getElementById("btnNotesClose")?.addEventListener("click", () => {
+      floatingNotesWin?.classList.add("hidden");
+    });
+    document.getElementById("btnCalcHistory")?.addEventListener("click", () => {
+      renderCalcHistory();
+      calcHistoryPanel?.classList.toggle("hidden");
+    });
+    calcHistoryList?.addEventListener("click", (e) => {
+      const btn = e.target.closest("[data-hist-idx]");
+      if (!btn) return;
+      const item = calcState.history[Number(btn.dataset.histIdx)];
+      if (!item) return;
+      calcState.current = item.result;
+      calcState.prev = null;
+      calcState.op = null;
+      calcState.resetNext = true;
+      calcState.error = false;
+      renderCalc();
+      calcHistoryPanel?.classList.add("hidden");
     });
     document.getElementById("calcKeypad")?.addEventListener("click", (e) => {
       const btn = e.target.closest("[data-calc]");
@@ -2180,29 +2398,42 @@
     });
     document.getElementById("btnCalcCopy")?.addEventListener("click", async () => {
       const val = calcState.current || "0";
-      if (navigator.clipboard && navigator.clipboard.writeText) {
-        try { await navigator.clipboard.writeText(val); } catch (_) {}
-      }
+      if (val === "Error") return;
+      await copyTextReliable(val);
       showToast(t("toolsCalcCopiedMsg"));
     });
-    toolsNotesArea?.addEventListener("input", () => {
-      try { localStorage.setItem(NOTES_STORAGE_KEY, toolsNotesArea.value); } catch (_) {}
-    });
+    const saveNotesLocalDraft = () => {
+      try {
+        localStorage.setItem(
+          getNotesStorageKey(),
+          JSON.stringify({
+            title: (toolsNotesTitle && toolsNotesTitle.value) || "",
+            body: (toolsNotesArea && toolsNotesArea.value) || "",
+          })
+        );
+      } catch (_) {}
+    };
+    toolsNotesTitle?.addEventListener("input", saveNotesLocalDraft);
+    toolsNotesArea?.addEventListener("input", saveNotesLocalDraft);
     document.getElementById("btnNotesCopy")?.addEventListener("click", async () => {
       const txt = (toolsNotesArea && toolsNotesArea.value) || "";
-      if (navigator.clipboard && navigator.clipboard.writeText) {
-        try { await navigator.clipboard.writeText(txt); } catch (_) {}
-      }
+      await copyTextReliable(txt);
       showToast(t("toolsCalcCopiedMsg"));
     });
     document.getElementById("btnNotesClear")?.addEventListener("click", () => {
+      if (toolsNotesTitle) toolsNotesTitle.value = "";
       if (toolsNotesArea) toolsNotesArea.value = "";
-      try { localStorage.removeItem(NOTES_STORAGE_KEY); } catch (_) {}
+      try { localStorage.removeItem(getNotesStorageKey()); } catch (_) {}
       showToast(t("toolsNotesClearedMsg"));
     });
+    let calcPointerInside = false;
+    floatingCalcWin?.addEventListener("mouseenter", () => { calcPointerInside = true; });
+    floatingCalcWin?.addEventListener("mouseleave", () => { calcPointerInside = false; });
     document.addEventListener("keydown", (e) => {
-      if (!toolsModal || toolsModal.classList.contains("hidden")) return;
-      if (document.activeElement === toolsNotesArea) return;
+      if (!floatingCalcWin || floatingCalcWin.classList.contains("hidden") || floatingCalcWin.classList.contains("minimized")) return;
+      const activeTag = (document.activeElement && document.activeElement.tagName) || "";
+      if (["INPUT", "TEXTAREA", "SELECT"].includes(activeTag)) return;
+      if (!calcPointerInside && !floatingCalcWin.contains(document.activeElement)) return;
       if (/^[0-9]$/.test(e.key)) {
         e.preventDefault();
         handleCalcAction("digit", e.key);
@@ -2226,6 +2457,1306 @@
         handleCalcAction("clear");
       }
     });
+
+    // 3) Amount / Mileage Adder (Per-Profile + Save PDF to Vault)
+    const floatingAdderWin = document.getElementById("floatingAdderWin");
+    const adderDescInput = document.getElementById("adderDescInput");
+    const adderAmountInput = document.getElementById("adderAmountInput");
+    const adderMileageChk = document.getElementById("adderMileageChk");
+    const adderRateInput = document.getElementById("adderRateInput");
+    const adderListEl = document.getElementById("adderList");
+    const adderTotalVal = document.getElementById("adderTotalVal");
+    makeToolDraggable(floatingAdderWin, document.getElementById("floatingAdderHeader"));
+    const getAdderKey = () => `taxprep_adder_${state.activeReturnId || "default"}`;
+    let adderItems = [];
+    const saveAdderLocal = () => {
+      try { localStorage.setItem(getAdderKey(), JSON.stringify(adderItems)); } catch (_) {}
+    };
+    const renderAdder = () => {
+      if (!adderListEl) return;
+      if (!adderItems.length) {
+        adderListEl.innerHTML = `<div class="muted-sm" style="text-align:center; padding:8px">${escHtml(t("toolsAdderEmptyMsg"))}</div>`;
+      } else {
+        adderListEl.innerHTML = adderItems
+          .map(
+            (it, idx) =>
+              `<div class="adder-row"><span>${escHtml(it.desc || `#${idx + 1}`)}</span><span class="btn-row" style="gap:6px"><strong class="mono">$${Number(it.amount || 0).toFixed(2)}</strong><button type="button" class="btn-ghost-sm" data-adder-del="${idx}" aria-label="Remove">✕</button></span></div>`
+          )
+          .join("");
+      }
+      const total = adderItems.reduce((acc, it) => acc + (Number(it.amount) || 0), 0);
+      if (adderTotalVal) adderTotalVal.textContent = `$${total.toFixed(2)}`;
+    };
+    const addAdderEntry = () => {
+      const rawNum = parseFloat((adderAmountInput && adderAmountInput.value) || "");
+      if (!Number.isFinite(rawNum) || rawNum === 0) return;
+      const useRate = Boolean(adderMileageChk && adderMileageChk.checked);
+      const rate = parseFloat((adderRateInput && adderRateInput.value) || "0.70") || 0.70;
+      const finalAmt = Math.round((useRate ? rawNum * rate : rawNum) * 100) / 100;
+      const baseDesc = (adderDescInput && adderDescInput.value.trim()) || "";
+      const desc = useRate ? `${baseDesc || "Miles"} (${rawNum} × $${rate})` : baseDesc;
+      adderItems.push({ desc, amount: finalAmt });
+      if (adderDescInput) adderDescInput.value = "";
+      if (adderAmountInput) adderAmountInput.value = "";
+      saveAdderLocal();
+      renderAdder();
+      adderAmountInput?.focus();
+    };
+    document.getElementById("btnMenuOpenAdder")?.addEventListener("click", () => {
+      closeToolsMenu();
+      renderAdder();
+      floatingAdderWin?.classList.remove("hidden", "minimized");
+      bringToolToFront(floatingAdderWin);
+      adderAmountInput?.focus();
+    });
+    document.getElementById("btnAdderMinimize")?.addEventListener("click", () => floatingAdderWin?.classList.toggle("minimized"));
+    document.getElementById("btnAdderClose")?.addEventListener("click", () => floatingAdderWin?.classList.add("hidden"));
+    document.getElementById("btnAdderAdd")?.addEventListener("click", addAdderEntry);
+    adderAmountInput?.addEventListener("keydown", (e) => {
+      if (e.key === "Enter") {
+        e.preventDefault();
+        addAdderEntry();
+      }
+    });
+    adderListEl?.addEventListener("click", (e) => {
+      const btn = e.target.closest("[data-adder-del]");
+      if (!btn) return;
+      adderItems.splice(Number(btn.dataset.adderDel), 1);
+      saveAdderLocal();
+      renderAdder();
+    });
+    document.getElementById("btnAdderClear")?.addEventListener("click", () => {
+      adderItems = [];
+      saveAdderLocal();
+      renderAdder();
+    });
+    document.getElementById("btnAdderCopy")?.addEventListener("click", async () => {
+      const total = adderItems.reduce((acc, it) => acc + (Number(it.amount) || 0), 0).toFixed(2);
+      await copyTextReliable(total);
+      showToast(t("toolsCalcCopiedMsg"));
+    });
+    document.getElementById("btnAdderSaveVault")?.addEventListener("click", async () => {
+      if (!state.activeReturnId) return;
+      if (!adderItems.length) {
+        showToast(t("toolsAdderEmptyMsg"));
+        return;
+      }
+      const total = adderItems.reduce((acc, it) => acc + (Number(it.amount) || 0), 0);
+      const lines = adderItems.map((it, i) => `${i + 1}. ${it.desc || "Item"}: $${Number(it.amount).toFixed(2)}`);
+      lines.push("", `TOTAL: $${total.toFixed(2)}`);
+      const res = await window.pywebview.api.save_note_to_vault(state.activeReturnId, "Itemized_Sum", lines.join("\n"));
+      if (res && res.saved) {
+        state.documents = res.documents || [];
+        syncFloatingPdfDocSelect();
+        renderVault();
+        renderReadinessChecklist();
+        showToast(t("toolsAdderSavedVaultMsg").replace("{profile}", res.profile_name || ""));
+      }
+    });
+
+    // 4) Days & Months Calculator (100% Local)
+    const floatingDatesWin = document.getElementById("floatingDatesWin");
+    const toolsDateStart = document.getElementById("toolsDateStart");
+    const toolsDateEnd = document.getElementById("toolsDateEnd");
+    const toolsDatesDaysVal = document.getElementById("toolsDatesDaysVal");
+    const toolsDatesMonthsVal = document.getElementById("toolsDatesMonthsVal");
+    const toolsDatesHalfYearBadge = document.getElementById("toolsDatesHalfYearBadge");
+    makeToolDraggable(floatingDatesWin, document.getElementById("floatingDatesHeader"));
+    const updateDatesTool = () => {
+      const sVal = toolsDateStart?.value || "";
+      const eVal = toolsDateEnd?.value || "";
+      if (!sVal || !eVal) return;
+      const d1 = new Date(`${sVal}T00:00:00`);
+      const d2 = new Date(`${eVal}T00:00:00`);
+      if (Number.isNaN(d1.getTime()) || Number.isNaN(d2.getTime()) || d2 < d1) {
+        if (toolsDatesDaysVal) toolsDatesDaysVal.textContent = "—";
+        if (toolsDatesMonthsVal) toolsDatesMonthsVal.textContent = "—";
+        if (toolsDatesHalfYearBadge) {
+          toolsDatesHalfYearBadge.className = "pill";
+          toolsDatesHalfYearBadge.textContent = t("toolsDatesInvalid");
+        }
+        return;
+      }
+      const days = Math.round((d2 - d1) / 86400000) + 1;
+      let months = (d2.getFullYear() - d1.getFullYear()) * 12 + (d2.getMonth() - d1.getMonth());
+      if (d2.getDate() >= d1.getDate()) months += 1;
+      months = Math.max(0, months);
+      if (toolsDatesDaysVal) toolsDatesDaysVal.textContent = String(days);
+      if (toolsDatesMonthsVal) toolsDatesMonthsVal.textContent = String(months);
+      if (toolsDatesHalfYearBadge) {
+        const ok = days >= 183;
+        toolsDatesHalfYearBadge.className = `pill ${ok ? "parsed" : "ocr_parsed"}`;
+        toolsDatesHalfYearBadge.textContent = ok ? t("toolsDatesHalfYearOk") : t("toolsDatesHalfYearNo");
+      }
+    };
+    document.getElementById("btnMenuOpenDates")?.addEventListener("click", () => {
+      closeToolsMenu();
+      updateDatesTool();
+      floatingDatesWin?.classList.remove("hidden", "minimized");
+      bringToolToFront(floatingDatesWin);
+    });
+    document.getElementById("btnDatesMinimize")?.addEventListener("click", () => floatingDatesWin?.classList.toggle("minimized"));
+    document.getElementById("btnDatesClose")?.addEventListener("click", () => floatingDatesWin?.classList.add("hidden"));
+    toolsDateStart?.addEventListener("change", updateDatesTool);
+    toolsDateEnd?.addEventListener("change", updateDatesTool);
+    document.getElementById("btnDatesCopyDays")?.addEventListener("click", async () => {
+      const daysTxt = toolsDatesDaysVal?.textContent || "0";
+      if (daysTxt === "—") return;
+      await copyTextReliable(daysTxt);
+      showToast(t("toolsCalcCopiedMsg"));
+    });
+
+    // 5) Routing / SSN / ITIN / EIN Format Validator (100% Local, Zero Storage)
+    const floatingValidatorWin = document.getElementById("floatingValidatorWin");
+    const toolsValType = document.getElementById("toolsValType");
+    const toolsValInput = document.getElementById("toolsValInput");
+    const toolsValResult = document.getElementById("toolsValResult");
+    makeToolDraggable(floatingValidatorWin, document.getElementById("floatingValidatorHeader"));
+    const runFormatCheck = () => {
+      if (!toolsValResult) return;
+      const kind = toolsValType?.value || "routing";
+      const digits = (toolsValInput?.value || "").replace(/\D/g, "");
+      if (!digits) {
+        toolsValResult.className = "alert-box alert-note";
+        toolsValResult.textContent = t("toolsValHint");
+        return;
+      }
+      let valid = false;
+      if (digits.length === 9) {
+        if (kind === "routing") {
+          const d = digits.split("").map(Number);
+          const sum = 3 * (d[0] + d[3] + d[6]) + 7 * (d[1] + d[4] + d[7]) + (d[2] + d[5] + d[8]);
+          valid = sum % 10 === 0 && Number(digits.slice(0, 2)) > 0;
+        } else if (kind === "ssn") {
+          const area = Number(digits.slice(0, 3));
+          const grp = Number(digits.slice(3, 5));
+          const ser = Number(digits.slice(5, 9));
+          valid = area !== 0 && area !== 666 && area < 900 && grp !== 0 && ser !== 0;
+        } else if (kind === "itin") {
+          const mid = Number(digits.slice(3, 5));
+          valid = digits.startsWith("9") && ((mid >= 50 && mid <= 65) || (mid >= 70 && mid <= 88) || (mid >= 90 && mid <= 92) || (mid >= 94 && mid <= 99));
+        } else if (kind === "ein") {
+          const p = digits.slice(0, 2);
+          const bad = new Set(["00", "07", "08", "09", "17", "18", "19", "28", "29", "49", "69", "70", "78", "79", "89"]);
+          valid = !bad.has(p);
+        }
+      }
+      const label = kind.toUpperCase();
+      toolsValResult.className = `alert-box ${valid ? "chk-ok" : "alert-owe"}`;
+      toolsValResult.textContent = (valid ? t("toolsValValid") : t("toolsValInvalid")).replace("{kind}", label);
+    };
+    document.getElementById("btnMenuOpenValidator")?.addEventListener("click", () => {
+      closeToolsMenu();
+      runFormatCheck();
+      floatingValidatorWin?.classList.remove("hidden", "minimized");
+      bringToolToFront(floatingValidatorWin);
+      toolsValInput?.focus();
+    });
+    document.getElementById("btnValMinimize")?.addEventListener("click", () => floatingValidatorWin?.classList.toggle("minimized"));
+    document.getElementById("btnValClose")?.addEventListener("click", () => floatingValidatorWin?.classList.add("hidden"));
+    toolsValType?.addEventListener("change", runFormatCheck);
+    toolsValInput?.addEventListener("input", runFormatCheck);
+    document.getElementById("btnValClear")?.addEventListener("click", () => {
+      if (toolsValInput) toolsValInput.value = "";
+      runFormatCheck();
+    });
+
+    // 6) Missing Docs Checklist (Per-Profile, 100% Local)
+    const floatingPendingWin = document.getElementById("floatingPendingWin");
+    const pendingToolList = document.getElementById("pendingToolList");
+    const pendingCustomInput = document.getElementById("pendingCustomInput");
+    makeToolDraggable(floatingPendingWin, document.getElementById("floatingPendingHeader"));
+    const DEFAULT_PENDING_ITEMS = [
+      "W-2",
+      "1099-INT / 1099-DIV",
+      "1099-NEC / 1099-K",
+      "1099-R / SSA-1099",
+      "Form 1098 / 1098-VLI",
+      "Form 1095-A",
+      "IRS IP PIN",
+      "Bank Routing & Account #",
+    ];
+    const getPendingKey = () => `taxprep_pending_${state.activeReturnId || "default"}`;
+    let pendingState = { checked: [], custom: [] };
+    const savePendingLocal = () => {
+      try { localStorage.setItem(getPendingKey(), JSON.stringify(pendingState)); } catch (_) {}
+    };
+    const renderPendingTool = () => {
+      if (!pendingToolList) return;
+      const allItems = [...DEFAULT_PENDING_ITEMS, ...(pendingState.custom || [])];
+      pendingToolList.innerHTML = allItems
+        .map((label) => {
+          const isChk = (pendingState.checked || []).includes(label);
+          return `<label class="pending-tool-item"><span><input type="checkbox" data-pend-item="${escHtml(label)}" ${isChk ? "checked" : ""} /> ${escHtml(label)}</span></label>`;
+        })
+        .join("");
+    };
+    document.getElementById("btnMenuOpenPending")?.addEventListener("click", () => {
+      closeToolsMenu();
+      renderPendingTool();
+      floatingPendingWin?.classList.remove("hidden", "minimized");
+      bringToolToFront(floatingPendingWin);
+    });
+    document.getElementById("btnPendingMinimize")?.addEventListener("click", () => floatingPendingWin?.classList.toggle("minimized"));
+    document.getElementById("btnPendingClose")?.addEventListener("click", () => floatingPendingWin?.classList.add("hidden"));
+    pendingToolList?.addEventListener("change", (e) => {
+      const cb = e.target.closest("[data-pend-item]");
+      if (!cb) return;
+      const lbl = cb.dataset.pendItem;
+      const set = new Set(pendingState.checked || []);
+      if (cb.checked) set.add(lbl);
+      else set.delete(lbl);
+      pendingState.checked = Array.from(set);
+      savePendingLocal();
+    });
+    const addCustomPending = () => {
+      const val = (pendingCustomInput && pendingCustomInput.value.trim()) || "";
+      if (!val) return;
+      if (!pendingState.custom.includes(val)) pendingState.custom.push(val);
+      if (!pendingState.checked.includes(val)) pendingState.checked.push(val);
+      if (pendingCustomInput) pendingCustomInput.value = "";
+      savePendingLocal();
+      renderPendingTool();
+    };
+    document.getElementById("btnPendingAddCustom")?.addEventListener("click", addCustomPending);
+    pendingCustomInput?.addEventListener("keydown", (e) => {
+      if (e.key === "Enter") {
+        e.preventDefault();
+        addCustomPending();
+      }
+    });
+    document.getElementById("btnPendingClear")?.addEventListener("click", () => {
+      pendingState = { checked: [], custom: [] };
+      savePendingLocal();
+      renderPendingTool();
+    });
+    document.getElementById("btnPendingCopy")?.addEventListener("click", async () => {
+      const list = pendingState.checked || [];
+      if (!list.length) {
+        showToast(t("toolsPendingNoneMsg"));
+        return;
+      }
+      const txt = list.map((item) => `- ${item}`).join("\n");
+      await copyTextReliable(txt);
+      showToast(t("toolsPendingCopiedMsg"));
+    });
+
+    window.syncProfileToolsState = () => {
+      try {
+        const rawA = localStorage.getItem(getAdderKey());
+        adderItems = rawA ? JSON.parse(rawA) : [];
+        if (!Array.isArray(adderItems)) adderItems = [];
+      } catch (_) {
+        adderItems = [];
+      }
+      renderAdder();
+      try {
+        const rawP = localStorage.getItem(getPendingKey());
+        const parsedP = rawP ? JSON.parse(rawP) : null;
+        pendingState = parsedP && typeof parsedP === "object"
+          ? { checked: Array.isArray(parsedP.checked) ? parsedP.checked : [], custom: Array.isArray(parsedP.custom) ? parsedP.custom : [] }
+          : { checked: [], custom: [] };
+      } catch (_) {
+        pendingState = { checked: [], custom: [] };
+      }
+      renderPendingTool();
+      if (typeof window.syncTextoDocxForProfile === "function") window.syncTextoDocxForProfile();
+    };
+
+    // 7) TextoDocx — Original Structured Document Studio (Per-Profile, ES/EN Spellcheck, .docx/.pdf + Vault)
+    const floatingTextoDocxWin = document.getElementById("floatingTextoDocxWin");
+    const tdxDocTitleInput = document.getElementById("tdxDocTitle");
+    const tdxBlocksEl = document.getElementById("tdxBlocks");
+    const tdxOutlineEl = document.getElementById("tdxOutline");
+    const tdxCanvasEl = document.getElementById("tdxCanvas");
+    const tdxDeskEl = document.getElementById("tdxDesk");
+    const tdxToolbarEl = document.getElementById("tdxToolbar");
+    const tdxFontSelect = document.getElementById("tdxFontSelect");
+    const tdxSizeSelect = document.getElementById("tdxSizeSelect");
+    const tdxSpacingSelect = document.getElementById("tdxSpacingSelect");
+    const tdxLinkBar = document.getElementById("tdxLinkBar");
+    const tdxLinkInput = document.getElementById("tdxLinkInput");
+    const tdxWordCountEl = document.getElementById("tdxWordCount");
+    const tdxBlockCountEl = document.getElementById("tdxBlockCount");
+    const tdxZoomLbl = document.getElementById("tdxZoomLbl");
+    const tdxSpellCountEl = document.getElementById("tdxSpellCount");
+    const tdxSpellToggleBtn = document.getElementById("btnTdxSpellToggle");
+    const tdxSpellPopover = document.getElementById("tdxSpellPopover");
+    const tdxSpellListEl = document.getElementById("tdxSpellList");
+    const tdxImagePicker = document.getElementById("tdxImagePicker");
+    makeToolDraggable(floatingTextoDocxWin, document.getElementById("floatingTextoDocxHeader"));
+
+    const newTdxBlock = (type = "paragraph") => {
+      const id = `blk_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+      if (type === "table") {
+        return { id, type: "table", align: "left", rows: [["Concepto", "Detalle", "Monto"], ["", "", ""]] };
+      }
+      if (type === "image") {
+        return { id, type: "image", align: "center", src: "", alt: "Image" };
+      }
+      if (type === "ul" || type === "ol") {
+        return { id, type, align: "left", items: [""] };
+      }
+      return { id, type, align: "left", content: "" };
+    };
+
+    const defaultTdxDoc = () => ({
+      id: `tdx_${Date.now()}`,
+      title: "",
+      lang: state.lang === "en" ? "en" : "es",
+      spacing: "normal",
+      fontFamily: "Arial",
+      fontSize: 11,
+      blocks: [newTdxBlock("paragraph")],
+    });
+
+    let tdxDoc = defaultTdxDoc();
+    let tdxActiveBlockId = tdxDoc.blocks[0].id;
+    let tdxZoom = 1.0;
+    let tdxSavedRange = null;
+    let tdxOnSaveCallbacks = [];
+    let tdxUndoStack = [];
+    let tdxRedoStack = [];
+    let tdxLastSnapJson = JSON.stringify(tdxDoc);
+    let tdxSnapDebounce = null;
+    const getTdxKey = () => `taxprep_textodocx_${state.activeReturnId || "default"}`;
+
+    const updateTdxUndoButtons = () => {
+      const uBtn = document.getElementById("btnTdxUndo");
+      const rBtn = document.getElementById("btnTdxRedo");
+      if (uBtn) uBtn.disabled = tdxUndoStack.length === 0;
+      if (rBtn) rBtn.disabled = tdxRedoStack.length === 0;
+    };
+
+    const recordTdxUndoSnapshot = (immediate = true) => {
+      const commitSnap = () => {
+        const curJson = JSON.stringify(tdxDoc);
+        if (curJson === tdxLastSnapJson) return;
+        tdxUndoStack.push(tdxLastSnapJson);
+        if (tdxUndoStack.length > 50) tdxUndoStack.shift();
+        tdxRedoStack = [];
+        tdxLastSnapJson = curJson;
+        updateTdxUndoButtons();
+      };
+      if (tdxSnapDebounce) {
+        clearTimeout(tdxSnapDebounce);
+        tdxSnapDebounce = null;
+      }
+      if (immediate) {
+        commitSnap();
+      } else {
+        tdxSnapDebounce = setTimeout(() => {
+          tdxSnapDebounce = null;
+          commitSnap();
+        }, 550);
+      }
+    };
+
+    const resetTdxUndoHistory = () => {
+      if (tdxSnapDebounce) {
+        clearTimeout(tdxSnapDebounce);
+        tdxSnapDebounce = null;
+      }
+      tdxUndoStack = [];
+      tdxRedoStack = [];
+      tdxLastSnapJson = JSON.stringify(tdxDoc);
+      updateTdxUndoButtons();
+    };
+
+    const saveTdxLocal = (debounceUndo = false) => {
+      recordTdxUndoSnapshot(!debounceUndo);
+      try { localStorage.setItem(getTdxKey(), JSON.stringify(tdxDoc)); } catch (_) {}
+      tdxOnSaveCallbacks.forEach((cb) => {
+        try { cb(JSON.parse(JSON.stringify(tdxDoc))); } catch (_) {}
+      });
+    };
+
+    const getBlockPlainText = (blk) => {
+      if (!blk || blk.type === "image") return "";
+      if (blk.type === "table") return (blk.rows || []).flat().join(" ");
+      if (blk.type === "ul" || blk.type === "ol") {
+        const arr = Array.isArray(blk.items) ? blk.items : String(blk.content || "").split("\n");
+        return arr.map((x) => String(x || "").replace(/<[^>]+>/g, " ")).join(" ");
+      }
+      return String(blk.content || "").replace(/<[^>]+>/g, " ");
+    };
+
+    const updateTdxStats = () => {
+      const allTxt = (tdxDoc.blocks || []).map(getBlockPlainText).join(" ").trim();
+      const words = allTxt ? allTxt.split(/\s+/).filter(Boolean).length : 0;
+      const bCount = (tdxDoc.blocks || []).length;
+      if (tdxWordCountEl) tdxWordCountEl.textContent = `${words} ${t("tdxWordsLbl")}`;
+      if (tdxBlockCountEl) tdxBlockCountEl.textContent = `${bCount} ${t("tdxBlocksLbl")}`;
+    };
+
+    const updateTdxToolbarState = () => {
+      const blk = (tdxDoc.blocks || []).find((b) => b.id === tdxActiveBlockId) || (tdxDoc.blocks || [])[0];
+      const activeType = blk ? blk.type : "paragraph";
+      const activeAlign = (blk && blk.align) || "left";
+      tdxToolbarEl?.querySelectorAll("[data-tdx-style]").forEach((btn) => {
+        btn.classList.toggle("active", btn.dataset.tdxStyle === activeType);
+      });
+      tdxToolbarEl?.querySelectorAll("[data-tdx-align-active]").forEach((btn) => {
+        btn.classList.toggle("active", btn.dataset.tdxAlignActive === activeAlign);
+      });
+    };
+
+    const applyTdxPageTypography = () => {
+      if (!tdxCanvasEl) return;
+      const fam = tdxDoc.fontFamily || "Arial";
+      const szPt = Number(tdxDoc.fontSize || 11);
+      tdxCanvasEl.style.fontFamily = `"${fam}", sans-serif`;
+      tdxCanvasEl.style.fontSize = `${Math.round(szPt * 1.333 * 10) / 10}px`;
+      tdxCanvasEl.dataset.spacing = tdxDoc.spacing || "normal";
+      tdxCanvasEl.style.transform = tdxZoom === 1 ? "none" : `scale(${tdxZoom})`;
+      if (tdxZoomLbl) tdxZoomLbl.textContent = `${Math.round(tdxZoom * 100)}%`;
+      if (tdxFontSelect) tdxFontSelect.value = fam;
+      if (tdxSizeSelect) tdxSizeSelect.value = String(szPt);
+      if (tdxSpacingSelect) tdxSpacingSelect.value = tdxDoc.spacing || "normal";
+    };
+
+    let tdxSpellIssues = [];
+    let tdxSpellTimer = null;
+    let tdxSpellReqSeq = 0;
+    const tdxIgnoredWords = new Set();
+
+    const renderSpellIssuesList = () => {
+      const issues = tdxSpellIssues || [];
+      const fixAllBtn = document.getElementById("btnTdxFixAll");
+      const hasFixable = issues.some((i) => Array.isArray(i.suggestions) && i.suggestions.length > 0);
+      if (fixAllBtn) fixAllBtn.classList.toggle("hidden", !hasFixable);
+      if (tdxSpellCountEl) tdxSpellCountEl.textContent = String(issues.length);
+      if (tdxSpellToggleBtn) tdxSpellToggleBtn.classList.toggle("has-issues", issues.length > 0);
+      if (!tdxSpellListEl) return;
+      if (!issues.length) {
+        tdxSpellListEl.innerHTML = `<div class="muted-sm">${escHtml(t("tdxSpellCleanMsg"))}</div>`;
+        return;
+      }
+      tdxSpellListEl.innerHTML = issues
+        .map((iss, idx) => {
+          const sugs = Array.isArray(iss.suggestions) ? iss.suggestions : [];
+          const sugHtml = sugs.length
+            ? sugs.map((s, sIdx) => `<button type="button" class="${sIdx === 0 ? "btn-primary" : "tdx-mini-btn"}" style="${sIdx === 0 ? "padding:2px 8px; font-size:11px" : ""}" data-tdx-fix="${idx}" data-tdx-rep="${escHtml(s)}">${escHtml(s)}</button>`).join("")
+            : `<span class="muted-sm">${escHtml(t("tdxSpellNoSug"))}</span>`;
+          return `<div class="tdx-spell-row"><span><s style="color:var(--danger)">${escHtml(iss.word)}</s></span><span class="btn-row" style="gap:4px">${sugHtml}<button type="button" class="tdx-mini-btn" data-tdx-ignore="${escHtml(iss.word)}">${escHtml(t("tdxSpellIgnoreBtn"))}</button></span></div>`;
+        })
+        .join("");
+    };
+
+    const runBackendSpellcheckNow = async () => {
+      if (!window.pywebview || !window.pywebview.api || !window.pywebview.api.spellcheck_textodocx) {
+        tdxSpellIssues = [];
+        renderSpellIssuesList();
+        return;
+      }
+      const seq = ++tdxSpellReqSeq;
+      try {
+        const res = await window.pywebview.api.spellcheck_textodocx(
+          tdxDoc,
+          tdxDoc.lang || "es",
+          Array.from(tdxIgnoredWords)
+        );
+        if (seq !== tdxSpellReqSeq) return;
+        tdxSpellIssues = (res && Array.isArray(res.issues)) ? res.issues : [];
+        renderSpellIssuesList();
+      } catch (_) {
+        if (seq !== tdxSpellReqSeq) return;
+        tdxSpellIssues = [];
+        renderSpellIssuesList();
+      }
+    };
+
+    const updateSpellUI = (immediate = false) => {
+      if (tdxSpellTimer) {
+        clearTimeout(tdxSpellTimer);
+        tdxSpellTimer = null;
+      }
+      if (immediate) {
+        runBackendSpellcheckNow();
+      } else {
+        tdxSpellTimer = setTimeout(() => {
+          tdxSpellTimer = null;
+          runBackendSpellcheckNow();
+        }, 420);
+      }
+    };
+
+    const renderTdxOutline = () => {
+      if (!tdxOutlineEl) return;
+      const headings = (tdxDoc.blocks || []).filter((b) => ["h1", "h2", "subtitle"].includes(b.type));
+      if (!headings.length) {
+        tdxOutlineEl.innerHTML = `<div class="muted-sm" style="font-size:11px">—</div>`;
+        return;
+      }
+      tdxOutlineEl.innerHTML = headings
+        .map((b) => {
+          const txt = String(b.content || "").replace(/<[^>]+>/g, "").trim() || (b.type === "h1" ? "H1" : b.type === "h2" ? "H2" : "Sub");
+          const pad = b.type === "h1" ? 7 : 15;
+          return `<button type="button" class="tdx-outline-item" style="padding-left:${pad}px" data-tdx-jump="${b.id}">${escHtml(txt)}</button>`;
+        })
+        .join("");
+    };
+
+    const placeholderForType = (btype) => {
+      if (btype === "h1") return t("tdxPlaceholderH1");
+      if (btype === "h2") return t("tdxPlaceholderH2");
+      if (btype === "subtitle") return t("tdxPlaceholderSub");
+      if (btype === "quote") return t("tdxPlaceholderQuote");
+      return t("tdxPlaceholderText");
+    };
+
+    const focusTdxBlock = (blockId, itemIdx = 0) => {
+      const blkEl = tdxBlocksEl?.querySelector(`[data-tdx-block-id="${blockId}"]`);
+      if (!blkEl) return;
+      const target = blkEl.querySelector(`[data-tdx-li="${itemIdx}"]`) || blkEl.querySelector("[data-tdx-edit]") || blkEl.querySelector("[data-tdx-cell]");
+      if (target) {
+        target.focus();
+        try {
+          const range = document.createRange();
+          range.selectNodeContents(target);
+          range.collapse(false);
+          const sel = window.getSelection();
+          sel.removeAllRanges();
+          sel.addRange(range);
+        } catch (_) {}
+      }
+    };
+
+    const renderTdxBlocks = (focusId = null, focusLi = 0) => {
+      if (!tdxBlocksEl) return;
+      if (tdxDocTitleInput) tdxDocTitleInput.value = tdxDoc.title || "";
+      applyTdxPageTypography();
+      document.getElementById("btnTdxLangEs")?.classList.toggle("active", tdxDoc.lang !== "en");
+      document.getElementById("btnTdxLangEn")?.classList.toggle("active", tdxDoc.lang === "en");
+
+      const langAttr = tdxDoc.lang === "en" ? "en" : "es";
+
+      tdxBlocksEl.innerHTML = (tdxDoc.blocks || [])
+        .map((blk, idx) => {
+          const activeCls = blk.id === tdxActiveBlockId ? "active" : "";
+          let innerHtml = "";
+          if (blk.type === "table") {
+            const rows = blk.rows || [["", ""]];
+            innerHtml = `
+              <table class="tdx-table" data-tdx-blk="${blk.id}">
+                ${rows
+                  .map(
+                    (row, rIdx) =>
+                      `<tr>${row
+                        .map(
+                          (cell, cIdx) =>
+                            `<td contenteditable="true" lang="${langAttr}" spellcheck="true" data-tdx-cell="${rIdx}:${cIdx}">${escHtml(cell)}</td>`
+                        )
+                        .join("")}</tr>`
+                  )
+                  .join("")}
+              </table>
+              <div class="tdx-tbl-ctrls">
+                <button type="button" class="tdx-mini-btn" data-tdx-tbl="addRow" data-id="${blk.id}">+ Row</button>
+                <button type="button" class="tdx-mini-btn" data-tdx-tbl="addCol" data-id="${blk.id}">+ Col</button>
+              </div>
+            `;
+          } else if (blk.type === "image") {
+            innerHtml = blk.src
+              ? `<div style="text-align:${blk.align || "center"}"><img src="${blk.src}" alt="${escHtml(blk.alt || "Image")}" class="tdx-img-preview" /></div>`
+              : `<div style="text-align:center; padding:12px 0"><button type="button" class="btn-secondary" style="font-size:12px; padding:6px 12px" data-tdx-pickimg="${blk.id}">🖼 ${escHtml(t("tdxBlkImg"))}</button></div>`;
+          } else if (blk.type === "ul" || blk.type === "ol") {
+            if (!Array.isArray(blk.items)) {
+              const split = String(blk.content || "").replace(/<br\s*\/?>/gi, "\n").replace(/<[^>]+>/g, "").split("\n");
+              blk.items = split.length ? split : [""];
+            }
+            const tag = blk.type === "ol" ? "ol" : "ul";
+            innerHtml = `
+              <${tag} class="tdx-list-wrap" data-tdx-list="${blk.id}" style="text-align:${blk.align || "left"}">
+                ${blk.items
+                  .map(
+                    (it, liIdx) =>
+                      `<li contenteditable="true" lang="${langAttr}" spellcheck="true" data-tdx-li="${liIdx}" data-placeholder="${escHtml(t("tdxPlaceholderList"))}">${it || ""}</li>`
+                  )
+                  .join("")}
+              </${tag}>
+            `;
+          } else {
+            innerHtml = `<div class="tdx-editable" contenteditable="true" lang="${langAttr}" spellcheck="true" data-btype="${blk.type}" data-tdx-edit="${blk.id}" data-placeholder="${escHtml(placeholderForType(blk.type))}" style="text-align:${blk.align || "left"}">${blk.content || ""}</div>`;
+          }
+
+          return `
+            <div class="tdx-block ${activeCls}" data-tdx-block-id="${blk.id}">
+              <div class="tdx-block-actions">
+                <button type="button" class="tdx-edge-btn" data-tdx-move="up" data-idx="${idx}" title="${escHtml(t("tdxTipMoveUp"))}">↑</button>
+                <button type="button" class="tdx-edge-btn" data-tdx-move="down" data-idx="${idx}" title="${escHtml(t("tdxTipMoveDown"))}">↓</button>
+                <button type="button" class="tdx-edge-btn" data-tdx-del="${idx}" title="${escHtml(t("tdxTipDeleteBlock"))}">✕</button>
+              </div>
+              ${innerHtml}
+            </div>
+          `;
+        })
+        .join("");
+
+      renderTdxOutline();
+      updateSpellUI();
+      updateTdxStats();
+      updateTdxToolbarState();
+      if (focusId) focusTdxBlock(focusId, focusLi);
+    };
+
+    const loadTextoDocxForProfile = () => {
+      try {
+        const raw = localStorage.getItem(getTdxKey());
+        if (raw) {
+          const parsed = JSON.parse(raw);
+          if (parsed && Array.isArray(parsed.blocks) && parsed.blocks.length) {
+            tdxDoc = {
+              id: parsed.id || `tdx_${Date.now()}`,
+              title: String(parsed.title || ""),
+              lang: parsed.lang === "en" ? "en" : "es",
+              spacing: parsed.spacing || "normal",
+              fontFamily: parsed.fontFamily || "Arial",
+              fontSize: Number(parsed.fontSize || 11),
+              blocks: parsed.blocks,
+            };
+            tdxActiveBlockId = tdxDoc.blocks[0].id;
+            resetTdxUndoHistory();
+            renderTdxBlocks();
+            return;
+          }
+        }
+      } catch (_) {}
+      tdxDoc = defaultTdxDoc();
+      tdxActiveBlockId = tdxDoc.blocks[0].id;
+      resetTdxUndoHistory();
+      renderTdxBlocks();
+    };
+    window.syncTextoDocxForProfile = loadTextoDocxForProfile;
+    window.syncProfileToolsState();
+
+    document.getElementById("btnMenuOpenTextoDocx")?.addEventListener("click", () => {
+      closeToolsMenu();
+      loadTextoDocxForProfile();
+      floatingTextoDocxWin?.classList.remove("hidden", "minimized");
+      bringToolToFront(floatingTextoDocxWin);
+      focusTdxBlock(tdxActiveBlockId);
+    });
+    document.getElementById("btnTdxMinimize")?.addEventListener("click", () => floatingTextoDocxWin?.classList.toggle("minimized"));
+    document.getElementById("btnTdxFullscreen")?.addEventListener("click", () => {
+      floatingTextoDocxWin?.classList.toggle("fullscreen");
+    });
+    document.getElementById("btnTdxClose")?.addEventListener("click", () => floatingTextoDocxWin?.classList.add("hidden"));
+
+    document.getElementById("btnTdxNewDoc")?.addEventListener("click", () => {
+      const hasContent = Boolean((tdxDoc.title || "").trim())
+        || (tdxDoc.blocks || []).some((b) => Boolean(getBlockPlainText(b).trim()) || Boolean(b && b.src));
+      const resetNow = () => {
+        tdxDoc = defaultTdxDoc();
+        tdxActiveBlockId = tdxDoc.blocks[0].id;
+        resetTdxUndoHistory();
+        saveTdxLocal();
+        renderTdxBlocks(tdxActiveBlockId);
+      };
+      if (hasContent) {
+        openConfirmDeleteModal({
+          title: t("tdxNewConfirmTitle"),
+          message: t("tdxNewConfirmMsg"),
+          confirmLabel: t("tdxNewConfirmBtn"),
+          onConfirm: resetNow,
+        });
+      } else {
+        resetNow();
+      }
+    });
+    tdxDocTitleInput?.addEventListener("input", () => {
+      tdxDoc.title = tdxDocTitleInput.value;
+      saveTdxLocal();
+    });
+    tdxFontSelect?.addEventListener("change", () => {
+      tdxDoc.fontFamily = tdxFontSelect.value || "Arial";
+      applyTdxPageTypography();
+      saveTdxLocal();
+    });
+    tdxSizeSelect?.addEventListener("change", () => {
+      tdxDoc.fontSize = parseInt(tdxSizeSelect.value || "11", 10) || 11;
+      applyTdxPageTypography();
+      saveTdxLocal();
+    });
+    tdxSpacingSelect?.addEventListener("change", () => {
+      tdxDoc.spacing = tdxSpacingSelect.value || "normal";
+      applyTdxPageTypography();
+      saveTdxLocal();
+    });
+    document.getElementById("btnTdxZoomOut")?.addEventListener("click", () => {
+      tdxZoom = Math.max(0.75, Math.round((tdxZoom - 0.1) * 100) / 100);
+      applyTdxPageTypography();
+    });
+    document.getElementById("btnTdxZoomIn")?.addEventListener("click", () => {
+      tdxZoom = Math.min(1.5, Math.round((tdxZoom + 0.1) * 100) / 100);
+      applyTdxPageTypography();
+    });
+    document.querySelectorAll("[data-tdx-lang]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        tdxDoc.lang = btn.dataset.tdxLang === "en" ? "en" : "es";
+        saveTdxLocal();
+        renderTdxBlocks();
+        updateSpellUI(true);
+        showToast(tdxDoc.lang === "en" ? t("tdxSpellLangChangedEn") : t("tdxSpellLangChangedEs"));
+      });
+    });
+    tdxSpellToggleBtn?.addEventListener("click", () => {
+      if (!tdxSpellPopover) return;
+      const willOpen = tdxSpellPopover.classList.contains("hidden");
+      tdxSpellPopover.classList.toggle("hidden");
+      if (willOpen) {
+        renderSpellIssuesList();
+        runBackendSpellcheckNow();
+      }
+    });
+
+    const performTdxUndo = () => {
+      if (tdxSnapDebounce) {
+        clearTimeout(tdxSnapDebounce);
+        tdxSnapDebounce = null;
+        const curJson = JSON.stringify(tdxDoc);
+        if (curJson !== tdxLastSnapJson) {
+          tdxUndoStack.push(tdxLastSnapJson);
+          tdxLastSnapJson = curJson;
+        }
+      }
+      if (!tdxUndoStack.length) return;
+      tdxRedoStack.push(JSON.stringify(tdxDoc));
+      const prevJson = tdxUndoStack.pop();
+      try {
+        tdxDoc = JSON.parse(prevJson);
+        tdxLastSnapJson = prevJson;
+        if (!tdxDoc.blocks || !tdxDoc.blocks.length) tdxDoc.blocks = [newTdxBlock("paragraph")];
+        tdxActiveBlockId = tdxDoc.blocks[0].id;
+        try { localStorage.setItem(getTdxKey(), prevJson); } catch (_) {}
+        renderTdxBlocks(tdxActiveBlockId);
+        updateTdxUndoButtons();
+      } catch (_) {}
+    };
+
+    const performTdxRedo = () => {
+      if (!tdxRedoStack.length) return;
+      tdxUndoStack.push(JSON.stringify(tdxDoc));
+      const nextJson = tdxRedoStack.pop();
+      try {
+        tdxDoc = JSON.parse(nextJson);
+        tdxLastSnapJson = nextJson;
+        if (!tdxDoc.blocks || !tdxDoc.blocks.length) tdxDoc.blocks = [newTdxBlock("paragraph")];
+        tdxActiveBlockId = tdxDoc.blocks[0].id;
+        try { localStorage.setItem(getTdxKey(), nextJson); } catch (_) {}
+        renderTdxBlocks(tdxActiveBlockId);
+        updateTdxUndoButtons();
+      } catch (_) {}
+    };
+
+    document.getElementById("btnTdxUndo")?.addEventListener("click", performTdxUndo);
+    document.getElementById("btnTdxRedo")?.addEventListener("click", performTdxRedo);
+    floatingTextoDocxWin?.addEventListener("keydown", (e) => {
+      if ((e.ctrlKey || e.metaKey) && !e.altKey) {
+        const k = e.key.toLowerCase();
+        if (k === "z" && !e.shiftKey) {
+          if (tdxUndoStack.length > 0 || tdxSnapDebounce) {
+            e.preventDefault();
+            performTdxUndo();
+          }
+        } else if (k === "y" || (k === "z" && e.shiftKey)) {
+          if (tdxRedoStack.length > 0) {
+            e.preventDefault();
+            performTdxRedo();
+          }
+        }
+      }
+    });
+    document.getElementById("btnTdxSpellClose")?.addEventListener("click", () => tdxSpellPopover?.classList.add("hidden"));
+
+    const applyWordCorrectionInBlock = (blk, word, replacement) => {
+      if (!blk || !word || !replacement) return;
+      const escapedW = word.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+      const rx = new RegExp(`(^|[^A-Za-zÁÉÍÓÚÜÑáéíóúüñ])(${escapedW})(?=$|[^A-Za-zÁÉÍÓÚÜÑáéíóúüñ])`, "g");
+      const applyRep = (txt) => String(txt || "").replace(rx, `$1${replacement}`);
+      if (blk.type === "table") {
+        blk.rows = (blk.rows || []).map((r) => r.map((c) => applyRep(c)));
+      } else if (blk.type === "ul" || blk.type === "ol") {
+        blk.items = (blk.items || []).map((it) => applyRep(it));
+      } else {
+        blk.content = applyRep(blk.content);
+      }
+    };
+
+    document.getElementById("btnTdxFixAll")?.addEventListener("click", () => {
+      let fixedAny = false;
+      (tdxSpellIssues || []).forEach((iss) => {
+        const best = Array.isArray(iss.suggestions) && iss.suggestions[0];
+        if (!best) return;
+        const blk = tdxDoc.blocks.find((b) => b.id === iss.blockId);
+        if (blk) {
+          applyWordCorrectionInBlock(blk, iss.word, best);
+          fixedAny = true;
+        }
+      });
+      if (fixedAny) {
+        saveTdxLocal();
+        renderTdxBlocks();
+        updateSpellUI(true);
+        showToast(t("tdxSpellFixedAllMsg"));
+      }
+    });
+
+    tdxSpellListEl?.addEventListener("click", (e) => {
+      const ignBtn = e.target.closest("[data-tdx-ignore]");
+      if (ignBtn) {
+        const w = String(ignBtn.dataset.tdxIgnore || "").trim().toLowerCase();
+        if (w) tdxIgnoredWords.add(w);
+        updateSpellUI(true);
+        return;
+      }
+      const btn = e.target.closest("[data-tdx-fix]");
+      if (!btn) return;
+      const iss = tdxSpellIssues[Number(btn.dataset.tdxFix)];
+      const replacement = btn.dataset.tdxRep;
+      if (!iss || !replacement) return;
+      const blk = tdxDoc.blocks.find((b) => b.id === iss.blockId);
+      if (!blk) return;
+      applyWordCorrectionInBlock(blk, iss.word, replacement);
+      saveTdxLocal();
+      renderTdxBlocks();
+      updateSpellUI(true);
+    });
+
+    // Keep text selection alive when clicking toolbar buttons
+    tdxToolbarEl?.addEventListener("mousedown", (e) => {
+      if (e.target.closest("button")) e.preventDefault();
+    });
+
+    const syncActiveEditableToModel = () => {
+      const blkEl = tdxBlocksEl?.querySelector(`[data-tdx-block-id="${tdxActiveBlockId}"]`);
+      const blk = tdxDoc.blocks.find((b) => b.id === tdxActiveBlockId);
+      if (!blkEl || !blk) return;
+      const ed = blkEl.querySelector("[data-tdx-edit]");
+      if (ed) {
+        blk.content = ed.innerHTML;
+      } else if (blk.type === "ul" || blk.type === "ol") {
+        const lis = Array.from(blkEl.querySelectorAll("[data-tdx-li]"));
+        if (lis.length) blk.items = lis.map((li) => li.innerHTML);
+      }
+      saveTdxLocal();
+      renderTdxOutline();
+      updateSpellUI();
+      updateTdxStats();
+    };
+
+    tdxToolbarEl?.addEventListener("click", (e) => {
+      const cmdBtn = e.target.closest("[data-tdx-cmd]");
+      if (cmdBtn) {
+        const blkEl = tdxBlocksEl?.querySelector(`[data-tdx-block-id="${tdxActiveBlockId}"]`);
+        if (blkEl && !blkEl.contains(document.activeElement)) {
+          focusTdxBlock(tdxActiveBlockId);
+        }
+        document.execCommand(cmdBtn.dataset.tdxCmd, false, null);
+        syncActiveEditableToModel();
+        return;
+      }
+
+      const alignBtn = e.target.closest("[data-tdx-align-active]");
+      if (alignBtn) {
+        const blk = tdxDoc.blocks.find((b) => b.id === tdxActiveBlockId);
+        if (blk) {
+          blk.align = alignBtn.dataset.tdxAlignActive;
+          saveTdxLocal();
+          renderTdxBlocks(tdxActiveBlockId);
+        }
+        return;
+      }
+
+      const styleBtn = e.target.closest("[data-tdx-style]");
+      if (styleBtn) {
+        const nextType = styleBtn.dataset.tdxStyle;
+        const blk = tdxDoc.blocks.find((b) => b.id === tdxActiveBlockId);
+        if (!blk || blk.type === "table" || blk.type === "image") return;
+        const wasList = blk.type === "ul" || blk.type === "ol";
+        const willBeList = nextType === "ul" || nextType === "ol";
+        if (blk.type === nextType && willBeList) {
+          blk.type = "paragraph";
+          blk.content = (blk.items || []).join("<br>");
+          delete blk.items;
+        } else if (!wasList && willBeList) {
+          const lines = String(blk.content || "").replace(/<br\s*\/?>/gi, "\n").replace(/<[^>]+>/g, "").split("\n");
+          blk.type = nextType;
+          blk.items = lines.length ? lines : [""];
+          delete blk.content;
+        } else if (wasList && !willBeList) {
+          blk.type = nextType;
+          blk.content = (blk.items || []).join("<br>");
+          delete blk.items;
+        } else {
+          blk.type = nextType;
+        }
+        saveTdxLocal();
+        renderTdxBlocks(tdxActiveBlockId);
+      }
+    });
+
+    // Inline Non-Blocking Link Bar (100% WebView2 safe)
+    document.getElementById("btnTdxLinkToggle")?.addEventListener("click", () => {
+      const sel = window.getSelection();
+      if (sel && sel.rangeCount > 0) {
+        tdxSavedRange = sel.getRangeAt(0).cloneRange();
+      } else {
+        tdxSavedRange = null;
+      }
+      if (tdxLinkInput) tdxLinkInput.value = "https://";
+      tdxLinkBar?.classList.remove("hidden");
+      tdxLinkInput?.focus();
+      tdxLinkInput?.select();
+    });
+    const closeTdxLinkBar = () => {
+      tdxLinkBar?.classList.add("hidden");
+      tdxSavedRange = null;
+    };
+    const applyTdxLink = () => {
+      const url = (tdxLinkInput && tdxLinkInput.value.trim()) || "";
+      if (!url || url === "https://") {
+        closeTdxLinkBar();
+        return;
+      }
+      const cleanUrl = /^https?:\/\//i.test(url) ? url : `https://${url}`;
+      const sel = window.getSelection();
+      if (tdxSavedRange && sel) {
+        sel.removeAllRanges();
+        sel.addRange(tdxSavedRange);
+        if (tdxSavedRange.collapsed) {
+          const a = document.createElement("a");
+          a.href = cleanUrl;
+          a.textContent = cleanUrl;
+          tdxSavedRange.insertNode(a);
+        } else {
+          document.execCommand("createLink", false, cleanUrl);
+        }
+      } else {
+        focusTdxBlock(tdxActiveBlockId);
+        document.execCommand("insertHTML", false, `<a href="${escHtml(cleanUrl)}">${escHtml(cleanUrl)}</a>`);
+      }
+      syncActiveEditableToModel();
+      closeTdxLinkBar();
+    };
+    document.getElementById("btnTdxLinkApply")?.addEventListener("click", applyTdxLink);
+    document.getElementById("btnTdxLinkCancel")?.addEventListener("click", closeTdxLinkBar);
+    tdxLinkInput?.addEventListener("keydown", (e) => {
+      if (e.key === "Enter") {
+        e.preventDefault();
+        applyTdxLink();
+      } else if (e.key === "Escape") {
+        closeTdxLinkBar();
+      }
+    });
+
+    // Native Windows Image Picker (via Python pywebview) with HTML fallback
+    let pendingImgBlockId = null;
+    const pickImageForBlock = async (blockId) => {
+      pendingImgBlockId = blockId;
+      try {
+        if (window.pywebview && window.pywebview.api && window.pywebview.api.pick_textodocx_image) {
+          const res = await window.pywebview.api.pick_textodocx_image("");
+          if (res && !res.cancelled && res.src) {
+            const blk = tdxDoc.blocks.find((b) => b.id === blockId);
+            if (blk) {
+              blk.src = res.src;
+              blk.alt = res.alt || "Image";
+              saveTdxLocal();
+              renderTdxBlocks();
+            }
+          }
+          pendingImgBlockId = null;
+          return;
+        }
+      } catch (err) {
+        showToast(String(err));
+        pendingImgBlockId = null;
+        return;
+      }
+      tdxImagePicker?.click();
+    };
+
+    document.querySelectorAll("[data-tdx-add]").forEach((btn) => {
+      btn.addEventListener("click", async () => {
+        const blk = newTdxBlock(btn.dataset.tdxAdd);
+        const curIdx = tdxDoc.blocks.findIndex((b) => b.id === tdxActiveBlockId);
+        if (curIdx >= 0) tdxDoc.blocks.splice(curIdx + 1, 0, blk);
+        else tdxDoc.blocks.push(blk);
+        tdxActiveBlockId = blk.id;
+        saveTdxLocal();
+        renderTdxBlocks(blk.type === "image" ? null : blk.id);
+        if (blk.type === "image") {
+          await pickImageForBlock(blk.id);
+        }
+      });
+    });
+
+    tdxImagePicker?.addEventListener("change", () => {
+      const file = tdxImagePicker.files && tdxImagePicker.files[0];
+      if (!file || !pendingImgBlockId) return;
+      const reader = new FileReader();
+      reader.onload = () => {
+        const blk = tdxDoc.blocks.find((b) => b.id === pendingImgBlockId);
+        if (blk) {
+          blk.src = String(reader.result || "");
+          blk.alt = file.name;
+          saveTdxLocal();
+          renderTdxBlocks();
+        }
+        tdxImagePicker.value = "";
+        pendingImgBlockId = null;
+      };
+      reader.readAsDataURL(file);
+    });
+
+    tdxOutlineEl?.addEventListener("click", (e) => {
+      const btn = e.target.closest("[data-tdx-jump]");
+      if (!btn) return;
+      const target = tdxBlocksEl?.querySelector(`[data-tdx-block-id="${btn.dataset.tdxJump}"]`);
+      target?.scrollIntoView({ behavior: "smooth", block: "center" });
+      tdxActiveBlockId = btn.dataset.tdxJump;
+      focusTdxBlock(tdxActiveBlockId);
+      updateTdxToolbarState();
+    });
+
+    // Clicking empty white paper focuses last text block cleanly
+    tdxCanvasEl?.addEventListener("click", (e) => {
+      if (e.target === tdxCanvasEl || e.target === tdxBlocksEl) {
+        const last = tdxDoc.blocks[tdxDoc.blocks.length - 1];
+        if (!last || last.type === "table" || last.type === "image") {
+          const p = newTdxBlock("paragraph");
+          tdxDoc.blocks.push(p);
+          tdxActiveBlockId = p.id;
+          saveTdxLocal();
+          renderTdxBlocks(p.id);
+        } else {
+          tdxActiveBlockId = last.id;
+          focusTdxBlock(last.id, last.items ? Math.max(0, last.items.length - 1) : 0);
+          updateTdxToolbarState();
+        }
+      }
+    });
+
+    tdxBlocksEl?.addEventListener("focusin", (e) => {
+      const blkEl = e.target.closest("[data-tdx-block-id]");
+      if (!blkEl) return;
+      tdxActiveBlockId = blkEl.dataset.tdxBlockId;
+      tdxBlocksEl.querySelectorAll(".tdx-block.active").forEach((el) => el.classList.remove("active"));
+      blkEl.classList.add("active");
+      updateTdxToolbarState();
+    });
+
+    tdxBlocksEl?.addEventListener("keydown", (e) => {
+      const li = e.target.closest("[data-tdx-li]");
+      if (li) {
+        const listEl = li.closest("[data-tdx-list]");
+        const blk = listEl && tdxDoc.blocks.find((b) => b.id === listEl.dataset.tdxList);
+        if (!blk || !Array.isArray(blk.items)) return;
+        const liIdx = Number(li.dataset.tdxLi);
+        if (e.key === "Enter" && !e.shiftKey) {
+          e.preventDefault();
+          blk.items[liIdx] = li.innerHTML;
+          blk.items.splice(liIdx + 1, 0, "");
+          saveTdxLocal();
+          renderTdxBlocks(blk.id, liIdx + 1);
+        } else if (e.key === "Backspace" && !(li.textContent || "").trim()) {
+          e.preventDefault();
+          if (blk.items.length > 1) {
+            blk.items.splice(liIdx, 1);
+            saveTdxLocal();
+            renderTdxBlocks(blk.id, Math.max(0, liIdx - 1));
+          } else {
+            blk.type = "paragraph";
+            blk.content = "";
+            delete blk.items;
+            saveTdxLocal();
+            renderTdxBlocks(blk.id);
+          }
+        }
+        return;
+      }
+      const ed = e.target.closest("[data-tdx-edit]");
+      if (ed && e.key === "Enter" && !e.shiftKey && ["h1", "h2", "subtitle"].includes(ed.dataset.btype)) {
+        e.preventDefault();
+        const curIdx = tdxDoc.blocks.findIndex((b) => b.id === ed.dataset.tdxEdit);
+        const p = newTdxBlock("paragraph");
+        tdxDoc.blocks.splice(curIdx + 1, 0, p);
+        tdxActiveBlockId = p.id;
+        saveTdxLocal();
+        renderTdxBlocks(p.id);
+      }
+    });
+
+    tdxBlocksEl?.addEventListener("input", (e) => {
+      const ed = e.target.closest("[data-tdx-edit]");
+      if (ed) {
+        const blk = tdxDoc.blocks.find((b) => b.id === ed.dataset.tdxEdit);
+        if (blk) {
+          blk.content = ed.innerHTML;
+          saveTdxLocal(true);
+          renderTdxOutline();
+          updateSpellUI();
+          updateTdxStats();
+        }
+        return;
+      }
+      const li = e.target.closest("[data-tdx-li]");
+      if (li) {
+        const listEl = li.closest("[data-tdx-list]");
+        const blk = listEl && tdxDoc.blocks.find((b) => b.id === listEl.dataset.tdxList);
+        if (blk && Array.isArray(blk.items)) {
+          blk.items[Number(li.dataset.tdxLi)] = li.innerHTML;
+          saveTdxLocal(true);
+          updateSpellUI();
+          updateTdxStats();
+        }
+        return;
+      }
+      const cell = e.target.closest("[data-tdx-cell]");
+      if (cell) {
+        const tbl = cell.closest("[data-tdx-blk]");
+        const blk = tbl && tdxDoc.blocks.find((b) => b.id === tbl.dataset.tdxBlk);
+        if (blk && blk.rows) {
+          const [r, c] = cell.dataset.tdxCell.split(":").map(Number);
+          if (blk.rows[r]) blk.rows[r][c] = cell.textContent || "";
+          saveTdxLocal(true);
+          updateSpellUI();
+          updateTdxStats();
+        }
+      }
+    });
+
+    tdxBlocksEl?.addEventListener("click", async (e) => {
+      const blkEl = e.target.closest("[data-tdx-block-id]");
+      if (blkEl) {
+        tdxActiveBlockId = blkEl.dataset.tdxBlockId;
+        updateTdxToolbarState();
+      }
+
+      const moveBtn = e.target.closest("[data-tdx-move]");
+      if (moveBtn) {
+        const idx = Number(moveBtn.dataset.idx);
+        const dir = moveBtn.dataset.tdxMove === "up" ? -1 : 1;
+        const nIdx = idx + dir;
+        if (nIdx >= 0 && nIdx < tdxDoc.blocks.length) {
+          const [moved] = tdxDoc.blocks.splice(idx, 1);
+          tdxDoc.blocks.splice(nIdx, 0, moved);
+          saveTdxLocal();
+          renderTdxBlocks();
+        }
+        return;
+      }
+
+      const delBtn = e.target.closest("[data-tdx-del]");
+      if (delBtn) {
+        if (tdxDoc.blocks.length > 1) {
+          tdxDoc.blocks.splice(Number(delBtn.dataset.tdxDel), 1);
+          tdxActiveBlockId = tdxDoc.blocks[0].id;
+          saveTdxLocal();
+          renderTdxBlocks();
+        } else {
+          tdxDoc.blocks[0] = newTdxBlock("paragraph");
+          tdxActiveBlockId = tdxDoc.blocks[0].id;
+          saveTdxLocal();
+          renderTdxBlocks(tdxActiveBlockId);
+        }
+        return;
+      }
+
+      const tblBtn = e.target.closest("[data-tdx-tbl]");
+      if (tblBtn) {
+        const blk = tdxDoc.blocks.find((b) => b.id === tblBtn.dataset.id);
+        if (blk && blk.rows) {
+          if (tblBtn.dataset.tdxTbl === "addRow") {
+            blk.rows.push(new Array((blk.rows[0] || [""]).length).fill(""));
+          } else {
+            blk.rows.forEach((r) => r.push(""));
+          }
+          saveTdxLocal();
+          renderTdxBlocks();
+        }
+        return;
+      }
+
+      const pickImgBtn = e.target.closest("[data-tdx-pickimg]");
+      if (pickImgBtn) {
+        await pickImageForBlock(pickImgBtn.dataset.tdxPickimg);
+      }
+    });
+
+    const exportTdxDocx = async () => {
+      if (!state.activeReturnId) return null;
+      try {
+        const res = await window.pywebview.api.export_textodocx_docx(state.activeReturnId, tdxDoc, true);
+        if (res && !res.cancelled) showToast(t("tdxExportedDocxMsg").replace("{file}", res.filename || ".docx"));
+        return res;
+      } catch (err) {
+        showToast(String(err));
+        return null;
+      }
+    };
+    const exportTdxPdf = async () => {
+      if (!state.activeReturnId) return null;
+      try {
+        const res = await window.pywebview.api.export_textodocx_pdf(state.activeReturnId, tdxDoc, true);
+        if (res && !res.cancelled) showToast(t("tdxExportedPdfMsg").replace("{file}", res.filename || ".pdf"));
+        return res;
+      } catch (err) {
+        showToast(String(err));
+        return null;
+      }
+    };
+    const saveTdxToVault = async () => {
+      if (!state.activeReturnId) return null;
+      try {
+        const res = await window.pywebview.api.save_textodocx_to_vault(state.activeReturnId, tdxDoc);
+        if (res && res.saved) {
+          state.documents = res.documents || [];
+          syncFloatingPdfDocSelect();
+          renderVault();
+          renderReadinessChecklist();
+          showToast(t("tdxSavedVaultMsg").replace("{profile}", res.profile_name || ""));
+        }
+        return res;
+      } catch (err) {
+        showToast(String(err));
+        return null;
+      }
+    };
+    document.getElementById("btnTdxExportDocx")?.addEventListener("click", exportTdxDocx);
+    document.getElementById("btnTdxExportPdf")?.addEventListener("click", exportTdxPdf);
+    document.getElementById("btnTdxSaveVault")?.addEventListener("click", saveTdxToVault);
+
+    window.TextoDocxAPI = {
+      getDocument: () => JSON.parse(JSON.stringify(tdxDoc)),
+      setDocument: (doc) => {
+        if (!doc || typeof doc !== "object") return;
+        tdxDoc = {
+          id: doc.id || `tdx_${Date.now()}`,
+          title: String(doc.title || ""),
+          lang: doc.lang === "en" ? "en" : "es",
+          spacing: doc.spacing || "normal",
+          fontFamily: doc.fontFamily || "Arial",
+          fontSize: Number(doc.fontSize || 11),
+          blocks: Array.isArray(doc.blocks) && doc.blocks.length ? doc.blocks : [newTdxBlock("paragraph")],
+        };
+        tdxActiveBlockId = tdxDoc.blocks[0].id;
+        saveTdxLocal();
+        renderTdxBlocks();
+      },
+      setLanguage: (lang) => {
+        tdxDoc.lang = lang === "en" ? "en" : "es";
+        saveTdxLocal();
+        renderTdxBlocks();
+      },
+      exportDocx: exportTdxDocx,
+      exportPdf: exportTdxPdf,
+      saveToVault: saveTdxToVault,
+      onSave: (cb) => {
+        if (typeof cb === "function") tdxOnSaveCallbacks.push(cb);
+      },
+    };
     document.getElementById("btnDoneSettings").onclick = closeSettings;
     settingsModal.addEventListener("click", (e) => {
       if (e.target.id === "settingsModal") closeSettings();
@@ -2363,7 +3894,9 @@
         message: t("confirmDeleteProfileMsg").replace("{name}", profileName),
         confirmLabel: t("confirmDeleteProfileBtn"),
         onConfirm: async () => {
-          const res = await window.pywebview.api.delete_return(state.activeReturnId);
+          const deletedId = state.activeReturnId;
+          const res = await window.pywebview.api.delete_return(deletedId);
+          clearProfileToolsStorage(deletedId);
           applyBundle(res);
         },
       });
@@ -2722,7 +4255,7 @@
         state.activeReturnId,
         assistantName,
         true,
-        true
+        false
       );
       if (!res.cancelled) {
         showToast(`${t("waiverSavedMsg")} ${res.path}`);
@@ -3662,8 +5195,21 @@
         hideMenu();
         return;
       }
+      if (toolsMenu && !toolsMenu.classList.contains("hidden")) {
+        closeToolsMenu();
+        return;
+      }
+      const tdxLinkEl = document.getElementById("tdxLinkBar");
+      if (tdxLinkEl && !tdxLinkEl.classList.contains("hidden")) {
+        tdxLinkEl.classList.add("hidden");
+        return;
+      }
+      const tdxSpellEl = document.getElementById("tdxSpellPopover");
+      if (tdxSpellEl && !tdxSpellEl.classList.contains("hidden")) {
+        tdxSpellEl.classList.add("hidden");
+        return;
+      }
       const openModal = [
-        "toolsModal",
         "confirmDeleteModal",
         "packetWarningModal",
         "pdfPickerModal",
