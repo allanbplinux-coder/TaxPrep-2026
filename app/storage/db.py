@@ -11,6 +11,7 @@ from typing import Any, Optional
 
 from app.config import get_app_data_dir
 from app.engine.models import TaxReturnInput
+from app.storage.crypto import LocalCrypto, get_crypto
 
 
 def _now_iso() -> str:
@@ -21,11 +22,13 @@ class TaxDatabase:
     def __init__(self, db_path: Optional[Path] = None) -> None:
         self.db_path = Path(db_path) if db_path else (get_app_data_dir() / "taxprep.db")
         self.db_path.parent.mkdir(parents=True, exist_ok=True)
+        self.crypto: LocalCrypto = get_crypto(self.db_path.parent)
         self._local = threading.local()
         self._conn_lock = threading.Lock()
         self._conns: list[sqlite3.Connection] = []
         self._closed = False
         self._init_schema()
+        self._migrate_plaintext_to_encrypted()
 
     def _connect(self) -> sqlite3.Connection:
         conn: Optional[sqlite3.Connection] = getattr(self._local, "conn", None)
@@ -115,6 +118,34 @@ class TaxDatabase:
                 "INSERT OR IGNORE INTO settings(key, value) VALUES ('language', 'en');"
             )
 
+    def _migrate_plaintext_to_encrypted(self) -> None:
+        """Transparently upgrade any legacy plaintext SQLite rows to AES-256-GCM."""
+        migrated = False
+        with self._connect() as conn:
+            ret_rows = conn.execute("SELECT id, input_json FROM returns;").fetchall()
+            for r in ret_rows:
+                raw_val = str(r["input_json"] or "")
+                if raw_val and not self.crypto.is_encrypted_text(raw_val):
+                    enc_val = self.crypto.encrypt_text(raw_val, aad=f"returns:{r['id']}:input_json")
+                    conn.execute("UPDATE returns SET input_json = ? WHERE id = ?;", (enc_val, r["id"]))
+                    migrated = True
+
+            doc_rows = conn.execute("SELECT id, extracted_json FROM documents;").fetchall()
+            for d in doc_rows:
+                raw_val = str(d["extracted_json"] or "")
+                if raw_val and not self.crypto.is_encrypted_text(raw_val):
+                    enc_val = self.crypto.encrypt_text(raw_val, aad=f"documents:{d['id']}:extracted_json")
+                    conn.execute("UPDATE documents SET extracted_json = ? WHERE id = ?;", (enc_val, d["id"]))
+                    migrated = True
+
+        if migrated:
+            try:
+                conn = self._connect()
+                conn.commit()
+                conn.execute("VACUUM;")
+            except sqlite3.Error:
+                pass
+
     # --- Settings ---
     def get_setting(self, key: str, default: str = "") -> str:
         with self._connect() as conn:
@@ -141,12 +172,13 @@ class TaxDatabase:
             row = conn.execute("SELECT * FROM returns WHERE id = ?;", (return_id,)).fetchone()
             if not row:
                 return None
+            raw_input = self.crypto.decrypt_text(row["input_json"], aad=f"returns:{row['id']}:input_json")
             return {
                 "id": row["id"],
                 "profile_name": row["profile_name"],
                 "tax_year": row["tax_year"],
                 "filing_status": row["filing_status"],
-                "input": json.loads(row["input_json"]),
+                "input": json.loads(raw_input),
                 "created_at": row["created_at"],
                 "updated_at": row["updated_at"],
             }
@@ -169,7 +201,7 @@ class TaxDatabase:
                     model.profile_name,
                     model.tax_year,
                     model.filing_status.value,
-                    json.dumps(normalized),
+                    self.crypto.encrypt_text(json.dumps(normalized), aad=f"returns:{rid}:input_json"),
                     now,
                     now,
                 ),
@@ -199,7 +231,7 @@ class TaxDatabase:
                     model.profile_name,
                     model.tax_year,
                     model.filing_status.value,
-                    json.dumps(normalized),
+                    self.crypto.encrypt_text(json.dumps(normalized), aad=f"returns:{return_id}:input_json"),
                     now,
                     return_id,
                 ),
@@ -270,7 +302,7 @@ class TaxDatabase:
                     size_bytes,
                     sha256,
                     parse_status,
-                    json.dumps(fields_copy),
+                    self.crypto.encrypt_text(json.dumps(fields_copy), aad=f"documents:{doc_id}:extracted_json"),
                     now,
                 ),
             )
@@ -294,7 +326,8 @@ class TaxDatabase:
             if not row:
                 return None
             out = dict(row)
-            out["extracted_fields"] = json.loads(out.pop("extracted_json", "{}"))
+            raw_ext = self.crypto.decrypt_text(out.pop("extracted_json", "{}"), aad=f"documents:{doc_id}:extracted_json")
+            out["extracted_fields"] = json.loads(raw_ext)
             return out
 
     def list_documents(self, return_id: str) -> list[dict[str, Any]]:
@@ -306,7 +339,8 @@ class TaxDatabase:
             out = []
             for r in rows:
                 d = dict(r)
-                d["extracted_fields"] = json.loads(d.pop("extracted_json", "{}"))
+                raw_ext = self.crypto.decrypt_text(d.pop("extracted_json", "{}"), aad=f"documents:{d['id']}:extracted_json")
+                d["extracted_fields"] = json.loads(raw_ext)
                 out.append(d)
             return out
 

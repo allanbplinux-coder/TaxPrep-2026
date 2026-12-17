@@ -335,6 +335,9 @@
     if (state.termsAccepted && !state.locked && state.input) {
       renderAll();
     }
+    if (typeof window.refreshAllToolsI18n === "function") {
+      window.refreshAllToolsI18n();
+    }
   }
 
   async function flushSaves() {
@@ -2766,6 +2769,8 @@
     // 7) TextoDocx — Original Structured Document Studio (Per-Profile, ES/EN Spellcheck, .docx/.pdf + Vault)
     const floatingTextoDocxWin = document.getElementById("floatingTextoDocxWin");
     const tdxDocTitleInput = document.getElementById("tdxDocTitle");
+    const tdxPageTitleInput = document.getElementById("tdxPageTitle");
+    const tdxRailEl = document.getElementById("tdxRail");
     const tdxBlocksEl = document.getElementById("tdxBlocks");
     const tdxOutlineEl = document.getElementById("tdxOutline");
     const tdxCanvasEl = document.getElementById("tdxCanvas");
@@ -2792,7 +2797,7 @@
         return { id, type: "table", align: "left", rows: [["Concepto", "Detalle", "Monto"], ["", "", ""]] };
       }
       if (type === "image") {
-        return { id, type: "image", align: "center", src: "", alt: "Image" };
+        return { id, type: "image", align: "center", src: "", alt: "Image", widthPct: 65 };
       }
       if (type === "ul" || type === "ol") {
         return { id, type, align: "left", items: [""] };
@@ -2893,7 +2898,7 @@
       const blk = (tdxDoc.blocks || []).find((b) => b.id === tdxActiveBlockId) || (tdxDoc.blocks || [])[0];
       const activeType = blk ? blk.type : "paragraph";
       const activeAlign = (blk && blk.align) || "left";
-      tdxToolbarEl?.querySelectorAll("[data-tdx-style]").forEach((btn) => {
+      floatingTextoDocxWin?.querySelectorAll("[data-tdx-style]").forEach((btn) => {
         btn.classList.toggle("active", btn.dataset.tdxStyle === activeType);
       });
       tdxToolbarEl?.querySelectorAll("[data-tdx-align-active]").forEach((btn) => {
@@ -2908,7 +2913,8 @@
       tdxCanvasEl.style.fontFamily = `"${fam}", sans-serif`;
       tdxCanvasEl.style.fontSize = `${Math.round(szPt * 1.333 * 10) / 10}px`;
       tdxCanvasEl.dataset.spacing = tdxDoc.spacing || "normal";
-      tdxCanvasEl.style.transform = tdxZoom === 1 ? "none" : `scale(${tdxZoom})`;
+      tdxCanvasEl.style.transform = "none";
+      tdxCanvasEl.style.zoom = String(tdxZoom);
       if (tdxZoomLbl) tdxZoomLbl.textContent = `${Math.round(tdxZoom * 100)}%`;
       if (tdxFontSelect) tdxFontSelect.value = fam;
       if (tdxSizeSelect) tdxSizeSelect.value = String(szPt);
@@ -3025,6 +3031,7 @@
     const renderTdxBlocks = (focusId = null, focusLi = 0) => {
       if (!tdxBlocksEl) return;
       if (tdxDocTitleInput) tdxDocTitleInput.value = tdxDoc.title || "";
+      if (tdxPageTitleInput) tdxPageTitleInput.value = tdxDoc.title || "";
       applyTdxPageTypography();
       document.getElementById("btnTdxLangEs")?.classList.toggle("active", tdxDoc.lang !== "en");
       document.getElementById("btnTdxLangEn")?.classList.toggle("active", tdxDoc.lang === "en");
@@ -3052,13 +3059,16 @@
                   .join("")}
               </table>
               <div class="tdx-tbl-ctrls">
-                <button type="button" class="tdx-mini-btn" data-tdx-tbl="addRow" data-id="${blk.id}">+ Row</button>
-                <button type="button" class="tdx-mini-btn" data-tdx-tbl="addCol" data-id="${blk.id}">+ Col</button>
+                <button type="button" class="tdx-mini-btn" data-tdx-tbl="addRow" data-id="${blk.id}">${escHtml(t("tdxTblAddRow"))}</button>
+                <button type="button" class="tdx-mini-btn" data-tdx-tbl="delRow" data-id="${blk.id}">${escHtml(t("tdxTblDelRow"))}</button>
+                <button type="button" class="tdx-mini-btn" data-tdx-tbl="addCol" data-id="${blk.id}">${escHtml(t("tdxTblAddCol"))}</button>
+                <button type="button" class="tdx-mini-btn" data-tdx-tbl="delCol" data-id="${blk.id}">${escHtml(t("tdxTblDelCol"))}</button>
               </div>
             `;
           } else if (blk.type === "image") {
+            const wPct = Number(blk.widthPct || 65);
             innerHtml = blk.src
-              ? `<div style="text-align:${blk.align || "center"}"><img src="${blk.src}" alt="${escHtml(blk.alt || "Image")}" class="tdx-img-preview" /></div>`
+              ? `<div class="tdx-img-wrap" style="text-align:${blk.align || "center"}"><img src="${blk.src}" alt="${escHtml(blk.alt || "Image")}" class="tdx-img-preview" style="width:${wPct}%" draggable="false" /></div>`
               : `<div style="text-align:center; padding:12px 0"><button type="button" class="btn-secondary" style="font-size:12px; padding:6px 12px" data-tdx-pickimg="${blk.id}">🖼 ${escHtml(t("tdxBlkImg"))}</button></div>`;
           } else if (blk.type === "ul" || blk.type === "ol") {
             if (!Array.isArray(blk.items)) {
@@ -3080,12 +3090,26 @@
             innerHtml = `<div class="tdx-editable" contenteditable="true" lang="${langAttr}" spellcheck="true" data-btype="${blk.type}" data-tdx-edit="${blk.id}" data-placeholder="${escHtml(placeholderForType(blk.type))}" style="text-align:${blk.align || "left"}">${blk.content || ""}</div>`;
           }
 
+          let imgPillHtml = "";
+          if (blk.type === "image") {
+            const curW = Number(blk.widthPct || 65);
+            imgPillHtml = `
+              <button type="button" class="tdx-edge-btn ${curW <= 45 ? "active" : ""}" data-tdx-imgsize="35" data-id="${blk.id}" title="${escHtml(t("tdxTipImgSmall"))}">${escHtml(t("tdxImgSizeS"))}</button>
+              <button type="button" class="tdx-edge-btn ${curW > 45 && curW < 85 ? "active" : ""}" data-tdx-imgsize="65" data-id="${blk.id}" title="${escHtml(t("tdxTipImgMedium"))}">${escHtml(t("tdxImgSizeM"))}</button>
+              <button type="button" class="tdx-edge-btn ${curW >= 85 ? "active" : ""}" data-tdx-imgsize="100" data-id="${blk.id}" title="${escHtml(t("tdxTipImgLarge"))}">${escHtml(t("tdxImgSizeL"))}</button>
+              <button type="button" class="tdx-edge-btn" data-tdx-pickimg="${blk.id}" title="${escHtml(t("tdxTipImgChange"))}">🖼</button>
+              <span class="tdx-edge-sep"></span>
+            `;
+          }
+
           return `
-            <div class="tdx-block ${activeCls}" data-tdx-block-id="${blk.id}">
+            <div class="tdx-block ${activeCls}" data-tdx-block-id="${blk.id}" data-tdx-idx="${idx}">
               <div class="tdx-block-actions">
+                ${imgPillHtml}
+                <span role="button" tabindex="0" draggable="true" class="tdx-edge-btn tdx-drag-grip" data-tdx-grip="${idx}" title="${escHtml(t("tdxTipDragBlock"))}">⋮⋮</span>
                 <button type="button" class="tdx-edge-btn" data-tdx-move="up" data-idx="${idx}" title="${escHtml(t("tdxTipMoveUp"))}">↑</button>
                 <button type="button" class="tdx-edge-btn" data-tdx-move="down" data-idx="${idx}" title="${escHtml(t("tdxTipMoveDown"))}">↓</button>
-                <button type="button" class="tdx-edge-btn" data-tdx-del="${idx}" title="${escHtml(t("tdxTipDeleteBlock"))}">✕</button>
+                <button type="button" class="tdx-edge-btn tdx-del-btn" data-tdx-del="${idx}" title="${escHtml(t("tdxTipDeleteBlock"))}">✕</button>
               </div>
               ${innerHtml}
             </div>
@@ -3130,16 +3154,31 @@
     window.syncTextoDocxForProfile = loadTextoDocxForProfile;
     window.syncProfileToolsState();
 
+    const fitTdxZoomToDesk = () => {
+      if (!tdxDeskEl) return;
+      const availW = tdxDeskEl.clientWidth - 48;
+      if (availW > 200 && availW < 816) {
+        tdxZoom = Math.max(0.65, Math.min(1.0, Math.floor((availW / 816) * 20) / 20));
+      } else {
+        tdxZoom = 1.0;
+      }
+      applyTdxPageTypography();
+    };
+
     document.getElementById("btnMenuOpenTextoDocx")?.addEventListener("click", () => {
       closeToolsMenu();
       loadTextoDocxForProfile();
       floatingTextoDocxWin?.classList.remove("hidden", "minimized");
       bringToolToFront(floatingTextoDocxWin);
-      focusTdxBlock(tdxActiveBlockId);
+      requestAnimationFrame(() => {
+        fitTdxZoomToDesk();
+        focusTdxBlock(tdxActiveBlockId);
+      });
     });
     document.getElementById("btnTdxMinimize")?.addEventListener("click", () => floatingTextoDocxWin?.classList.toggle("minimized"));
     document.getElementById("btnTdxFullscreen")?.addEventListener("click", () => {
       floatingTextoDocxWin?.classList.toggle("fullscreen");
+      requestAnimationFrame(fitTdxZoomToDesk);
     });
     document.getElementById("btnTdxClose")?.addEventListener("click", () => floatingTextoDocxWin?.classList.add("hidden"));
 
@@ -3166,7 +3205,13 @@
     });
     tdxDocTitleInput?.addEventListener("input", () => {
       tdxDoc.title = tdxDocTitleInput.value;
-      saveTdxLocal();
+      if (tdxPageTitleInput) tdxPageTitleInput.value = tdxDoc.title;
+      saveTdxLocal(true);
+    });
+    tdxPageTitleInput?.addEventListener("input", () => {
+      tdxDoc.title = tdxPageTitleInput.value;
+      if (tdxDocTitleInput) tdxDocTitleInput.value = tdxDoc.title;
+      saveTdxLocal(true);
     });
     tdxFontSelect?.addEventListener("change", () => {
       tdxDoc.fontFamily = tdxFontSelect.value || "Arial";
@@ -3184,7 +3229,7 @@
       saveTdxLocal();
     });
     document.getElementById("btnTdxZoomOut")?.addEventListener("click", () => {
-      tdxZoom = Math.max(0.75, Math.round((tdxZoom - 0.1) * 100) / 100);
+      tdxZoom = Math.max(0.55, Math.round((tdxZoom - 0.1) * 100) / 100);
       applyTdxPageTypography();
     });
     document.getElementById("btnTdxZoomIn")?.addEventListener("click", () => {
@@ -3345,6 +3390,39 @@
       updateTdxStats();
     };
 
+    const applyTdxBlockStyle = (nextType) => {
+      const blk = tdxDoc.blocks.find((b) => b.id === tdxActiveBlockId);
+      if (!blk || blk.type === "table" || blk.type === "image") return;
+      const wasList = blk.type === "ul" || blk.type === "ol";
+      const willBeList = nextType === "ul" || nextType === "ol";
+      if (blk.type === nextType && willBeList) {
+        blk.type = "paragraph";
+        blk.content = (blk.items || []).join("<br>");
+        delete blk.items;
+      } else if (!wasList && willBeList) {
+        const lines = String(blk.content || "").replace(/<br\s*\/?>/gi, "\n").replace(/<[^>]+>/g, "").split("\n");
+        blk.type = nextType;
+        blk.items = lines.length ? lines : [""];
+        delete blk.content;
+      } else if (wasList && !willBeList) {
+        blk.type = nextType;
+        blk.content = (blk.items || []).join("<br>");
+        delete blk.items;
+      } else {
+        blk.type = nextType;
+      }
+      saveTdxLocal();
+      renderTdxBlocks(tdxActiveBlockId);
+    };
+
+    tdxRailEl?.addEventListener("mousedown", (e) => {
+      if (e.target.closest("[data-tdx-style]")) e.preventDefault();
+    });
+    tdxRailEl?.addEventListener("click", (e) => {
+      const styleBtn = e.target.closest("[data-tdx-style]");
+      if (styleBtn) applyTdxBlockStyle(styleBtn.dataset.tdxStyle);
+    });
+
     tdxToolbarEl?.addEventListener("click", (e) => {
       const cmdBtn = e.target.closest("[data-tdx-cmd]");
       if (cmdBtn) {
@@ -3370,29 +3448,7 @@
 
       const styleBtn = e.target.closest("[data-tdx-style]");
       if (styleBtn) {
-        const nextType = styleBtn.dataset.tdxStyle;
-        const blk = tdxDoc.blocks.find((b) => b.id === tdxActiveBlockId);
-        if (!blk || blk.type === "table" || blk.type === "image") return;
-        const wasList = blk.type === "ul" || blk.type === "ol";
-        const willBeList = nextType === "ul" || nextType === "ol";
-        if (blk.type === nextType && willBeList) {
-          blk.type = "paragraph";
-          blk.content = (blk.items || []).join("<br>");
-          delete blk.items;
-        } else if (!wasList && willBeList) {
-          const lines = String(blk.content || "").replace(/<br\s*\/?>/gi, "\n").replace(/<[^>]+>/g, "").split("\n");
-          blk.type = nextType;
-          blk.items = lines.length ? lines : [""];
-          delete blk.content;
-        } else if (wasList && !willBeList) {
-          blk.type = nextType;
-          blk.content = (blk.items || []).join("<br>");
-          delete blk.items;
-        } else {
-          blk.type = nextType;
-        }
-        saveTdxLocal();
-        renderTdxBlocks(tdxActiveBlockId);
+        applyTdxBlockStyle(styleBtn.dataset.tdxStyle);
       }
     });
 
@@ -3627,11 +3683,79 @@
       }
     });
 
+    // Drag-and-Drop reordering via grip (⋮⋮)
+    let tdxDragFromIdx = null;
+    tdxBlocksEl?.addEventListener("dragstart", (e) => {
+      const grip = e.target.closest("[data-tdx-grip]");
+      if (!grip) return;
+      const blkEl = grip.closest(".tdx-block");
+      if (!blkEl) return;
+      tdxDragFromIdx = Number(blkEl.dataset.tdxIdx);
+      blkEl.classList.add("is-dragging");
+      try {
+        e.dataTransfer.effectAllowed = "move";
+        e.dataTransfer.setData("text/plain", String(tdxDragFromIdx));
+        if (e.dataTransfer.setDragImage) e.dataTransfer.setDragImage(blkEl, 24, 16);
+      } catch (_) {}
+    });
+    tdxBlocksEl?.addEventListener("dragover", (e) => {
+      if (tdxDragFromIdx === null) return;
+      const targetBlk = e.target.closest(".tdx-block");
+      if (!targetBlk) return;
+      e.preventDefault();
+      tdxBlocksEl.querySelectorAll(".drop-before, .drop-after").forEach((el) => el.classList.remove("drop-before", "drop-after"));
+      const rect = targetBlk.getBoundingClientRect();
+      const after = e.clientY > rect.top + rect.height / 2;
+      targetBlk.classList.add(after ? "drop-after" : "drop-before");
+    });
+    tdxBlocksEl?.addEventListener("drop", (e) => {
+      if (tdxDragFromIdx === null) return;
+      const targetBlk = e.target.closest(".tdx-block");
+      if (!targetBlk) return;
+      e.preventDefault();
+      const targetIdx = Number(targetBlk.dataset.tdxIdx);
+      const after = targetBlk.classList.contains("drop-after");
+      tdxBlocksEl.querySelectorAll(".drop-before, .drop-after, .is-dragging").forEach((el) => {
+        el.classList.remove("drop-before", "drop-after", "is-dragging");
+      });
+      if (Number.isInteger(tdxDragFromIdx) && Number.isInteger(targetIdx) && tdxDragFromIdx !== targetIdx) {
+        const [moved] = tdxDoc.blocks.splice(tdxDragFromIdx, 1);
+        let dest = targetIdx;
+        if (tdxDragFromIdx < targetIdx) dest -= 1;
+        if (after) dest += 1;
+        dest = Math.max(0, Math.min(tdxDoc.blocks.length, dest));
+        tdxDoc.blocks.splice(dest, 0, moved);
+        tdxActiveBlockId = moved.id;
+        saveTdxLocal();
+        renderTdxBlocks();
+      }
+      tdxDragFromIdx = null;
+    });
+    tdxBlocksEl?.addEventListener("dragend", () => {
+      tdxDragFromIdx = null;
+      tdxBlocksEl.querySelectorAll(".drop-before, .drop-after, .is-dragging").forEach((el) => {
+        el.classList.remove("drop-before", "drop-after", "is-dragging");
+      });
+    });
+
     tdxBlocksEl?.addEventListener("click", async (e) => {
       const blkEl = e.target.closest("[data-tdx-block-id]");
       if (blkEl) {
         tdxActiveBlockId = blkEl.dataset.tdxBlockId;
+        tdxBlocksEl.querySelectorAll(".tdx-block.active").forEach((el) => el.classList.remove("active"));
+        blkEl.classList.add("active");
         updateTdxToolbarState();
+      }
+
+      const imgSizeBtn = e.target.closest("[data-tdx-imgsize]");
+      if (imgSizeBtn) {
+        const blk = tdxDoc.blocks.find((b) => b.id === imgSizeBtn.dataset.id);
+        if (blk) {
+          blk.widthPct = Number(imgSizeBtn.dataset.tdxImgsize) || 65;
+          saveTdxLocal();
+          renderTdxBlocks();
+        }
+        return;
       }
 
       const moveBtn = e.target.closest("[data-tdx-move]");
@@ -3642,6 +3766,7 @@
         if (nIdx >= 0 && nIdx < tdxDoc.blocks.length) {
           const [moved] = tdxDoc.blocks.splice(idx, 1);
           tdxDoc.blocks.splice(nIdx, 0, moved);
+          tdxActiveBlockId = moved.id;
           saveTdxLocal();
           renderTdxBlocks();
         }
@@ -3668,10 +3793,15 @@
       if (tblBtn) {
         const blk = tdxDoc.blocks.find((b) => b.id === tblBtn.dataset.id);
         if (blk && blk.rows) {
-          if (tblBtn.dataset.tdxTbl === "addRow") {
+          const action = tblBtn.dataset.tdxTbl;
+          if (action === "addRow") {
             blk.rows.push(new Array((blk.rows[0] || [""]).length).fill(""));
-          } else {
+          } else if (action === "delRow") {
+            if (blk.rows.length > 1) blk.rows.pop();
+          } else if (action === "addCol") {
             blk.rows.forEach((r) => r.push(""));
+          } else if (action === "delCol") {
+            if ((blk.rows[0] || []).length > 1) blk.rows.forEach((r) => r.pop());
           }
           saveTdxLocal();
           renderTdxBlocks();
@@ -3684,6 +3814,21 @@
         await pickImageForBlock(pickImgBtn.dataset.tdxPickimg);
       }
     });
+
+    window.refreshAllToolsI18n = (syncDocLang = false) => {
+      renderCalcHistory();
+      renderAdder();
+      updateDatesTool();
+      runFormatCheck();
+      renderPendingTool();
+      if (syncDocLang) {
+        tdxDoc.lang = state.lang === "en" ? "en" : "es";
+        saveTdxLocal(true);
+      }
+      renderTdxBlocks();
+      renderSpellIssuesList();
+      if (syncDocLang) updateSpellUI(true);
+    };
 
     const exportTdxDocx = async () => {
       if (!state.activeReturnId) return null;
@@ -3776,11 +3921,13 @@
       state.lang = "en";
       await window.pywebview.api.set_language("en");
       applyI18n();
+      if (typeof window.refreshAllToolsI18n === "function") window.refreshAllToolsI18n(true);
     };
     document.getElementById("btnSetLangEs").onclick = async () => {
       state.lang = "es";
       await window.pywebview.api.set_language("es");
       applyI18n();
+      if (typeof window.refreshAllToolsI18n === "function") window.refreshAllToolsI18n(true);
     };
 
     document.getElementById("btnSaveAuth").onclick = async () => {

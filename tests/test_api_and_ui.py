@@ -167,8 +167,8 @@ def test_api_multi_year_bootstrap_and_create_return(tmp_path: Path, monkeypatch)
     api = TaxPrepApi(db=db)
 
     boot = api.bootstrap()
-    assert boot["app_version"] == "1.3.26"
-    assert boot["app_release_date"] == "2026-12-15"
+    assert boot["app_version"] == "1.3.27"
+    assert boot["app_release_date"] == "2026-12-16"
     assert boot["store_url"] == "https://apps.microsoft.com/detail/9P1TG0PH7JL8"
     assert boot["app_release_notes_en"]
     assert boot["app_release_notes_es"]
@@ -599,7 +599,7 @@ def test_textodocx_export_docx_pdf_and_vault_isolation(tmp_path: Path, monkeypat
             {"id": "b4", "type": "ul", "align": "left", "items": ["W-2 Empleador", "1099-INT Banco"]},
             {"id": "b5", "type": "quote", "align": "left", "content": "Verificado con el contribuyente."},
             {"id": "b6", "type": "table", "align": "left", "rows": [["Forma", "Monto"], ["W-2", "$45,000"]]},
-            {"id": "b7", "type": "image", "align": "center", "src": img_url, "alt": "Logo"},
+            {"id": "b7", "type": "image", "align": "center", "src": img_url, "alt": "Logo", "widthPct": 35},
         ],
     }
 
@@ -616,6 +616,9 @@ def test_textodocx_export_docx_pdf_and_vault_isolation(tmp_path: Path, monkeypat
         assert "Carta de Aclaracion IRS" in xml_txt
         assert "Resumen Fiscal" in xml_txt
         assert 'w:ascii="Georgia"' in xml_txt
+        m_ext = re.search(r'<wp:extent cx="(\d+)" cy="(\d+)"/>', xml_txt)
+        assert m_ext is not None
+        assert 1900000 <= int(m_ext.group(1)) <= 2200000  # ~35% of 6.5" printable width (5,943,600 EMU)
 
     # Export .pdf
     dp = api.export_textodocx_pdf(rid_a, doc_model, prompt_save_dialog=False)
@@ -685,7 +688,7 @@ def test_textodocx_export_docx_pdf_and_vault_isolation(tmp_path: Path, monkeypat
             "fontFamily": "Arial",
             "fontSize": 12,
             "blocks": [
-                {"id": "p1", "type": "paragraph", "content": "Revisión fiscal completa: áéíóúüñ ¿Cómo estás? ¡Éxito!"},
+                {"id": "p1", "type": "paragraph", "content": "Revisión <b>negrita</b>, <i>cursiva</i> y <a href='https://www.irs.gov'>IRS.gov</a>: áéíóúüñ ¿Cómo estás? ¡Éxito!"},
                 {"id": "t1", "type": "table", "rows": [["Concepto", "Detalle"], ["Gastos", "Texto largo de prueba " * 6]]},
             ],
         },
@@ -693,8 +696,169 @@ def test_textodocx_export_docx_pdf_and_vault_isolation(tmp_path: Path, monkeypat
     )
     lpd = pymupdf.open(long_pdf["path"])
     extracted = "\n".join(pg.get_text() for pg in lpd)
+    pg0_dict = lpd[0].get_text("dict")
+    pg0_fonts = {sp["font"] for b in pg0_dict["blocks"] if "lines" in b for l in b["lines"] for sp in l["spans"]}
+    pg0_links = [lk.get("uri") for lk in lpd[0].get_links() if lk.get("uri")]
+    pg0_min_x = min(sp["bbox"][0] for b in pg0_dict["blocks"] if "lines" in b for l in b["lines"] for sp in l["spans"])
     lpd.close()
     assert "Untitled Document" not in extracted
-    assert "Revisión fiscal completa" in extracted
+    assert "Revisión" in extracted and "negrita" in extracted and "cursiva" in extracted
     assert "Texto largo de prueba" in extracted
+    assert pg0_min_x >= 71.0
+    assert any("Bold" in f for f in pg0_fonts)
+    assert any("Oblique" in f or "Italic" in f for f in pg0_fonts)
+    assert "https://www.irs.gov" in pg0_links
     db.close()
+
+
+def test_local_at_rest_aes256_gcm_encryption_and_migration(tmp_path: Path, monkeypatch):
+    import json
+    import sqlite3
+    import zipfile
+    import pytest
+    from app.storage.crypto import (
+        TEXT_PREFIX,
+        VAULT_MAGIC,
+        aes_256_gcm_decrypt,
+        aes_256_gcm_encrypt,
+    )
+
+    # 1. Exact NIST SP 800-38D AES-256-GCM Test Case 16 + tamper rejection
+    key = bytes.fromhex("feffe9928665731c6d6a8f9467308308feffe9928665731c6d6a8f9467308308")
+    iv = bytes.fromhex("cafebabefacedbaddecaf888")
+    pt = bytes.fromhex(
+        "d9313225f88406e5a55909c5aff5269a86a7a9531534f7da2e4c303d8a318a72"
+        "1c3c0c95956809532fcf0e2449a6b525b16aedf5aa0de657ba637b39"
+    )
+    aad = bytes.fromhex("feedfacedeadbeeffeedfacedeadbeefabaddad2")
+    exp_ct = bytes.fromhex(
+        "522dc1f099567d07f47f37a32a84427d643a8cdcbfe5c0c97598a2bd2555d1aa"
+        "8cb08e48590dbb3da7b08b1056828838c5f61e6393ba7a0abcc9f662"
+    )
+    exp_tag = bytes.fromhex("76fc6ece0f4e1768cddf8853bb2d551b")
+
+    ct, tag = aes_256_gcm_encrypt(key, iv, pt, aad)
+    assert ct == exp_ct and tag == exp_tag
+    assert aes_256_gcm_decrypt(key, iv, ct, tag, aad) == pt
+    bad_ct = bytes([ct[0] ^ 0x01]) + ct[1:]
+    with pytest.raises(ValueError):
+        aes_256_gcm_decrypt(key, iv, bad_ct, tag, aad)
+
+    # 2. Live API stores SSNs/profiles encrypted in SQLite and Vault PDFs encrypted on disk
+    data_dir = tmp_path / "appdata_enc"
+    monkeypatch.setenv("TAXPREP_DATA_DIR", str(data_dir))
+    db = TaxDatabase(data_dir / "taxprep.db")
+    api = TaxPrepApi(db=db)
+    boot = api.bootstrap()
+    assert boot["encryption_active"] is True
+    rid = boot["active"]["return"]["id"]
+
+    inp = boot["active"]["return"]["input"]
+    inp["taxpayer"]["first_name"] = "Elena"
+    inp["taxpayer"]["last_name"] = "Morales"
+    inp["taxpayer"]["ssn"] = "123-45-6789"
+    api.save_and_calculate(rid, inp)
+
+    # Create a real PDF with sensitive text and attach it to the Vault
+    src_pdf = tmp_path / "w2_elena.pdf"
+    pdoc = pymupdf.open()
+    pg = pdoc.new_page(width=400, height=200)
+    pg.insert_text((36, 72), "Form W-2 SSN 987-65-4321 Elena Morales", fontsize=12)
+    pdoc.save(str(src_pdf))
+    pdoc.close()
+
+    att = api.attach_document_from_path(rid, str(src_pdf), hint_type="W-2", mode="reference")
+    doc_id = att["document"]["id"]
+    vault_file = Path(att["document"]["stored_path"])
+    assert vault_file.exists()
+
+    # Verify Vault file on disk is AES-256-GCM encrypted (not readable as PDF)
+    vault_disk_bytes = vault_file.read_bytes()
+    assert vault_disk_bytes.startswith(VAULT_MAGIC)
+    assert b"%PDF-" not in vault_disk_bytes
+    assert b"987-65-4321" not in vault_disk_bytes
+
+    # Verify in-app RAM preview and Save to PC both decrypt cleanly
+    prev = api.get_document_preview(doc_id, page_index=0, zoom=1.2)
+    assert prev["ok"] is True and prev["page_count"] == 1
+    assert prev["data_url"].startswith("data:image/png;base64,")
+
+    saved_pc = tmp_path / "saved_w2.pdf"
+    pc_res = api.save_document_to_pc(doc_id, dest_path=str(saved_pc))
+    assert pc_res["ok"] is True
+    assert saved_pc.read_bytes().startswith(b"%PDF-")
+
+    # Verify portable backup .zip exports readable PDF and re-encrypts on restore
+    zip_out = tmp_path / "portable_backup.zip"
+    bk = api.export_backup_zip(prompt_save_dialog=False, dest_path=str(zip_out))
+    assert bk["cancelled"] is False and bk["count"] == 1
+    with zipfile.ZipFile(zip_out, "r") as zf:
+        vault_entries = [n for n in zf.namelist() if n.startswith("vault/")]
+        assert len(vault_entries) == 1
+        assert zf.read(vault_entries[0]).startswith(b"%PDF-")
+
+    restored = api.import_backup_zip(str(zip_out))
+    assert restored["imported_count"] == 1
+    restored_doc_path = Path(restored["active"]["documents"][0]["stored_path"])
+    assert restored_doc_path.read_bytes().startswith(VAULT_MAGIC)
+
+    # Close DB and inspect raw SQLite file + column values: no plaintext SSN anywhere
+    db.close()
+    raw_conn = sqlite3.connect(data_dir / "taxprep.db")
+    stored_jsons = [r[0] for r in raw_conn.execute("SELECT input_json FROM returns").fetchall()]
+    raw_conn.close()
+    assert stored_jsons and all(s.startswith(TEXT_PREFIX) for s in stored_jsons)
+    db_bytes = (data_dir / "taxprep.db").read_bytes()
+    assert b"123-45-6789" not in db_bytes
+    assert b"Elena" not in db_bytes
+
+    # 3. Verify legacy plaintext SQLite row + plaintext Vault PDF auto-migrate on startup
+    legacy_dir = tmp_path / "appdata_legacy"
+    legacy_dir.mkdir(parents=True, exist_ok=True)
+    legacy_db_path = legacy_dir / "taxprep.db"
+    legacy_vault_file = legacy_dir / "vault" / "legacy1" / "doc1_old.pdf"
+    legacy_vault_file.parent.mkdir(parents=True, exist_ok=True)
+    legacy_vault_file.write_bytes(src_pdf.read_bytes())
+
+    conn = sqlite3.connect(legacy_db_path)
+    conn.executescript(
+        """
+        CREATE TABLE returns (
+            id TEXT PRIMARY KEY, profile_name TEXT NOT NULL, tax_year INTEGER NOT NULL DEFAULT 2026,
+            filing_status TEXT NOT NULL DEFAULT 'single', input_json TEXT NOT NULL,
+            created_at TEXT NOT NULL, updated_at TEXT NOT NULL
+        );
+        CREATE TABLE documents (
+            id TEXT PRIMARY KEY, return_id TEXT NOT NULL, doc_type TEXT NOT NULL,
+            original_filename TEXT NOT NULL, stored_path TEXT NOT NULL, mime_type TEXT NOT NULL,
+            size_bytes INTEGER NOT NULL DEFAULT 0, sha256 TEXT NOT NULL DEFAULT '',
+            parse_status TEXT NOT NULL DEFAULT 'needs_manual_review',
+            extracted_json TEXT NOT NULL DEFAULT '{}', created_at TEXT NOT NULL
+        );
+        CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+        """
+    )
+    legacy_payload = json.dumps({"profile_name": "Legacy 2026", "tax_year": 2026, "filing_status": "single", "taxpayer": {"first_name": "Mateo", "ssn": "555-66-7777"}})
+    conn.execute(
+        "INSERT INTO returns VALUES (?, ?, ?, ?, ?, ?, ?)",
+        ("legacy1", "Legacy 2026", 2026, "single", legacy_payload, "2026-01-01T00:00:00+00:00", "2026-01-01T00:00:00+00:00"),
+    )
+    conn.execute(
+        "INSERT INTO documents VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        ("doc1", "legacy1", "W-2", "old.pdf", str(legacy_vault_file), "application/pdf", 100, "", "manual_reference", '{"wages": 42000}', "2026-01-01T00:00:00+00:00"),
+    )
+    conn.commit()
+    conn.close()
+
+    monkeypatch.setenv("TAXPREP_DATA_DIR", str(legacy_dir))
+    migrated_db = TaxDatabase(legacy_db_path)
+    migrated_api = TaxPrepApi(db=migrated_db)
+    rec = migrated_db.get_return("legacy1")
+    assert rec is not None and rec["input"]["taxpayer"]["ssn"] == "555-66-7777"
+    doc_after = migrated_db.get_document("doc1")
+    assert doc_after is not None and doc_after["extracted_fields"] == {"wages": 42000}
+    assert legacy_vault_file.read_bytes().startswith(VAULT_MAGIC)
+    assert migrated_api.get_document_preview("doc1")["ok"] is True
+    migrated_db.close()
+
+    assert b"555-66-7777" not in legacy_db_path.read_bytes()

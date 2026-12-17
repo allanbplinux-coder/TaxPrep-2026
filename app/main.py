@@ -39,7 +39,14 @@ from app.config import (
     get_vault_dir,
 )
 from app.documents.parser import classify_pdf_type_fast, parse_tax_document
-from app.documents.vault import _safe_filename, delete_vault_file, store_file_in_vault
+from app.documents.vault import (
+    _safe_filename,
+    delete_vault_file,
+    migrate_vault_file_to_encrypted,
+    read_vault_file_bytes,
+    store_file_in_vault,
+    write_vault_file_bytes,
+)
 from app.engine import (
     calculate_1040es,
     calculate_4868,
@@ -69,6 +76,7 @@ from app.pdf.textodocx_export import (
     generate_textodocx_pdf,
 )
 from app.pdf.waiver import generate_waiver_pdf
+from app.storage.crypto import get_crypto
 from app.storage.db import TaxDatabase
 
 
@@ -87,13 +95,16 @@ def _render_preview_png(
     mtime_ns: int,
     page_index: int,
     zoom_pct: int,
+    key_dir_str: str = "",
 ) -> tuple[int, int, str, list[tuple[float, float, float, float, float, str]]]:
     """Render a cached PNG data URL and normalized selectable text boxes for a Vault file."""
     _ = mtime_ns  # Cache bust when file on disk changes
     p = Path(path_str)
     ext = p.suffix.lower()
+    crypto = get_crypto(Path(key_dir_str)) if key_dir_str else None
+    raw = read_vault_file_bytes(p, crypto=crypto)
     if ext == ".pdf":
-        doc = pymupdf.open(p)
+        doc = pymupdf.open(stream=raw, filetype="pdf")
         try:
             page_count = max(1, len(doc))
             safe_idx = max(0, min(page_index, page_count - 1))
@@ -144,9 +155,8 @@ def _render_preview_png(
         ".tif": "image/tiff",
         ".tiff": "image/tiff",
     }.get(ext, "image/png")
-    raw = p.read_bytes()
     if ext in {".tif", ".tiff", ".bmp"}:
-        pix = pymupdf.Pixmap(p)
+        pix = pymupdf.Pixmap(raw)
         png_bytes = pix.tobytes("png")
         return 1, 0, "data:image/png;base64," + base64.b64encode(png_bytes).decode("ascii"), []
     return 1, 0, f"data:{mime};base64," + base64.b64encode(raw).decode("ascii"), []
@@ -182,6 +192,21 @@ class TaxPrepApi:
         self._failed_logins: int = 0
         self._login_cooldown_until: float = 0.0
         self._ingest_installer_seed()
+        self._migrate_legacy_vault_files()
+
+    def _migrate_legacy_vault_files(self) -> None:
+        """Encrypt any existing legacy plaintext Vault files on disk in place."""
+        try:
+            for ret in self.db.list_returns():
+                for doc in self.db.list_documents(ret["id"]):
+                    sp = doc.get("stored_path")
+                    if sp:
+                        try:
+                            migrate_vault_file_to_encrypted(sp, crypto=self.db.crypto)
+                        except OSError:
+                            pass
+        except Exception:
+            pass
 
     def attach_window(self, window: webview.Window) -> None:
         self._window = window
@@ -297,6 +322,8 @@ class TaxPrepApi:
             "terms_text": _load_terms_text() if not terms_accepted else "",
             "auth_enabled": auth_enabled,
             "auth_username": auth_username,
+            "encryption_active": True,
+            "encryption_algorithm": "AES-256-GCM + Windows DPAPI",
             "supported_tax_years": supported_years,
             "tax_year_meta": tax_year_meta,
             "exports_dir": str(get_exports_dir()),
@@ -491,10 +518,10 @@ class TaxPrepApi:
         clean_mode = "reference" if str(mode).lower() == "reference" else "scan"
         if clean_mode == "reference" and src.suffix.lower() != ".pdf":
             raise ValueError("Reference attachment only accepts .pdf files.")
-        stored = store_file_in_vault(src, return_id)
+        stored = store_file_in_vault(src, return_id, crypto=self.db.crypto)
         hint = None if (not hint_type or hint_type.upper() == "AUTO") else hint_type.upper()
         if clean_mode == "reference":
-            doc_type = classify_pdf_type_fast(Path(stored.stored_path), hint_type=hint)
+            doc_type = classify_pdf_type_fast(src, hint_type=hint)
             rec = self.db.add_document_record(
                 doc_id=stored.file_id,
                 return_id=return_id,
@@ -520,7 +547,7 @@ class TaxPrepApi:
                 "documents": self.db.list_documents(return_id),
             }
 
-        parsed = parse_tax_document(Path(stored.stored_path), hint_type=hint)
+        parsed = parse_tax_document(src, hint_type=hint)
         rec = self.db.add_document_record(
             doc_id=stored.file_id,
             return_id=return_id,
@@ -591,6 +618,7 @@ class TaxPrepApi:
             p.stat().st_mtime_ns,
             int(page_index),
             zoom_pct,
+            str(self.db.crypto.key_dir),
         )
         return {
             "ok": True,
@@ -872,7 +900,8 @@ class TaxPrepApi:
             out_path = get_exports_dir() / doc["original_filename"]
 
         out_path.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copy2(doc["stored_path"], out_path)
+        raw_bytes = read_vault_file_bytes(doc["stored_path"], crypto=self.db.crypto)
+        out_path.write_bytes(raw_bytes)
         return {"cancelled": False, "ok": True, "path": str(out_path), "size_bytes": out_path.stat().st_size}
 
     # --- Official IRS PDF Export ---
@@ -920,7 +949,7 @@ class TaxPrepApi:
         parse_status: str = "generated_1040",
     ) -> dict[str, Any]:
         """Store a generated PDF copy inside the active profile's Vault."""
-        stored = store_file_in_vault(src_pdf, return_id)
+        stored = store_file_in_vault(src_pdf, return_id, crypto=self.db.crypto)
         return self.db.add_document_record(
             doc_id=stored.file_id,
             return_id=return_id,
@@ -1338,7 +1367,7 @@ class TaxPrepApi:
                     sp = Path(d["stored_path"])
                     if sp.exists() and sp.is_file():
                         arc_name = f"vault/{meta['id']}/{d['id']}_{sp.name}"
-                        zf.write(sp, arc_name)
+                        zf.writestr(arc_name, read_vault_file_bytes(sp, crypto=self.db.crypto))
                     packed_docs.append({
                         "doc_type": d["doc_type"],
                         "original_filename": d["original_filename"],
@@ -1410,7 +1439,7 @@ class TaxPrepApi:
                     raw_bytes = b""
                     if arc and arc in infos and infos[arc].file_size <= max_entry_bytes:
                         raw_bytes = zf.read(arc)
-                        dest_file.write_bytes(raw_bytes)
+                        write_vault_file_bytes(dest_file, raw_bytes, crypto=self.db.crypto)
                     sha = hashlib.sha256(raw_bytes).hexdigest() if raw_bytes else str(doc.get("sha256", ""))
                     self.db.add_document_record(
                         doc_id=new_doc_id,

@@ -6,10 +6,10 @@ import sys
 from pathlib import Path
 
 APP_NAME = "TaxPrep 2026"
-APP_VERSION = "1.3.26"
-APP_RELEASE_DATE = "2026-12-15"
-APP_RELEASE_NOTES_EN = "Independent floating Tools menu (Calculator with history, per-profile Notes, Amount/Mileage Adder, Days & Months Calculator, Format Validator, Missing Docs Checklist, and TextoDocx studio with offline ES/EN spellcheck and .docx/.pdf/Vault export) plus full QA hardening."
-APP_RELEASE_NOTES_ES = "Menú de Herramientas flotantes simultáneas (Calculadora con historial, Bloc de Notas por perfil, Sumadora de Montos/Millas, Días y Meses, Validador Routing/SSN/EIN, Documentos Pendientes y editor TextoDocx con corrector ES/EN offline y exportación .docx/.pdf/Bóveda) más auditoría QA completa."
+APP_VERSION = "1.3.27"
+APP_RELEASE_DATE = "2026-12-16"
+APP_RELEASE_NOTES_EN = "Automatic local AES-256-GCM encryption (Windows DPAPI) for all tax profiles, SSNs, and Vault PDFs with RAM-only preview decryption, WYSIWYG 8.5x11\" TextoDocx editor with drag-and-drop blocks, S/M/L image sizing, +/- table rows/columns, and full ES/EN language sync across all tools."
+APP_RELEASE_NOTES_ES = "Cifrado local automático AES-256-GCM (Windows DPAPI) para perfiles fiscales, SSN y PDFs de la Bóveda con descifrado exclusivo en RAM, editor TextoDocx tamaño Carta (8.5x11\") con arrastrar/soltar bloques, tamaños de imagen P/M/G, botones ± Fila/Col y sincronización completa ES/EN en todas las herramientas."
 MICROSOFT_STORE_URL = "https://apps.microsoft.com/detail/9P1TG0PH7JL8"
 APP_PUBLISHER = "Bastidas TaxPrep Local"
 APP_COPYRIGHT = "© 2026 Bastidas TaxPrep Local. All rights reserved."

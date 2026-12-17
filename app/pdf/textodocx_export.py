@@ -239,8 +239,10 @@ def generate_textodocx_docx(doc_model: dict[str, Any], out_path: Path) -> Path:
                 img_bytes, ext, w_px, h_px = decoded
                 rid = f"rId{len(media_files) + 10}"
                 media_files.append((rid, img_bytes, ext))
-                max_cx = 5400000  # ~5.9 inches in EMUs
-                cx = min(max_cx, w_px * 9525)
+                width_pct = max(20, min(100, int(blk.get("widthPct") or 65)))
+                printable_emu = 5943600  # 6.5 inches (Letter 8.5" - 2x1" margins)
+                target_cx = int(printable_emu * (width_pct / 100.0))
+                cx = min(printable_emu, target_cx)
                 cy = int(cx * (h_px / max(1, w_px)))
                 alt = xml_escape(str(blk.get("alt") or "Image"))
                 doc_pr_id = len(media_files) + 1
@@ -388,8 +390,135 @@ def _draw_aligned_line(
     page.insert_text((x, y_baseline), text, fontsize=fontsize, fontname=fontname, color=color)
 
 
+def _pick_pdf_font(base_family: str, bold: bool, italic: bool) -> str:
+    if base_family == "tiro":
+        if bold and italic:
+            return "tibi"
+        if bold:
+            return "tibo"
+        if italic:
+            return "tiit"
+        return "tiro"
+    if bold and italic:
+        return "hebi"
+    if bold:
+        return "hebo"
+    if italic:
+        return "heit"
+    return "helv"
+
+
+def _wrap_styled_runs_pixels(
+    runs: list[dict[str, Any]],
+    base_family: str,
+    fontsize: float,
+    max_width: float,
+    base_color: tuple[float, float, float],
+    force_bold: bool = False,
+    force_italic: bool = False,
+) -> list[list[dict[str, Any]]]:
+    """Wrap inline HTML runs into pixel-accurate visual lines preserving bold/italic/underline/href."""
+    tokens: list[dict[str, Any]] = []
+    for run in runs:
+        raw = _pdf_safe_text(str(run.get("text") or ""))
+        b = force_bold or bool(run.get("bold"))
+        it = force_italic or bool(run.get("italic"))
+        u = bool(run.get("underline")) or bool(run.get("href"))
+        href = run.get("href")
+        color = (0.11, 0.31, 0.85) if href else base_color
+        font = _pick_pdf_font(base_family, b, it)
+        for seg_idx, seg in enumerate(raw.split("\n")):
+            if seg_idx > 0:
+                tokens.append({"newline": True})
+            for part in re.findall(r"\S+|\s+", seg):
+                tokens.append({
+                    "text": part,
+                    "font": font,
+                    "underline": u,
+                    "href": href,
+                    "color": color,
+                })
+
+    lines: list[list[dict[str, Any]]] = []
+    cur_line: list[dict[str, Any]] = []
+    cur_w = 0.0
+
+    for tok in tokens:
+        if tok.get("newline"):
+            lines.append(cur_line)
+            cur_line = []
+            cur_w = 0.0
+            continue
+        txt = tok["text"]
+        if not cur_line and txt.isspace():
+            continue
+        w = pymupdf.get_text_length(txt, fontname=tok["font"], fontsize=fontsize)
+        if cur_line and cur_w + w > max_width and not txt.isspace():
+            lines.append(cur_line)
+            cur_line = []
+            cur_w = 0.0
+        if not cur_line and w > max_width:
+            chunk = ""
+            for ch in txt:
+                cw = pymupdf.get_text_length(chunk + ch, fontname=tok["font"], fontsize=fontsize)
+                if chunk and cw > max_width:
+                    lines.append([{**tok, "text": chunk}])
+                    chunk = ch
+                else:
+                    chunk += ch
+            if chunk:
+                cur_line = [{**tok, "text": chunk}]
+                cur_w = pymupdf.get_text_length(chunk, fontname=tok["font"], fontsize=fontsize)
+        else:
+            cur_line.append(tok)
+            cur_w += w
+
+    lines.append(cur_line)
+    return lines or [[]]
+
+
+def _draw_styled_line(
+    page: Any,
+    x0: float,
+    x1: float,
+    y_baseline: float,
+    line_tokens: list[dict[str, Any]],
+    fontsize: float,
+    align: str = "left",
+) -> None:
+    if not line_tokens:
+        return
+    # Trim trailing whitespace token for clean right/center alignment
+    toks = list(line_tokens)
+    while toks and toks[-1]["text"].isspace():
+        toks.pop()
+    if not toks:
+        return
+    widths = [pymupdf.get_text_length(tk["text"], fontname=tk["font"], fontsize=fontsize) for tk in toks]
+    total_w = sum(widths)
+    avail = max(1.0, x1 - x0)
+    if align == "center":
+        x = x0 + max(0.0, (avail - total_w) / 2.0)
+    elif align == "right":
+        x = max(x0, x1 - total_w)
+    else:
+        x = x0
+
+    for tk, w in zip(toks, widths):
+        page.insert_text((x, y_baseline), tk["text"], fontsize=fontsize, fontname=tk["font"], color=tk["color"])
+        if tk.get("underline") and not tk["text"].isspace():
+            page.draw_line((x, y_baseline + 1.5), (x + w, y_baseline + 1.5), color=tk["color"], width=0.65)
+        if tk.get("href") and not tk["text"].isspace():
+            try:
+                link_rect = pymupdf.Rect(x, y_baseline - fontsize, x + w, y_baseline + 2.5)
+                page.insert_link({"kind": pymupdf.LINK_URI, "from": link_rect, "uri": str(tk["href"])})
+            except Exception:
+                pass
+        x += w
+
+
 def generate_textodocx_pdf(doc_model: dict[str, Any], out_pdf: Path) -> Path:
-    """Render a TextoDocx structured document model into a clean multi-page PDF with pixel-accurate layout."""
+    """Render a TextoDocx structured document model into US Letter (8.5x11\", 1\" margins) PDF with inline styles."""
     out_pdf = Path(out_pdf)
     out_pdf.parent.mkdir(parents=True, exist_ok=True)
 
@@ -397,24 +526,24 @@ def generate_textodocx_pdf(doc_model: dict[str, Any], out_pdf: Path) -> Path:
     spacing_key = str(doc_model.get("spacing") or "normal")
     font_family = str(doc_model.get("fontFamily") or "Arial").lower()
     pdf_font = "tiro" if ("georgia" in font_family or "times" in font_family) else "helv"
-    pdf_font_bold = "tibo" if pdf_font == "tiro" else "hebo"
-    pdf_font_italic = "tiit" if pdf_font == "tiro" else "heit"
+    pdf_font_bold = _pick_pdf_font(pdf_font, True, False)
     body_fs = float(max(9, min(24, int(doc_model.get("fontSize") or 11))))
     line_mult = {"compact": 1.25, "normal": 1.45, "relaxed": 1.7}.get(spacing_key, 1.45)
     blocks = doc_model.get("blocks") or []
 
     pdf = pymupdf.open()
     page_w, page_h = 612.0, 792.0
-    margin_x = 50.0
+    margin_x = 72.0  # Exact 1.0 inch matching .docx and on-screen page
+    margin_y = 72.0  # Exact 1.0 inch top & bottom
     max_w = page_w - 2 * margin_x
     page = pdf.new_page(width=page_w, height=page_h)
-    y = 54.0
+    y = margin_y
 
     def ensure_space(needed: float) -> None:
         nonlocal page, y
-        if y + needed > page_h - 48.0:
+        if y + needed > page_h - margin_y:
             page = pdf.new_page(width=page_w, height=page_h)
-            y = 54.0
+            y = margin_y
 
     # Title (only render header when user provided a non-empty title)
     if title:
@@ -436,46 +565,45 @@ def generate_textodocx_pdf(doc_model: dict[str, Any], out_pdf: Path) -> Path:
 
         if btype in ("h1", "h2", "subtitle"):
             fs = max(15.0, body_fs + 5.0) if btype == "h1" else max(12.5, body_fs + 2.0)
-            use_font = pdf_font_bold if btype in ("h1", "h2") else pdf_font
             col = (0.11, 0.24, 0.55) if btype == "h1" else ((0.15, 0.35, 0.72) if btype == "h2" else (0.20, 0.25, 0.33))
-            txt = _strip_html(content).strip()
-            if not txt:
+            if not _strip_html(content).strip():
                 continue
-            wrapped = _wrap_text_pixels(txt, use_font, fs, max_w)
+            runs = _parse_inline_runs(content)
+            styled_lines = _wrap_styled_runs_pixels(runs, pdf_font, fs, max_w, col, force_bold=(btype in ("h1", "h2")))
             step = fs * line_mult
-            ensure_space(len(wrapped) * step + 10.0)
+            ensure_space(len(styled_lines) * step + 10.0)
             y += 4.0
-            for ln in wrapped:
-                _draw_aligned_line(page, margin_x, page_w - margin_x, y + fs, ln, use_font, fs, col, align)
+            for sl in styled_lines:
+                _draw_styled_line(page, margin_x, page_w - margin_x, y + fs, sl, fs, align)
                 y += step
             y += 4.0
         elif btype == "quote":
-            txt = _strip_html(content).strip()
-            if not txt:
+            if not _strip_html(content).strip():
                 continue
-            wrapped = _wrap_text_pixels(txt, pdf_font_italic, body_fs, max_w - 16.0)
+            runs = _parse_inline_runs(content)
+            styled_lines = _wrap_styled_runs_pixels(runs, pdf_font, body_fs, max_w - 16.0, (0.28, 0.34, 0.42), force_italic=True)
             step = body_fs * line_mult
-            block_h = len(wrapped) * step + 6.0
+            block_h = len(styled_lines) * step + 6.0
             ensure_space(block_h + 8.0)
             page.draw_line((margin_x + 4, y + 2), (margin_x + 4, y + block_h - 2), color=(0.15, 0.39, 0.92), width=2.4)
-            for ln in wrapped:
-                _draw_aligned_line(page, margin_x + 14.0, page_w - margin_x, y + body_fs, ln, pdf_font_italic, body_fs, (0.28, 0.34, 0.42), align)
+            for sl in styled_lines:
+                _draw_styled_line(page, margin_x + 14.0, page_w - margin_x, y + body_fs, sl, body_fs, align)
                 y += step
             y += 6.0
         elif btype in ("ul", "ol"):
             raw_items = blk.get("items")
-            items = [str(x) for x in raw_items if str(x).strip()] if isinstance(raw_items, list) else [
+            items = [str(x) for x in raw_items if _strip_html(str(x)).strip()] if isinstance(raw_items, list) else [
                 ln.strip() for ln in _strip_html(content).splitlines() if ln.strip()
             ]
             step = body_fs * line_mult
             for idx, it in enumerate(items, start=1):
                 prefix = f"{idx}." if btype == "ol" else "-"
-                clean_it = _strip_html(it).strip()
-                wrapped = _wrap_text_pixels(clean_it, pdf_font, body_fs, max_w - 24.0)
-                ensure_space(len(wrapped) * step + 4.0)
+                runs = _parse_inline_runs(it)
+                styled_lines = _wrap_styled_runs_pixels(runs, pdf_font, body_fs, max_w - 24.0, (0.08, 0.12, 0.2))
+                ensure_space(len(styled_lines) * step + 4.0)
                 page.insert_text((margin_x + 8, y + body_fs), prefix, fontsize=body_fs, fontname=pdf_font_bold, color=(0.15, 0.39, 0.92))
-                for ln in wrapped:
-                    _draw_aligned_line(page, margin_x + 24.0, page_w - margin_x, y + body_fs, ln, pdf_font, body_fs, (0.08, 0.12, 0.2), align)
+                for sl in styled_lines:
+                    _draw_styled_line(page, margin_x + 24.0, page_w - margin_x, y + body_fs, sl, body_fs, align)
                     y += step
             y += 4.0
         elif btype == "table":
@@ -511,25 +639,24 @@ def generate_textodocx_pdf(doc_model: dict[str, Any], out_pdf: Path) -> Path:
             decoded = _decode_image_data_url(str(blk.get("src") or ""))
             if decoded:
                 img_bytes, _, w_px, h_px = decoded
-                disp_w = min(max_w, w_px * 0.75)
+                width_pct = max(20, min(100, int(blk.get("widthPct") or 65)))
+                disp_w = max_w * (width_pct / 100.0)
                 disp_h = disp_w * (h_px / max(1, w_px))
-                if disp_h > 380:
-                    disp_h = 380
+                if disp_h > 460:
+                    disp_h = 460
                     disp_w = disp_h * (w_px / max(1, h_px))
                 ensure_space(disp_h + 12.0)
                 x0 = margin_x + ((max_w - disp_w) / 2.0 if align == "center" else (max_w - disp_w if align == "right" else 0.0))
                 page.insert_image(pymupdf.Rect(x0, y, x0 + disp_w, y + disp_h), stream=img_bytes)
                 y += disp_h + 10.0
         else:
-            txt = _strip_html(content)
+            runs = _parse_inline_runs(content)
+            styled_lines = _wrap_styled_runs_pixels(runs, pdf_font, body_fs, max_w, (0.08, 0.12, 0.2))
             step = body_fs * line_mult
-            for para in (txt.splitlines() or [""]):
-                wrapped = _wrap_text_pixels(para, pdf_font, body_fs, max_w) if para.strip() else [""]
-                for ln in wrapped:
-                    ensure_space(step + 2.0)
-                    if ln:
-                        _draw_aligned_line(page, margin_x, page_w - margin_x, y + body_fs, ln, pdf_font, body_fs, (0.08, 0.12, 0.2), align)
-                    y += step
+            for sl in styled_lines:
+                ensure_space(step + 2.0)
+                _draw_styled_line(page, margin_x, page_w - margin_x, y + body_fs, sl, body_fs, align)
+                y += step
             y += 4.0
 
     pdf.save(str(out_pdf))
