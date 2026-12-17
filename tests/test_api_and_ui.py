@@ -167,7 +167,7 @@ def test_api_multi_year_bootstrap_and_create_return(tmp_path: Path, monkeypatch)
     api = TaxPrepApi(db=db)
 
     boot = api.bootstrap()
-    assert boot["app_version"] == "1.3.27"
+    assert boot["app_version"] == "1.3.28"
     assert boot["app_release_date"] == "2026-12-16"
     assert boot["store_url"] == "https://apps.microsoft.com/detail/9P1TG0PH7JL8"
     assert boot["app_release_notes_en"]
@@ -708,6 +708,43 @@ def test_textodocx_export_docx_pdf_and_vault_isolation(tmp_path: Path, monkeypat
     assert any("Bold" in f for f in pg0_fonts)
     assert any("Oblique" in f or "Italic" in f for f in pg0_fonts)
     assert "https://www.irs.gov" in pg0_links
+
+    # Verify Chromium contenteditable <div>/<br> multi-line Spanish HTML exports cleanly to DOCX & PDF with zero raw tags
+    div_doc = {
+        "title": "",
+        "lang": "es",
+        "fontFamily": "Arial",
+        "fontSize": 11,
+        "blocks": [
+            {
+                "id": "p_div",
+                "type": "paragraph",
+                "content": (
+                    "Crear software desde cero sigue una hoja de ruta clara."
+                    "<div><br></div>"
+                    "<div>A continuación, se detalla cada uno de los pasos:</div>"
+                    "<div><br></div>"
+                    "<div>Definir los requisitos y las características clave.</div>"
+                    "<div>También aprenderás cuánto cuesta el código.</div>"
+                ),
+            }
+        ],
+    }
+    div_dx = api.export_textodocx_docx(rid_a, div_doc, prompt_save_dialog=False)
+    with zipfile.ZipFile(div_dx["path"], "r") as zf:
+        dxml = zf.read("word/document.xml").decode("utf-8")
+        sxml = zf.read("word/styles.xml").decode("utf-8")
+        assert "&lt;div&gt;" not in dxml and "&lt;/div&gt;" not in dxml and "<div>" not in dxml
+        assert "<w:br/>" in dxml
+        assert '<w:lang w:val="es-ES"/>' in sxml
+    div_pdf = api.export_textodocx_pdf(rid_a, div_doc, prompt_save_dialog=False)
+    dpd = pymupdf.open(div_pdf["path"])
+    dtext = dpd[0].get_text()
+    dspans = [sp["text"] for b in dpd[0].get_text("dict")["blocks"] if "lines" in b for l in b["lines"] for sp in l["spans"]]
+    dpd.close()
+    assert "<div>" not in dtext and "</div>" not in dtext
+    assert len([ln for ln in dtext.splitlines() if ln.strip()]) >= 4
+    assert any("También aprenderás cuánto cuesta el código." in sp for sp in dspans)
     db.close()
 
 

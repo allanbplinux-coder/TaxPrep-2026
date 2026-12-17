@@ -2886,23 +2886,42 @@
       return String(blk.content || "").replace(/<[^>]+>/g, " ");
     };
 
+    const isTdxDocBlank = () => {
+      const hasTitle = Boolean(String(tdxDoc.title || "").trim());
+      const blks = tdxDoc.blocks || [];
+      return (
+        !hasTitle &&
+        blks.length === 1 &&
+        blks[0].type === "paragraph" &&
+        !getBlockPlainText(blks[0]).trim()
+      );
+    };
+
+    const syncTdxBlankPageState = () => {
+      const blank = isTdxDocBlank();
+      tdxCanvasEl?.classList.toggle("tdx-is-blank", blank);
+      tdxPageTitleInput?.classList.toggle("hidden", !String(tdxDoc.title || "").trim());
+    };
+
     const updateTdxStats = () => {
       const allTxt = (tdxDoc.blocks || []).map(getBlockPlainText).join(" ").trim();
       const words = allTxt ? allTxt.split(/\s+/).filter(Boolean).length : 0;
       const bCount = (tdxDoc.blocks || []).length;
       if (tdxWordCountEl) tdxWordCountEl.textContent = `${words} ${t("tdxWordsLbl")}`;
       if (tdxBlockCountEl) tdxBlockCountEl.textContent = `${bCount} ${t("tdxBlocksLbl")}`;
+      syncTdxBlankPageState();
     };
 
     const updateTdxToolbarState = () => {
+      const blank = isTdxDocBlank();
       const blk = (tdxDoc.blocks || []).find((b) => b.id === tdxActiveBlockId) || (tdxDoc.blocks || [])[0];
       const activeType = blk ? blk.type : "paragraph";
       const activeAlign = (blk && blk.align) || "left";
       floatingTextoDocxWin?.querySelectorAll("[data-tdx-style]").forEach((btn) => {
-        btn.classList.toggle("active", btn.dataset.tdxStyle === activeType);
+        btn.classList.toggle("active", !blank && btn.dataset.tdxStyle === activeType);
       });
       tdxToolbarEl?.querySelectorAll("[data-tdx-align-active]").forEach((btn) => {
-        btn.classList.toggle("active", btn.dataset.tdxAlignActive === activeAlign);
+        btn.classList.toggle("active", !blank && btn.dataset.tdxAlignActive === activeAlign);
       });
     };
 
@@ -3103,7 +3122,7 @@
           }
 
           return `
-            <div class="tdx-block ${activeCls}" data-tdx-block-id="${blk.id}" data-tdx-idx="${idx}">
+            <div class="tdx-block ${activeCls}" data-tdx-block-id="${blk.id}" data-tdx-idx="${idx}" data-blk-kind="${blk.type}">
               <div class="tdx-block-actions">
                 ${imgPillHtml}
                 <span role="button" tabindex="0" draggable="true" class="tdx-edge-btn tdx-drag-grip" data-tdx-grip="${idx}" title="${escHtml(t("tdxTipDragBlock"))}">⋮⋮</span>
@@ -3206,11 +3225,13 @@
     tdxDocTitleInput?.addEventListener("input", () => {
       tdxDoc.title = tdxDocTitleInput.value;
       if (tdxPageTitleInput) tdxPageTitleInput.value = tdxDoc.title;
+      syncTdxBlankPageState();
       saveTdxLocal(true);
     });
     tdxPageTitleInput?.addEventListener("input", () => {
       tdxDoc.title = tdxPageTitleInput.value;
       if (tdxDocTitleInput) tdxDocTitleInput.value = tdxDoc.title;
+      syncTdxBlankPageState();
       saveTdxLocal(true);
     });
     tdxFontSelect?.addEventListener("change", () => {
@@ -3309,6 +3330,15 @@
             e.preventDefault();
             performTdxRedo();
           }
+        } else if (k === "s") {
+          e.preventDefault();
+          openTdxSavePopover();
+        }
+      } else if (e.key === "Escape") {
+        const sp = document.getElementById("tdxSavePopover");
+        if (sp && !sp.classList.contains("hidden")) {
+          e.stopPropagation();
+          closeTdxSavePopover();
         }
       }
     });
@@ -3644,6 +3674,29 @@
       }
     });
 
+    tdxBlocksEl?.addEventListener("paste", (e) => {
+      const targetEditable = e.target.closest("[contenteditable='true']");
+      if (!targetEditable) return;
+      const raw = (e.clipboardData && (e.clipboardData.getData("text/plain") || e.clipboardData.getData("text"))) || "";
+      if (!raw) return;
+      e.preventDefault();
+      const clean = raw.replace(/\r\n/g, "\n").replace(/\r/g, "\n");
+      if (!document.execCommand("insertText", false, clean)) {
+        const sel = window.getSelection();
+        if (sel && sel.rangeCount > 0) {
+          const range = sel.getRangeAt(0);
+          range.deleteContents();
+          const node = document.createTextNode(clean);
+          range.insertNode(node);
+          range.setStartAfter(node);
+          range.collapse(true);
+          sel.removeAllRanges();
+          sel.addRange(range);
+        }
+      }
+      targetEditable.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+
     tdxBlocksEl?.addEventListener("input", (e) => {
       const ed = e.target.closest("[data-tdx-edit]");
       if (ed) {
@@ -3654,6 +3707,7 @@
           renderTdxOutline();
           updateSpellUI();
           updateTdxStats();
+          updateTdxToolbarState();
         }
         return;
       }
@@ -3869,9 +3923,61 @@
         return null;
       }
     };
-    document.getElementById("btnTdxExportDocx")?.addEventListener("click", exportTdxDocx);
-    document.getElementById("btnTdxExportPdf")?.addEventListener("click", exportTdxPdf);
-    document.getElementById("btnTdxSaveVault")?.addEventListener("click", saveTdxToVault);
+    const tdxSavePopoverEl = document.getElementById("tdxSavePopover");
+    const tdxSaveStep1El = document.getElementById("tdxSaveStep1");
+    const tdxSaveStep2El = document.getElementById("tdxSaveStep2");
+    const closeTdxSavePopover = () => {
+      tdxSavePopoverEl?.classList.add("hidden");
+      tdxSaveStep1El?.classList.remove("hidden");
+      tdxSaveStep2El?.classList.add("hidden");
+    };
+    const openTdxSavePopover = () => {
+      if (!tdxSavePopoverEl) return;
+      tdxSaveStep1El?.classList.remove("hidden");
+      tdxSaveStep2El?.classList.add("hidden");
+      tdxSavePopoverEl.classList.remove("hidden");
+    };
+    document.getElementById("btnTdxSaveMenu")?.addEventListener("click", (e) => {
+      e.stopPropagation();
+      if (tdxSavePopoverEl && !tdxSavePopoverEl.classList.contains("hidden")) {
+        closeTdxSavePopover();
+      } else {
+        openTdxSavePopover();
+      }
+    });
+    document.getElementById("btnTdxSaveChoosePc")?.addEventListener("click", () => {
+      tdxSaveStep1El?.classList.add("hidden");
+      tdxSaveStep2El?.classList.remove("hidden");
+    });
+    document.getElementById("btnTdxSaveBack")?.addEventListener("click", () => {
+      tdxSaveStep2El?.classList.add("hidden");
+      tdxSaveStep1El?.classList.remove("hidden");
+    });
+    document.getElementById("btnTdxSaveClose")?.addEventListener("click", closeTdxSavePopover);
+    document.getElementById("btnTdxSaveClose2")?.addEventListener("click", closeTdxSavePopover);
+    floatingTextoDocxWin?.addEventListener("mousedown", (e) => {
+      if (
+        tdxSavePopoverEl &&
+        !tdxSavePopoverEl.classList.contains("hidden") &&
+        !e.target.closest("#tdxSavePopover") &&
+        !e.target.closest("#btnTdxSaveMenu")
+      ) {
+        closeTdxSavePopover();
+      }
+    });
+
+    document.getElementById("btnTdxExportDocx")?.addEventListener("click", async () => {
+      closeTdxSavePopover();
+      await exportTdxDocx();
+    });
+    document.getElementById("btnTdxExportPdf")?.addEventListener("click", async () => {
+      closeTdxSavePopover();
+      await exportTdxPdf();
+    });
+    document.getElementById("btnTdxSaveVault")?.addEventListener("click", async () => {
+      closeTdxSavePopover();
+      await saveTdxToVault();
+    });
 
     window.TextoDocxAPI = {
       getDocument: () => JSON.parse(JSON.stringify(tdxDoc)),
@@ -5128,8 +5234,9 @@
     const menu = document.getElementById("appContextMenu");
     if (!menu) return;
     let ctxTarget = null;
-    let ctxKind = null; // "pdf" | "input"
+    let ctxKind = null; // "pdf" | "input" | "editable"
     let ctxPdfText = "";
+    let ctxSavedRange = null;
     let lastCopiedFallback = "";
 
     const hideMenu = () => {
@@ -5137,6 +5244,7 @@
       ctxTarget = null;
       ctxKind = null;
       ctxPdfText = "";
+      ctxSavedRange = null;
     };
 
     const writeClipboard = async (txt) => {
@@ -5251,6 +5359,36 @@
         return;
       }
 
+      let editable = e.target.closest("[contenteditable='true']");
+      if (!editable && e.target.closest("#tdxCanvas")) {
+        const activeBlk = document.querySelector("#tdxBlocks .tdx-block.active [contenteditable='true']");
+        const allEds = document.querySelectorAll("#tdxBlocks [contenteditable='true']");
+        editable = activeBlk || (allEds.length ? allEds[allEds.length - 1] : null);
+      }
+      if (editable) {
+        e.preventDefault();
+        ctxKind = "editable";
+        ctxTarget = editable;
+        ctxSavedRange = null;
+        const sel = window.getSelection();
+        let hasSel = false;
+        if (sel && sel.rangeCount > 0) {
+          const r = sel.getRangeAt(0);
+          if (editable.contains(r.commonAncestorContainer)) {
+            ctxSavedRange = r.cloneRange();
+            hasSel = !r.collapsed && Boolean(sel.toString());
+          }
+        }
+        const hasVal = Boolean((editable.textContent || "").trim());
+        showMenuAt(e.clientX, e.clientY, {
+          copy: { visible: true, disabled: !hasSel && !hasVal },
+          cut: { visible: true, disabled: !hasSel && !hasVal },
+          paste: { visible: true, disabled: false },
+          select_all: { visible: true, disabled: !hasVal },
+        });
+        return;
+      }
+
       hideMenu();
     });
 
@@ -5261,12 +5399,80 @@
       const target = ctxTarget;
       const kind = ctxKind;
       const pdfText = ctxPdfText;
+      const savedRange = ctxSavedRange;
       hideMenu();
 
       if (kind === "pdf" && act === "copy") {
         await writeClipboard(pdfText);
         showToast(t("pdfTextCopiedMsg"));
         return;
+      }
+
+      if (kind === "editable" && target) {
+        target.focus();
+        const sel = window.getSelection();
+        if (act === "select_all") {
+          const range = document.createRange();
+          range.selectNodeContents(target);
+          if (sel) {
+            sel.removeAllRanges();
+            sel.addRange(range);
+          }
+          return;
+        }
+        if (savedRange && sel) {
+          try {
+            sel.removeAllRanges();
+            sel.addRange(savedRange);
+          } catch (_) {}
+        }
+        if (act === "copy" || act === "cut") {
+          let selected = sel ? sel.toString() : "";
+          const hadSelection = Boolean(selected);
+          if (!selected) selected = target.textContent || "";
+          await writeClipboard(selected);
+          if (act === "cut") {
+            if (hadSelection) {
+              if (!document.execCommand("delete", false, null) && sel && sel.rangeCount > 0) {
+                sel.getRangeAt(0).deleteContents();
+              }
+            } else {
+              target.textContent = "";
+            }
+            target.dispatchEvent(new Event("input", { bubbles: true }));
+          } else {
+            showToast(t("pdfTextCopiedMsg"));
+          }
+          return;
+        }
+        if (act === "paste") {
+          const clip = await readClipboard();
+          if (!clip) return;
+          const clean = clip.replace(/\r\n/g, "\n").replace(/\r/g, "\n");
+          if (!savedRange && sel) {
+            const range = document.createRange();
+            range.selectNodeContents(target);
+            range.collapse(false);
+            sel.removeAllRanges();
+            sel.addRange(range);
+          }
+          if (!document.execCommand("insertText", false, clean)) {
+            if (sel && sel.rangeCount > 0) {
+              const range = sel.getRangeAt(0);
+              range.deleteContents();
+              const node = document.createTextNode(clean);
+              range.insertNode(node);
+              range.setStartAfter(node);
+              range.collapse(true);
+              sel.removeAllRanges();
+              sel.addRange(range);
+            } else {
+              target.textContent = (target.textContent || "") + clean;
+            }
+          }
+          target.dispatchEvent(new Event("input", { bubbles: true }));
+          return;
+        }
       }
 
       if (kind === "input" && target) {

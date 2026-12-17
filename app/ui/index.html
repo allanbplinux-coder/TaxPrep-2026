@@ -77,7 +77,7 @@
       <div class="brand">
         <img src="logo.png" alt="TaxPrep 1040" class="brand-logo" />
         <div>
-          <div class="brand-title">TaxPrep 2026 <span id="appVersionBadge" style="font-size:11px; color:#38bdf8; font-weight:600">v1.3.27</span> <span id="activeTaxYearBadge" style="font-size:10px; padding:1px 6px; border-radius:999px; background:#1e3a8a; color:#bae6fd; font-weight:600; vertical-align:middle">2026</span></div>
+          <div class="brand-title">TaxPrep 2026 <span id="appVersionBadge" style="font-size:11px; color:#38bdf8; font-weight:600">v1.3.28</span> <span id="activeTaxYearBadge" style="font-size:10px; padding:1px 6px; border-radius:999px; background:#1e3a8a; color:#bae6fd; font-weight:600; vertical-align:middle">2026</span></div>
           <div class="brand-sub" data-i18n="appSubtitle">100% Local • IRS 1040</div>
         </div>
       </div>
@@ -1481,7 +1481,7 @@
         <div class="settings-section">
           <div class="card-head-row" style="margin-bottom:6px">
             <h3 style="margin:0" data-i18n="setVersionHead">Application Version &amp; Updates</h3>
-            <span id="settingsAppVersionPill" class="pill parsed mono">v1.3.27</span>
+            <span id="settingsAppVersionPill" class="pill parsed mono">v1.3.28</span>
           </div>
           <div class="muted-sm" style="margin-bottom:6px">
             <strong data-i18n="setReleaseDateLbl">Update Date:</strong>
@@ -1740,17 +1740,13 @@
 
   <!-- Floating Non-Blocking TextoDocx Document Studio (White Paper + Side Rail + Single Format Strip) -->
   <div id="floatingTextoDocxWin" class="floating-tool-win floating-textodocx-win hidden" role="dialog" aria-label="TextoDocx Studio">
-    <!-- Top Window Bar -->
+    <!-- Top Window Bar (Clean: Brand, Document Title, Window Controls Only) -->
     <div id="floatingTextoDocxHeader" class="floating-tool-head tdx-head">
       <div class="btn-row" style="gap:8px; flex-wrap:nowrap; min-width:0; flex:1">
         <span class="floating-tool-title">📄 TextoDocx</span>
-        <input type="text" id="tdxDocTitle" class="tdx-head-title-input" data-i18n-placeholder="tdxTitlePlaceholder" placeholder="Untitled Document..." />
+        <input type="text" id="tdxDocTitle" class="tdx-head-title-input" data-i18n-placeholder="tdxTitlePlaceholder" data-title-i18n="tdxTipDocTitle" title="Document title / filename (optional)" placeholder="Untitled Document..." />
       </div>
       <div class="floating-tool-win-btns">
-        <button type="button" id="btnTdxNewDoc" class="btn-ghost-sm" data-i18n="tdxNewBtn">New</button>
-        <button type="button" id="btnTdxExportDocx" class="btn-secondary" style="padding:4px 9px; font-size:11.5px" data-i18n="tdxExportDocxBtn">.DOCX</button>
-        <button type="button" id="btnTdxExportPdf" class="btn-secondary" style="padding:4px 9px; font-size:11.5px" data-i18n="tdxExportPdfBtn">.PDF</button>
-        <button type="button" id="btnTdxSaveVault" class="btn-primary" style="padding:4px 10px; font-size:11.5px" data-i18n="tdxSaveVaultBtn">💾 Vault</button>
         <button type="button" id="btnTdxMinimize" class="btn-ghost-sm" data-title-i18n="tipMinimize" title="Minimize" aria-label="Minimize">―</button>
         <button type="button" id="btnTdxFullscreen" class="btn-ghost-sm" data-title-i18n="tipMaximize" title="Maximize / Full Screen" aria-label="Full Screen">⛶</button>
         <button type="button" id="btnTdxClose" class="btn-ghost-sm" data-title-i18n="tipClose" title="Close" aria-label="Close">✕</button>
@@ -1760,6 +1756,13 @@
     <!-- Compact Single-Row Format Strip -->
     <div id="tdxToolbar" class="tdx-toolbar">
       <div class="tdx-tb-group">
+        <button type="button" class="tdx-tb-btn tdx-tb-action" id="btnTdxNewDoc" data-title-i18n="tdxTipNewDoc" title="Start a new blank document">📄 <span data-i18n="tdxNewBtn">New</span></button>
+        <button type="button" class="tdx-tb-btn tdx-tb-save" id="btnTdxSaveMenu" data-title-i18n="tdxTipSaveMenu" title="Save document to PC (.docx / .pdf) or encrypted Vault (Ctrl+S)">💾 <span data-i18n="tdxSaveBtn">Save</span></button>
+      </div>
+
+      <span class="tdx-tb-sep"></span>
+
+      <div class="tdx-tb-group">
         <button type="button" class="tdx-tb-btn" id="btnTdxUndo" data-title-i18n="tdxTipUndo" title="Undo (Ctrl+Z)" aria-label="Undo">↶</button>
         <button type="button" class="tdx-tb-btn" id="btnTdxRedo" data-title-i18n="tdxTipRedo" title="Redo (Ctrl+Y)" aria-label="Redo">↷</button>
       </div>
@@ -1767,13 +1770,13 @@
       <span class="tdx-tb-sep"></span>
 
       <div class="tdx-tb-group">
-        <select id="tdxFontSelect" class="input-ctrl tdx-tb-sel" aria-label="Font Family">
+        <select id="tdxFontSelect" class="input-ctrl tdx-tb-sel" data-title-i18n="tdxTipFontFamily" title="Choose document font family" aria-label="Font Family">
           <option value="Arial" selected>Arial</option>
           <option value="Calibri">Calibri</option>
           <option value="Georgia">Georgia</option>
           <option value="Times New Roman">Times New Roman</option>
         </select>
-        <select id="tdxSizeSelect" class="input-ctrl tdx-tb-sel tdx-tb-size" aria-label="Font Size">
+        <select id="tdxSizeSelect" class="input-ctrl tdx-tb-sel tdx-tb-size" data-title-i18n="tdxTipFontSize" title="Choose base text size (pt)" aria-label="Font Size">
           <option value="10">10</option>
           <option value="11" selected>11</option>
           <option value="12">12</option>
@@ -1808,7 +1811,7 @@
       <div class="tdx-tb-group">
         <button type="button" class="tdx-tb-btn" data-tdx-style="ul" data-title-i18n="tdxTipUl" title="Bulleted List">•≡</button>
         <button type="button" class="tdx-tb-btn" data-tdx-style="ol" data-title-i18n="tdxTipOl" title="Numbered List">1.</button>
-        <select id="tdxSpacingSelect" class="input-ctrl tdx-tb-sel" aria-label="Line Spacing">
+        <select id="tdxSpacingSelect" class="input-ctrl tdx-tb-sel" data-title-i18n="tdxTipLineSpacing" title="Adjust line spacing" aria-label="Line Spacing">
           <option value="compact" data-i18n="tdxSpaceCompact">Compact</option>
           <option value="normal" selected data-i18n="tdxSpaceNormal">Normal</option>
           <option value="relaxed" data-i18n="tdxSpaceRelaxed">Relaxed</option>
@@ -1816,11 +1819,62 @@
       </div>
     </div>
 
+    <!-- Guided 2-Step Save Popover (Step 1: PC vs Vault -> Step 2: .DOCX vs .PDF for PC) -->
+    <div id="tdxSavePopover" class="tdx-save-popover hidden" role="dialog" aria-label="Save Document">
+      <div id="tdxSaveStep1">
+        <div class="tdx-save-head">
+          <strong data-i18n="tdxSaveDialogTitle">💾 Save Document</strong>
+          <button type="button" id="btnTdxSaveClose" class="btn-ghost-sm" data-title-i18n="tipClose" title="Close" aria-label="Close">✕</button>
+        </div>
+        <div class="tdx-save-options">
+          <button type="button" id="btnTdxSaveChoosePc" class="tdx-save-card" data-title-i18n="tdxSavePcDesc">
+            <span class="tdx-save-card-icon">💻</span>
+            <span class="tdx-save-card-text">
+              <strong data-i18n="tdxSavePcTitle">Save to PC</strong>
+              <small data-i18n="tdxSavePcDesc">Choose folder &amp; format (.docx or .pdf)</small>
+            </span>
+            <span class="tdx-save-arrow">›</span>
+          </button>
+          <button type="button" id="btnTdxSaveVault" class="tdx-save-card" data-title-i18n="tdxTipSaveVault">
+            <span class="tdx-save-card-icon">🔒</span>
+            <span class="tdx-save-card-text">
+              <strong data-i18n="tdxSaveVaultTitle">Save to Vault (PDF)</strong>
+              <small data-i18n="tdxSaveVaultDesc">Encrypted AES-256 PDF in active profile</small>
+            </span>
+          </button>
+        </div>
+      </div>
+
+      <div id="tdxSaveStep2" class="hidden">
+        <div class="tdx-save-head">
+          <button type="button" id="btnTdxSaveBack" class="btn-ghost-sm" style="padding:2px 7px; font-size:11.5px" data-i18n="tdxSaveBackBtn">← Back</button>
+          <strong data-i18n="tdxSaveFmtTitle">Choose PC Format</strong>
+          <button type="button" id="btnTdxSaveClose2" class="btn-ghost-sm" data-title-i18n="tipClose" title="Close" aria-label="Close">✕</button>
+        </div>
+        <div class="tdx-save-options">
+          <button type="button" id="btnTdxExportDocx" class="tdx-save-card" data-title-i18n="tdxTipExportDocx">
+            <span class="tdx-save-card-icon">📘</span>
+            <span class="tdx-save-card-text">
+              <strong data-i18n="tdxSaveDocxTitle">Word Document (.docx)</strong>
+              <small data-i18n="tdxSaveDocxDesc">Editable in Microsoft Word &amp; OnlyOffice</small>
+            </span>
+          </button>
+          <button type="button" id="btnTdxExportPdf" class="tdx-save-card" data-title-i18n="tdxTipExportPdf">
+            <span class="tdx-save-card-icon">📄</span>
+            <span class="tdx-save-card-text">
+              <strong data-i18n="tdxSavePdfTitle">PDF Document (.pdf)</strong>
+              <small data-i18n="tdxSavePdfDesc">US Letter (8.5" × 11") ready to view or print</small>
+            </span>
+          </button>
+        </div>
+      </div>
+    </div>
+
     <!-- Inline Non-Blocking Link Popover (replaces window.prompt) -->
     <div id="tdxLinkBar" class="tdx-link-bar hidden">
       <span style="font-size:12px; font-weight:600" data-i18n="tdxLinkUrlLbl">Link URL:</span>
       <input type="text" id="tdxLinkInput" class="input-ctrl" style="flex:1; padding:4px 8px; font-size:12px" placeholder="https://www.irs.gov" />
-      <button type="button" id="btnTdxLinkApply" class="btn-primary" style="padding:4px 10px; font-size:12px" data-i18n="tdxLinkApplyBtn">Apply</button>
+      <button type="button" id="btnTdxLinkApply" class="btn-primary" style="padding:4px 10px; font-size:12px" data-i18n="tdxLinkApplyBtn" data-title-i18n="tdxTipLinkApply" title="Apply link to selected text">Apply</button>
       <button type="button" id="btnTdxLinkCancel" class="btn-ghost-sm" data-title-i18n="tipClose" title="Close" aria-label="Close">✕</button>
     </div>
 
@@ -1830,25 +1884,25 @@
         <div class="tdx-rail-sec">
           <div class="tdx-rail-label" data-i18n="tdxStylesLbl">Block Style</div>
           <div class="tdx-style-cards tdx-rail-styles" role="group" aria-label="Paragraph Styles">
-            <button type="button" class="tdx-style-card" data-tdx-style="paragraph" data-i18n="tdxStyleNormal">Normal</button>
-            <button type="button" class="tdx-style-card tdx-sc-h1" data-tdx-style="h1" data-i18n="tdxStyleH1">Title 1</button>
-            <button type="button" class="tdx-style-card tdx-sc-h2" data-tdx-style="h2" data-i18n="tdxStyleH2">Title 2</button>
-            <button type="button" class="tdx-style-card tdx-sc-sub" data-tdx-style="subtitle" data-i18n="tdxStyleSub">Subtitle</button>
-            <button type="button" class="tdx-style-card tdx-sc-quote" data-tdx-style="quote" data-i18n="tdxStyleQuote">Quote</button>
+            <button type="button" class="tdx-style-card" data-tdx-style="paragraph" data-i18n="tdxStyleNormal" data-title-i18n="tdxTipStyleNormal" title="Apply normal body text style">Normal</button>
+            <button type="button" class="tdx-style-card tdx-sc-h1" data-tdx-style="h1" data-i18n="tdxStyleH1" data-title-i18n="tdxTipStyleH1" title="Apply Title 1 (main heading) style">Title 1</button>
+            <button type="button" class="tdx-style-card tdx-sc-h2" data-tdx-style="h2" data-i18n="tdxStyleH2" data-title-i18n="tdxTipStyleH2" title="Apply Title 2 (section heading) style">Title 2</button>
+            <button type="button" class="tdx-style-card tdx-sc-sub" data-tdx-style="subtitle" data-i18n="tdxStyleSub" data-title-i18n="tdxTipStyleSub" title="Apply Subtitle style">Subtitle</button>
+            <button type="button" class="tdx-style-card tdx-sc-quote" data-tdx-style="quote" data-i18n="tdxStyleQuote" data-title-i18n="tdxTipStyleQuote" title="Apply highlighted quote style">Quote</button>
           </div>
         </div>
         <div class="tdx-rail-sec">
           <div class="tdx-rail-label" data-i18n="tdxAddBlockLbl">+ Insert Block</div>
           <div class="tdx-palette">
-            <button type="button" class="tdx-pal-btn" data-tdx-add="paragraph" data-i18n="tdxBlkText">Text</button>
-            <button type="button" class="tdx-pal-btn" data-tdx-add="h1" data-i18n="tdxStyleH1">Title 1</button>
-            <button type="button" class="tdx-pal-btn" data-tdx-add="h2" data-i18n="tdxStyleH2">Title 2</button>
-            <button type="button" class="tdx-pal-btn" data-tdx-add="subtitle" data-i18n="tdxBlkSub">Sub</button>
-            <button type="button" class="tdx-pal-btn" data-tdx-add="ul">• List</button>
-            <button type="button" class="tdx-pal-btn" data-tdx-add="ol">1. List</button>
-            <button type="button" class="tdx-pal-btn" data-tdx-add="quote" data-i18n="tdxBlkQuote">Quote</button>
-            <button type="button" class="tdx-pal-btn" data-tdx-add="table" data-i18n="tdxBlkTable">Table</button>
-            <button type="button" class="tdx-pal-btn" style="grid-column:span 2" data-tdx-add="image" data-i18n="tdxBlkImg">🖼 Image (PNG/JPG)</button>
+            <button type="button" class="tdx-pal-btn" data-tdx-add="paragraph" data-i18n="tdxBlkText" data-title-i18n="tdxTipAddText" title="Insert a new normal text paragraph below">Text</button>
+            <button type="button" class="tdx-pal-btn" data-tdx-add="h1" data-i18n="tdxStyleH1" data-title-i18n="tdxTipAddH1" title="Insert a new Title 1 heading below">Title 1</button>
+            <button type="button" class="tdx-pal-btn" data-tdx-add="h2" data-i18n="tdxStyleH2" data-title-i18n="tdxTipAddH2" title="Insert a new Title 2 heading below">Title 2</button>
+            <button type="button" class="tdx-pal-btn" data-tdx-add="subtitle" data-i18n="tdxBlkSub" data-title-i18n="tdxTipAddSub" title="Insert a new Subtitle below">Sub</button>
+            <button type="button" class="tdx-pal-btn" data-tdx-add="ul" data-i18n="tdxBlkUl" data-title-i18n="tdxTipAddUl" title="Insert a new bulleted list below">• List</button>
+            <button type="button" class="tdx-pal-btn" data-tdx-add="ol" data-i18n="tdxBlkOl" data-title-i18n="tdxTipAddOl" title="Insert a new numbered list below">1. List</button>
+            <button type="button" class="tdx-pal-btn" data-tdx-add="quote" data-i18n="tdxBlkQuote" data-title-i18n="tdxTipAddQuote" title="Insert a new highlighted quote below">Quote</button>
+            <button type="button" class="tdx-pal-btn" data-tdx-add="table" data-i18n="tdxBlkTable" data-title-i18n="tdxTipAddTable" title="Insert an editable table below">Table</button>
+            <button type="button" class="tdx-pal-btn" style="grid-column:span 2" data-tdx-add="image" data-i18n="tdxBlkImg" data-title-i18n="tdxTipAddImg" title="Insert a local PNG or JPG image">🖼 Image (PNG/JPG)</button>
           </div>
         </div>
         <div class="tdx-rail-sec" style="flex:1; min-height:0; display:flex; flex-direction:column">
@@ -1863,7 +1917,7 @@
           <div class="tdx-spell-head">
             <strong data-i18n="tdxSpellPanelTitle">Spelling Corrections</strong>
             <div class="btn-row" style="gap:6px">
-              <button type="button" id="btnTdxFixAll" class="btn-primary hidden" style="padding:3px 9px; font-size:11.5px" data-i18n="tdxSpellFixAllBtn">✨ Fix All</button>
+              <button type="button" id="btnTdxFixAll" class="btn-primary hidden" style="padding:3px 9px; font-size:11.5px" data-i18n="tdxSpellFixAllBtn" data-title-i18n="tdxTipSpellFixAll" title="Automatically apply the top spelling correction to all detected words">✨ Fix All</button>
               <button type="button" id="btnTdxSpellClose" class="btn-ghost-sm" data-title-i18n="tipClose" title="Close" aria-label="Close">✕</button>
             </div>
           </div>
@@ -1871,8 +1925,8 @@
         </div>
 
         <div class="tdx-page-scaler" id="tdxPageScaler">
-          <div class="tdx-page" id="tdxCanvas" data-spacing="normal">
-            <input type="text" id="tdxPageTitle" class="tdx-page-title-input" data-i18n-placeholder="tdxTitlePlaceholder" placeholder="Document Title (optional)..." />
+          <div class="tdx-page tdx-is-blank" id="tdxCanvas" data-spacing="normal">
+            <input type="text" id="tdxPageTitle" class="tdx-page-title-input hidden" data-i18n-placeholder="tdxTitlePlaceholder" placeholder="Document Title (optional)..." />
             <div id="tdxBlocks" class="tdx-blocks"></div>
           </div>
         </div>
