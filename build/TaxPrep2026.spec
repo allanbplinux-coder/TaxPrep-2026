@@ -8,6 +8,7 @@ datas = [
     (str(ROOT / "templates"), "templates"),
     (str(ROOT / "data"), "data"),
     (str(ROOT / "app" / "ui"), "app/ui"),
+    (str(ROOT / "app" / "dictionaries"), "app/dictionaries"),
 ]
 binaries = []
 hiddenimports = [
@@ -15,7 +16,10 @@ hiddenimports = [
     "webview.platforms.edgechromium",
     "pythonnet",
     "clr_loader",
-    "pymupdf",
+    "pypdfium2",
+    "pypdf",
+    "reportlab",
+    "enchant",
     "spellchecker",
 ]
 
@@ -26,7 +30,7 @@ for _lang_gz in ("en.json.gz", "es.json.gz"):
     if _gz_path.exists():
         datas.append((str(_gz_path), "spellchecker/resources"))
 
-for pkg in ("webview", "pymupdf"):
+for pkg in ("webview", "pypdfium2", "enchant"):
     p_datas, p_bins, p_hidden = collect_all(pkg)
     datas += p_datas
     binaries += p_bins

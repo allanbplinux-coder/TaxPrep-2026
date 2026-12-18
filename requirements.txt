@@ -1,5 +1,8 @@
-pymupdf>=2.2.0
+reportlab>=4.2.0
+pypdfium2>=4.30.0
+pypdf>=5.0.0
 pywebview>=6.2.0
 pillow>=13.0.0
+pyenchant>=3.2.2
 pyspellchecker>=0.8.0
 pytest>=9.0.0

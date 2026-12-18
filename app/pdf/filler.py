@@ -1,12 +1,18 @@
-"""Official 2026 IRS PDF form overlay engine using PyMuPDF."""
+"""Official 2026 IRS PDF form overlay engine using ReportLab + pypdf (zero PyMuPDF)."""
 from __future__ import annotations
 
 import base64
+import io
 from functools import lru_cache
 from pathlib import Path
-from typing import Literal
+from typing import Any, Literal
 
-import pymupdf
+import pypdf
+from PIL import Image
+from pypdf.generic import ArrayObject, NameObject
+from reportlab.lib.utils import ImageReader
+from reportlab.pdfbase import pdfmetrics
+from reportlab.pdfgen import canvas as rl_canvas
 
 from app.config import TEMPLATES_DIR
 from app.engine import (
@@ -113,16 +119,123 @@ TEMPLATE_FILES: dict[FormKind, str] = {
 INK_COLOR = (0.04, 0.11, 0.25)  # Deep crisp IRS-form navy-black ink
 
 
-def _draw_text(doc: pymupdf.Document, spec: FieldSpec, text: str) -> None:
+class _PdfOverlayDoc:
+    """Lightweight in-memory PDF overlay accumulator rendered via ReportLab and merged via pypdf."""
+
+    def __init__(
+        self,
+        template_bytes: bytes | None = None,
+        page_indices: list[int] | None = None,
+    ) -> None:
+        self.template_bytes: bytes | None = template_bytes
+        self.pages: list[tuple[bytes, int, float, float]] = []
+        self.ops: list[list[tuple[Any, ...]]] = []
+        if template_bytes is not None:
+            reader = pypdf.PdfReader(io.BytesIO(template_bytes))
+            indices = list(range(len(reader.pages))) if page_indices is None else list(page_indices)
+            for idx in indices:
+                mb = reader.pages[idx].mediabox
+                pw = max(1.0, float(mb.width))
+                ph = max(1.0, float(mb.height))
+                self.pages.append((template_bytes, idx, pw, ph))
+                self.ops.append([])
+
+    def add_text(
+        self,
+        page_idx: int,
+        x: float,
+        y_baseline: float,
+        text: str,
+        fontname: str,
+        fontsize: float,
+        color: tuple[float, float, float],
+    ) -> None:
+        self.ops[page_idx].append(("text", float(x), float(y_baseline), str(text), str(fontname), float(fontsize), color))
+
+    def add_image(
+        self,
+        page_idx: int,
+        x0: float,
+        y_top: float,
+        x1: float,
+        y_bottom: float,
+        raw_bytes: bytes,
+    ) -> None:
+        self.ops[page_idx].append(("image", float(x0), float(y_top), float(x1), float(y_bottom), raw_bytes))
+
+    def append_doc(self, other: _PdfOverlayDoc) -> None:
+        self.pages.extend(other.pages)
+        self.ops.extend(other.ops)
+
+    def write_to_writer(self, writer: pypdf.PdfWriter) -> None:
+        for (tpl_bytes, tpl_page_idx, pw, ph), page_ops in zip(self.pages, self.ops):
+            src_reader = pypdf.PdfReader(io.BytesIO(tpl_bytes))
+            dest_page = writer.add_page(src_reader.pages[tpl_page_idx])
+
+            # Flatten/strip empty interactive AcroForm widget boxes (keeps non-widget links)
+            annots = dest_page.get("/Annots")
+            if annots is not None:
+                try:
+                    annot_list = annots.get_object()
+                    kept = ArrayObject()
+                    for ref in annot_list:
+                        obj = ref.get_object()
+                        if str(obj.get("/Subtype") or "") != "/Widget":
+                            kept.append(ref)
+                    if len(kept) > 0:
+                        dest_page[NameObject("/Annots")] = kept
+                    else:
+                        del dest_page[NameObject("/Annots")]
+                except Exception:
+                    pass
+
+            if page_ops:
+                buf = io.BytesIO()
+                c = rl_canvas.Canvas(buf, pagesize=(pw, ph), pageCompression=1)
+                for op in page_ops:
+                    kind = op[0]
+                    if kind == "text":
+                        _, x, y_base, txt, fname, fsize, col = op
+                        c.setFillColorRGB(col[0], col[1], col[2])
+                        c.setFont(fname, fsize)
+                        c.drawString(x, ph - y_base, txt)
+                    elif kind == "image":
+                        _, x0, y_top, x1, y_bottom, raw_bytes = op
+                        box_w = max(1.0, x1 - x0)
+                        box_h = max(1.0, y_bottom - y_top)
+                        try:
+                            with Image.open(io.BytesIO(raw_bytes)) as im:
+                                iw_px, ih_px = im.size
+                            scale = min(box_w / max(1, iw_px), box_h / max(1, ih_px))
+                            draw_w = iw_px * scale
+                            draw_h = ih_px * scale
+                            dx = x0 + (box_w - draw_w) / 2.0
+                            dy_top = y_top + (box_h - draw_h) / 2.0
+                            c.drawImage(
+                                ImageReader(io.BytesIO(raw_bytes)),
+                                dx,
+                                ph - (dy_top + draw_h),
+                                width=draw_w,
+                                height=draw_h,
+                                mask="auto",
+                            )
+                        except Exception:
+                            pass
+                c.save()
+                buf.seek(0)
+                ov_reader = pypdf.PdfReader(buf)
+                dest_page.merge_page(ov_reader.pages[0])
+
+
+def _draw_text(doc: _PdfOverlayDoc, spec: FieldSpec, text: str) -> None:
     if not text:
         return
-    page = doc[spec.page]
     fsize = spec.font_size
-    tw = pymupdf.get_text_length(text, fontname="helv", fontsize=fsize)
+    tw = float(pdfmetrics.stringWidth(text, "Helvetica", fsize))
     max_w = max(10.0, (spec.x1 - spec.x0) - 2.0)
     if tw > max_w:
         fsize = max(5.5, fsize * (max_w / tw))
-        tw = pymupdf.get_text_length(text, fontname="helv", fontsize=fsize)
+        tw = float(pdfmetrics.stringWidth(text, "Helvetica", fsize))
 
     if spec.align == "right":
         x = spec.x1 - tw - 1.5
@@ -133,34 +246,21 @@ def _draw_text(doc: pymupdf.Document, spec: FieldSpec, text: str) -> None:
 
     # Position baseline cleanly inside [y_top, y_top + height]
     y_baseline = spec.y_top + min(spec.height - 1.5, (spec.height + fsize * 0.72) / 2.0)
-    page.insert_text(
-        pymupdf.Point(x, y_baseline),
-        text,
-        fontname="helv",
-        fontsize=fsize,
-        color=INK_COLOR,
-    )
+    doc.add_text(spec.page, x, y_baseline, text, "Helvetica", fsize, INK_COLOR)
 
 
-def _draw_check(doc: pymupdf.Document, spec: CheckSpec, checked: bool = True) -> None:
+def _draw_check(doc: _PdfOverlayDoc, spec: CheckSpec, checked: bool = True) -> None:
     if not checked:
         return
-    page = doc[spec.page]
     fsize = 8.5
-    tw = pymupdf.get_text_length("X", fontname="helv", fontsize=fsize)
+    tw = float(pdfmetrics.stringWidth("X", "Helvetica", fsize))
     x = spec.x0 + ((spec.x1 - spec.x0) - tw) / 2.0
     y_baseline = spec.y0 + ((spec.y1 - spec.y0) + fsize * 0.72) / 2.0
-    page.insert_text(
-        pymupdf.Point(x, y_baseline),
-        "X",
-        fontname="helv",
-        fontsize=fsize,
-        color=INK_COLOR,
-    )
+    doc.add_text(spec.page, x, y_baseline, "X", "Helvetica", fsize, INK_COLOR)
 
 
 def _draw_comb(
-    doc: pymupdf.Document,
+    doc: _PdfOverlayDoc,
     page_idx: int,
     x0: float,
     y_top: float,
@@ -178,7 +278,7 @@ def _draw_comb(
 
 
 def _draw_ssn_segments(
-    doc: pymupdf.Document,
+    doc: _PdfOverlayDoc,
     page_idx: int,
     seg_ranges: tuple[tuple[float, float], tuple[float, float], tuple[float, float]],
     y_top: float,
@@ -203,7 +303,7 @@ def _format_sign_date(raw: str) -> str:
 
 
 def _draw_signature(
-    doc: pymupdf.Document,
+    doc: _PdfOverlayDoc,
     page_idx: int,
     x0: float,
     y_top: float,
@@ -212,32 +312,24 @@ def _draw_signature(
     image_data_url: str,
     typed_text: str,
 ) -> None:
-    page = doc[page_idx]
     img_str = (image_data_url or "").strip()
     if img_str.startswith("data:image/") and "base64," in img_str:
         try:
             raw_bytes = base64.b64decode(img_str.split("base64,", 1)[1])
             if raw_bytes:
-                rect = pymupdf.Rect(x0, y_top, x1, y_bottom)
-                page.insert_image(rect, stream=raw_bytes, keep_proportion=True, overlay=True)
+                doc.add_image(page_idx, x0, y_top, x1, y_bottom, raw_bytes)
                 return
         except Exception:
             pass
     txt = (typed_text or "").strip()
     if txt:
         fsize = 12.0
-        tw = pymupdf.get_text_length(txt, fontname="tiit", fontsize=fsize)
+        tw = float(pdfmetrics.stringWidth(txt, "Times-Italic", fsize))
         max_w = max(20.0, (x1 - x0) - 4.0)
         if tw > max_w:
             fsize = max(7.5, fsize * (max_w / tw))
         y_base = y_bottom - 2.5
-        page.insert_text(
-            pymupdf.Point(x0 + 3.0, y_base),
-            txt,
-            fontname="tiit",
-            fontsize=fsize,
-            color=INK_COLOR,
-        )
+        doc.add_text(page_idx, x0 + 3.0, y_base, txt, "Times-Italic", fsize, INK_COLOR)
 
 
 def _header_name_ssn(inp: TaxReturnInput) -> tuple[str, str]:
@@ -253,7 +345,7 @@ def _header_name_ssn(inp: TaxReturnInput) -> tuple[str, str]:
     return name, format_ssn(inp.taxpayer.ssn)
 
 
-def _fill_form_1040(doc: pymupdf.Document, inp: TaxReturnInput, res: Form1040Result) -> None:
+def _fill_form_1040(doc: _PdfOverlayDoc, inp: TaxReturnInput, res: Form1040Result) -> None:
     r_whole = inp.round_whole_dollars
     amt = lambda v, z=False: format_amount(v, r_whole, z)
 
@@ -475,7 +567,7 @@ def _fill_form_1040(doc: pymupdf.Document, inp: TaxReturnInput, res: Form1040Res
         _draw_text(doc, F1040_TEXT[k], v)
 
 
-def _fill_schedule_a(doc: pymupdf.Document, inp: TaxReturnInput, res: Form1040Result) -> None:
+def _fill_schedule_a(doc: _PdfOverlayDoc, inp: TaxReturnInput, res: Form1040Result) -> None:
     sa = res.schedule_a
     r_whole = inp.round_whole_dollars
     amt = lambda v, z=False: format_amount(v, r_whole, z)
@@ -525,7 +617,7 @@ def _fill_schedule_a(doc: pymupdf.Document, inp: TaxReturnInput, res: Form1040Re
     _draw_check(doc, SCHA_CHECKS["19_elect"], res.std_ded_detail.elected_itemized_under_standard)
 
 
-def _fill_schedule_1(doc: pymupdf.Document, inp: TaxReturnInput, res: Form1040Result) -> None:
+def _fill_schedule_1(doc: _PdfOverlayDoc, inp: TaxReturnInput, res: Form1040Result) -> None:
     s = res.schedule_1
     r_whole = inp.round_whole_dollars
     amt = lambda v, z=False: format_amount(v, r_whole, z)
@@ -592,7 +684,7 @@ def _fill_schedule_1(doc: pymupdf.Document, inp: TaxReturnInput, res: Form1040Re
     _draw_check(doc, SCH1_CHECKS["20_mfs_apart"], s.line_20_mfs_lived_apart)
 
 
-def _fill_schedule_1a(doc: pymupdf.Document, inp: TaxReturnInput, res: Form1040Result) -> None:
+def _fill_schedule_1a(doc: _PdfOverlayDoc, inp: TaxReturnInput, res: Form1040Result) -> None:
     s = res.schedule_1a
     r_whole = inp.round_whole_dollars
     amt = lambda v, z=False: format_amount(v, r_whole, z)
@@ -710,7 +802,7 @@ def _fill_schedule_1a(doc: pymupdf.Document, inp: TaxReturnInput, res: Form1040R
     _draw_text(doc, SCH1A_TEXT["44"], amt(s.line_44_total_additional_deductions, z=True))
 
 
-def _fill_schedule_2(doc: pymupdf.Document, inp: TaxReturnInput, res: Form1040Result) -> None:
+def _fill_schedule_2(doc: _PdfOverlayDoc, inp: TaxReturnInput, res: Form1040Result) -> None:
     s = res.schedule_2
     r_whole = inp.round_whole_dollars
     amt = lambda v, z=False: format_amount(v, r_whole, z)
@@ -742,7 +834,7 @@ def _fill_schedule_2(doc: pymupdf.Document, inp: TaxReturnInput, res: Form1040Re
         _draw_text(doc, SCH2_TEXT[k], v)
 
 
-def _fill_schedule_3(doc: pymupdf.Document, inp: TaxReturnInput, res: Form1040Result) -> None:
+def _fill_schedule_3(doc: _PdfOverlayDoc, inp: TaxReturnInput, res: Form1040Result) -> None:
     s = res.schedule_3
     r_whole = inp.round_whole_dollars
     amt = lambda v, z=False: format_amount(v, r_whole, z)
@@ -770,7 +862,7 @@ def _fill_schedule_3(doc: pymupdf.Document, inp: TaxReturnInput, res: Form1040Re
         _draw_text(doc, SCH3_TEXT[k], v)
 
 
-def _fill_form_8962(doc: pymupdf.Document, inp: TaxReturnInput, res: Form1040Result) -> None:
+def _fill_form_8962(doc: _PdfOverlayDoc, inp: TaxReturnInput, res: Form1040Result) -> None:
     f = res.form_8962
     r_whole = inp.round_whole_dollars
     amt = lambda v, z=False: format_amount(v, r_whole, z)
@@ -832,7 +924,7 @@ def _fill_form_8962(doc: pymupdf.Document, inp: TaxReturnInput, res: Form1040Res
         _draw_text(doc, F8962_TEXT["27"], amt(f.line_27_excess_aptc_to_sch2_1a))
 
 
-def _fill_form_w4(doc: pymupdf.Document, inp: TaxReturnInput) -> None:
+def _fill_form_w4(doc: _PdfOverlayDoc, inp: TaxReturnInput) -> None:
     w4 = calculate_w4(inp)
     amt = lambda v, z=False: format_amount(v, whole_dollars=False if (v % 1) else True, show_zero=z)
 
@@ -873,7 +965,7 @@ def _fill_form_w4(doc: pymupdf.Document, inp: TaxReturnInput) -> None:
     _draw_text(doc, FW4_TEXT["emp_sign_date"], _format_sign_date(inp.tp_signature_date))
 
 
-def _fill_form_1040es(doc: pymupdf.Document, inp: TaxReturnInput, res: Form1040Result) -> None:
+def _fill_form_1040es(doc: _PdfOverlayDoc, inp: TaxReturnInput, res: Form1040Result) -> None:
     es = calculate_1040es(inp, res)
     amt = lambda v, z=False: format_amount(v, whole_dollars=inp.round_whole_dollars, show_zero=z)
 
@@ -931,7 +1023,7 @@ def _fill_form_1040es(doc: pymupdf.Document, inp: TaxReturnInput, res: Form1040R
         _draw_text(doc, FieldSpec(pno, 465, 228.0 + dy, 574, 13, "left", 8.0), inp.foreign_postal)
 
 
-def _fill_form_4868(doc: pymupdf.Document, inp: TaxReturnInput, res: Form1040Result) -> None:
+def _fill_form_4868(doc: _PdfOverlayDoc, inp: TaxReturnInput, res: Form1040Result) -> None:
     ext = calculate_4868(inp, res)
     is_mfj = inp.filing_status == FilingStatus.MFJ
     tp_name = f"{inp.taxpayer.first_name} {inp.taxpayer.middle_initial} {inp.taxpayer.full_last_name}".replace("  ", " ").strip()
@@ -960,7 +1052,7 @@ def _fill_form_4868(doc: pymupdf.Document, inp: TaxReturnInput, res: Form1040Res
     _draw_check(doc, F4868_CHECKS["9_1040nr"], ext.form_1040nr_no_withholding)
 
 
-def _fill_form_9465(doc: pymupdf.Document, inp: TaxReturnInput, res: Form1040Result) -> None:
+def _fill_form_9465(doc: _PdfOverlayDoc, inp: TaxReturnInput, res: Form1040Result) -> None:
     p9 = calculate_9465(inp, res)
     is_mfj = inp.filing_status == FilingStatus.MFJ
     tp_first = f"{inp.taxpayer.first_name} {inp.taxpayer.middle_initial}".strip()
@@ -1014,7 +1106,7 @@ def _fill_form_9465(doc: pymupdf.Document, inp: TaxReturnInput, res: Form1040Res
         _draw_text(doc, F9465_TEXT["sp_sig_date"], _format_sign_date(inp.sp_signature_date))
 
 
-def _fill_schedule_c(doc: pymupdf.Document, inp: TaxReturnInput, res: Form1040Result) -> None:
+def _fill_schedule_c(doc: _PdfOverlayDoc, inp: TaxReturnInput, res: Form1040Result) -> None:
     sc = res.schedule_c
     tp_name = f"{inp.taxpayer.first_name} {inp.taxpayer.middle_initial} {inp.taxpayer.full_last_name}".replace("  ", " ").strip()
     amt = lambda v, z=False: format_amount(v, whole_dollars=inp.round_whole_dollars, show_zero=z)
@@ -1056,7 +1148,7 @@ def _fill_schedule_c(doc: pymupdf.Document, inp: TaxReturnInput, res: Form1040Re
     _draw_text(doc, SCHC_TEXT["31"], amt(sc.line_31_net_profit_or_loss, z=True))
 
 
-def _fill_schedule_se(doc: pymupdf.Document, inp: TaxReturnInput, res: Form1040Result) -> None:
+def _fill_schedule_se(doc: _PdfOverlayDoc, inp: TaxReturnInput, res: Form1040Result) -> None:
     se = res.schedule_se
     person = inp.spouse if se.se_person_owner == "spouse" else inp.taxpayer
     p_name = f"{person.first_name} {person.middle_initial} {person.full_last_name}".replace("  ", " ").strip()
@@ -1077,7 +1169,7 @@ def _fill_schedule_se(doc: pymupdf.Document, inp: TaxReturnInput, res: Form1040R
     _draw_text(doc, SCHSE_TEXT["13"], amt(se.line_13_half_deduction, z=True))
 
 
-def _fill_schedule_d(doc: pymupdf.Document, inp: TaxReturnInput, res: Form1040Result) -> None:
+def _fill_schedule_d(doc: _PdfOverlayDoc, inp: TaxReturnInput, res: Form1040Result) -> None:
     sd = res.schedule_d
     tp_name = f"{inp.taxpayer.first_name} {inp.taxpayer.middle_initial} {inp.taxpayer.full_last_name}".replace("  ", " ").strip()
     sp_name = f"{inp.spouse.first_name} {inp.spouse.middle_initial} {inp.spouse.full_last_name}".replace("  ", " ").strip()
@@ -1130,7 +1222,7 @@ def _return_names_and_ssn(inp: TaxReturnInput) -> tuple[str, str]:
     return names, format_ssn(inp.taxpayer.ssn)
 
 
-def _fill_schedule_8812(doc: pymupdf.Document, inp: TaxReturnInput, res: Form1040Result) -> None:
+def _fill_schedule_8812(doc: _PdfOverlayDoc, inp: TaxReturnInput, res: Form1040Result) -> None:
     s8 = res.schedule_8812
     names, ssn = _return_names_and_ssn(inp)
     amt = lambda v, z=False: format_amount(v, whole_dollars=inp.round_whole_dollars, show_zero=z)
@@ -1183,7 +1275,7 @@ def _fill_schedule_8812(doc: pymupdf.Document, inp: TaxReturnInput, res: Form104
         _draw_text(doc, SCH8812_TEXT["27"], amt(s8.line_27_actc_to_1040_28, z=True))
 
 
-def _fill_schedule_b(doc: pymupdf.Document, inp: TaxReturnInput, res: Form1040Result) -> None:
+def _fill_schedule_b(doc: _PdfOverlayDoc, inp: TaxReturnInput, res: Form1040Result) -> None:
     sb = res.schedule_b
     names, ssn = _return_names_and_ssn(inp)
     amt = lambda v, z=False: format_amount(v, whole_dollars=inp.round_whole_dollars, show_zero=z)
@@ -1225,7 +1317,7 @@ def _fill_schedule_b(doc: pymupdf.Document, inp: TaxReturnInput, res: Form1040Re
     _draw_check(doc, SCHB_CHECKS["8_no"], not sb.line_8_foreign_trust)
 
 
-def _fill_schedule_eic(doc: pymupdf.Document, inp: TaxReturnInput, res: Form1040Result) -> None:
+def _fill_schedule_eic(doc: _PdfOverlayDoc, inp: TaxReturnInput, res: Form1040Result) -> None:
     names, ssn = _return_names_and_ssn(inp)
     _draw_text(doc, SCHEIC_TEXT["name"], names)
     _draw_text(doc, SCHEIC_TEXT["ssn"], ssn)
@@ -1267,7 +1359,7 @@ def _fill_schedule_eic(doc: pymupdf.Document, inp: TaxReturnInput, res: Form1040
         _draw_text(doc, col["months"], str(months))
 
 
-def _fill_schedule_3a(doc: pymupdf.Document, inp: TaxReturnInput, res: Form1040Result) -> None:
+def _fill_schedule_3a(doc: _PdfOverlayDoc, inp: TaxReturnInput, res: Form1040Result) -> None:
     s3a = res.schedule_3a
     names, ssn = _return_names_and_ssn(inp)
     amt = lambda v, z=False: format_amount(v, whole_dollars=inp.round_whole_dollars, show_zero=z)
@@ -1292,7 +1384,7 @@ def _fill_schedule_3a(doc: pymupdf.Document, inp: TaxReturnInput, res: Form1040R
             _draw_text(doc, SCH3A_TEXT["8"], amt(s3a.line_8_line_32b_disallowed, z=True))
 
 
-def _fill_form_8949(tpl_doc: pymupdf.Document, inp: TaxReturnInput) -> pymupdf.Document:
+def _fill_form_8949(tpl_doc: _PdfOverlayDoc, inp: TaxReturnInput) -> _PdfOverlayDoc:
     names, ssn = _return_names_and_ssn(inp)
     amt = lambda v, z=False: format_amount(v, whole_dollars=inp.round_whole_dollars, show_zero=z)
     pages = build_form_8949_pages(inp.form_1099_bs)
@@ -1306,11 +1398,12 @@ def _fill_form_8949(tpl_doc: pymupdf.Document, inp: TaxReturnInput) -> pymupdf.D
             _draw_text(tpl_doc, h_ssn, ssn)
         return tpl_doc
 
-    out_doc = pymupdf.open()
+    tpl_bytes = tpl_doc.template_bytes
+    assert tpl_bytes is not None
+    out_doc = _PdfOverlayDoc()
     for p in pages:
         part_idx = 0 if p.term == "short" else 1
-        tmp = pymupdf.open()
-        tmp.insert_pdf(tpl_doc, from_page=part_idx, to_page=part_idx)
+        tmp = _PdfOverlayDoc(tpl_bytes, page_indices=[part_idx])
         header, boxes, row_specs, total_specs = get_f8949_specs(part_idx)
 
         _draw_text(tmp, header["name"], names)
@@ -1337,10 +1430,8 @@ def _fill_form_8949(tpl_doc: pymupdf.Document, inp: TaxReturnInput) -> pymupdf.D
             _draw_text(tmp, total_specs["g"], amt(p.total_adjustment))
         _draw_text(tmp, total_specs["h"], amt(p.total_gain_or_loss, z=True))
 
-        out_doc.insert_pdf(tmp)
-        tmp.close()
+        out_doc.append_doc(tmp)
 
-    tpl_doc.close()
     return out_doc
 
 
@@ -1364,9 +1455,9 @@ def _fill_doc_for_kind(
     kind: FormKind,
     inp: TaxReturnInput,
     res: Form1040Result,
-) -> pymupdf.Document:
+) -> _PdfOverlayDoc:
     tpl_path = _resolve_template_path(kind, inp.tax_year)
-    doc = pymupdf.open(stream=_read_template_bytes(str(tpl_path)), filetype="pdf")
+    doc = _PdfOverlayDoc(_read_template_bytes(str(tpl_path)))
     if kind == "1040":
         _fill_form_1040(doc, inp, res)
     elif kind == "schedule_a":
@@ -1417,17 +1508,11 @@ def generate_form_pdf(
     """Fill a single official 2026 IRS PDF template and save to output_path."""
     calc = res if res is not None else calculate_return(inp)
     doc = _fill_doc_for_kind(kind, inp, calc)
-    if hasattr(doc, "bake"):
-        doc.bake()
+    writer = pypdf.PdfWriter()
+    doc.write_to_writer(writer)
     output_path.parent.mkdir(parents=True, exist_ok=True)
-    doc.save(
-        output_path,
-        garbage=4,
-        deflate=True,
-        deflate_images=True,
-        deflate_fonts=True,
-    )
-    doc.close()
+    with output_path.open("wb") as fh:
+        writer.write(fh)
     return output_path
 
 
@@ -1439,14 +1524,11 @@ def generate_all_packet_pdf(
 ) -> Path:
     """Generate a combined 2026 Federal Tax Return PDF in IRS Attachment Sequence order."""
     calc = res if res is not None else calculate_return(inp)
-    packet = pymupdf.open()
+    writer = pypdf.PdfWriter()
 
     def _append(kind: FormKind) -> None:
         sub = _fill_doc_for_kind(kind, inp, calc)
-        if hasattr(sub, "bake"):
-            sub.bake()
-        packet.insert_pdf(sub)
-        sub.close()
+        sub.write_to_writer(writer)
 
     _append("1040")
 
@@ -1503,12 +1585,6 @@ def generate_all_packet_pdf(
         _append("8962")
 
     output_path.parent.mkdir(parents=True, exist_ok=True)
-    packet.save(
-        output_path,
-        garbage=4,
-        deflate=True,
-        deflate_images=True,
-        deflate_fonts=True,
-    )
-    packet.close()
+    with output_path.open("wb") as fh:
+        writer.write(fh)
     return output_path

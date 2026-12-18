@@ -76,16 +76,37 @@
       .replace(/'/g, "&#39;");
   }
 
-  function showToast(msg) {
+  function showToast(msg, actionOpt = null) {
     const el = document.getElementById("toast");
     if (!el) return;
+    const msgEl = document.getElementById("toastMsg");
+    const actBtn = document.getElementById("toastActionBtn");
     if (toastTimer) clearTimeout(toastTimer);
-    el.textContent = msg;
+    if (msgEl) msgEl.textContent = msg;
+    else el.textContent = msg;
+    if (actBtn) {
+      if (actionOpt && actionOpt.label && typeof actionOpt.onClick === "function") {
+        actBtn.textContent = actionOpt.label;
+        actBtn.onclick = () => {
+          el.classList.add("hidden");
+          if (toastTimer) {
+            clearTimeout(toastTimer);
+            toastTimer = null;
+          }
+          actionOpt.onClick();
+        };
+        actBtn.classList.remove("hidden");
+      } else {
+        actBtn.classList.add("hidden");
+        actBtn.onclick = null;
+      }
+    }
     el.classList.remove("hidden");
+    const ms = (actionOpt && Number(actionOpt.durationMs)) || 3200;
     toastTimer = setTimeout(() => {
       el.classList.add("hidden");
       toastTimer = null;
-    }, 3200);
+    }, ms);
   }
 
   async function copyTextReliable(text) {
@@ -2969,7 +2990,7 @@
       if (typeof window.syncTextoDocxForProfile === "function") window.syncTextoDocxForProfile();
     };
 
-    // 7) TextoDocx — Original Structured Document Studio (Per-Profile, ES/EN Spellcheck, .docx/.pdf + Vault)
+    // 7) TextoDocx — Upgraded Structured Document Studio (Per-Profile, Offline ES/EN Hunspell Zigzag, Side-Text Images, Open .docx, Recents, PDF Viewer + Vault)
     const floatingTextoDocxWin = document.getElementById("floatingTextoDocxWin");
     const tdxRailEl = document.getElementById("tdxRail");
     const tdxBlocksEl = document.getElementById("tdxBlocks");
@@ -2987,18 +3008,22 @@
     const tdxZoomLbl = document.getElementById("tdxZoomLbl");
     const tdxSpellCountEl = document.getElementById("tdxSpellCount");
     const tdxSpellToggleBtn = document.getElementById("btnTdxSpellToggle");
-    const tdxSpellPopover = document.getElementById("tdxSpellPopover");
-    const tdxSpellListEl = document.getElementById("tdxSpellList");
+    const tdxSpellOverlayEl = document.getElementById("tdxSpellOverlay");
+    const tdxSpellHoverCard = document.getElementById("tdxSpellHoverCard");
     const tdxImagePicker = document.getElementById("tdxImagePicker");
+    const tdxRecentsPopover = document.getElementById("tdxRecentsPopover");
+    const tdxRecentsBtn = document.getElementById("btnTdxRecentsToggle");
+    const tdxRecentsListEl = document.getElementById("tdxRecentsList");
     makeToolDraggable(floatingTextoDocxWin, document.getElementById("floatingTextoDocxHeader"));
 
     const newTdxBlock = (type = "paragraph") => {
       const id = `blk_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
       if (type === "table") {
-        return { id, type: "table", align: "left", rows: [["Concepto", "Detalle", "Monto"], ["", "", ""]] };
+        const hdr = state.lang === "en" ? ["Item", "Details", "Amount"] : ["Concepto", "Detalle", "Monto"];
+        return { id, type: "table", align: "left", rows: [hdr, ["", "", ""]] };
       }
       if (type === "image") {
-        return { id, type: "image", align: "center", src: "", alt: "Image", widthPct: 65 };
+        return { id, type: "image", align: "center", textAlign: "left", src: "", alt: "Image", widthPct: 65, content: "" };
       }
       if (type === "ul" || type === "ol") {
         return { id, type, align: "left", items: [""] };
@@ -3019,6 +3044,10 @@
     let tdxDoc = defaultTdxDoc();
     let tdxActiveBlockId = tdxDoc.blocks[0].id;
     let tdxZoom = 1.0;
+    let tdxCurrentPath = "";
+    let tdxDirty = false;
+    let tdxLastPdfPath = "";
+    let tdxRecents = [];
     let tdxSavedRange = null;
     let tdxOnSaveCallbacks = [];
     let tdxUndoStack = [];
@@ -3026,6 +3055,18 @@
     let tdxLastSnapJson = JSON.stringify(tdxDoc);
     let tdxSnapDebounce = null;
     const getTdxKey = () => `taxprep_textodocx_${state.activeReturnId || "default"}`;
+
+    const updateTdxDocBadge = () => {
+      const nameEl = document.getElementById("tdxActiveDocName");
+      const badgeEl = document.getElementById("tdxDocBadge");
+      const dotEl = document.getElementById("tdxUnsavedDot");
+      const displayName = tdxCurrentPath
+        ? tdxCurrentPath.split(/[\\/]/).pop()
+        : (tdxDoc.title ? `${tdxDoc.title}.docx` : t("tdxUntitledDoc"));
+      if (nameEl) nameEl.textContent = displayName;
+      if (badgeEl) badgeEl.title = tdxCurrentPath || displayName;
+      if (dotEl) dotEl.classList.toggle("hidden", !tdxDirty);
+    };
 
     const updateTdxUndoButtons = () => {
       const uBtn = document.getElementById("btnTdxUndo");
@@ -3039,7 +3080,7 @@
         const curJson = JSON.stringify(tdxDoc);
         if (curJson === tdxLastSnapJson) return;
         tdxUndoStack.push(tdxLastSnapJson);
-        if (tdxUndoStack.length > 50) tdxUndoStack.shift();
+        if (tdxUndoStack.length > 60) tdxUndoStack.shift();
         tdxRedoStack = [];
         tdxLastSnapJson = curJson;
         updateTdxUndoButtons();
@@ -3054,7 +3095,7 @@
         tdxSnapDebounce = setTimeout(() => {
           tdxSnapDebounce = null;
           commitSnap();
-        }, 550);
+        }, 500);
       }
     };
 
@@ -3069,7 +3110,11 @@
       updateTdxUndoButtons();
     };
 
-    const saveTdxLocal = (debounceUndo = false) => {
+    const saveTdxLocal = (debounceUndo = false, markDirty = true) => {
+      if (markDirty) {
+        tdxDirty = true;
+        updateTdxDocBadge();
+      }
       recordTdxUndoSnapshot(!debounceUndo);
       persistToolStateEncrypted("textodocx", tdxDoc, debounceUndo ? 300 : 80, getTdxKey());
       tdxOnSaveCallbacks.forEach((cb) => {
@@ -3078,7 +3123,7 @@
     };
 
     const getBlockPlainText = (blk) => {
-      if (!blk || blk.type === "image") return "";
+      if (!blk) return "";
       if (blk.type === "table") return (blk.rows || []).flat().join(" ");
       if (blk.type === "ul" || blk.type === "ol") {
         const arr = Array.isArray(blk.items) ? blk.items : String(blk.content || "").split("\n");
@@ -3089,16 +3134,11 @@
 
     const isTdxDocBlank = () => {
       const blks = tdxDoc.blocks || [];
-      return (
-        blks.length === 1 &&
-        blks[0].type === "paragraph" &&
-        !getBlockPlainText(blks[0]).trim()
-      );
+      return blks.length === 1 && blks[0].type === "paragraph" && !getBlockPlainText(blks[0]).trim();
     };
 
     const syncTdxBlankPageState = () => {
-      const blank = isTdxDocBlank();
-      tdxCanvasEl?.classList.toggle("tdx-is-blank", blank);
+      tdxCanvasEl?.classList.toggle("tdx-is-blank", isTdxDocBlank());
     };
 
     const updateTdxStats = () => {
@@ -3114,12 +3154,247 @@
       const blank = isTdxDocBlank();
       const blk = (tdxDoc.blocks || []).find((b) => b.id === tdxActiveBlockId) || (tdxDoc.blocks || [])[0];
       const activeType = blk ? blk.type : "paragraph";
-      const activeAlign = (blk && blk.align) || "left";
+      const editingImgText =
+        blk &&
+        blk.type === "image" &&
+        document.activeElement &&
+        document.activeElement.closest &&
+        document.activeElement.closest(`[data-tdx-edit="${blk.id}"]`);
+      const activeAlign = editingImgText
+        ? blk.textAlign || "left"
+        : (blk && blk.align) || (activeType === "image" ? "center" : "left");
       floatingTextoDocxWin?.querySelectorAll("[data-tdx-style]").forEach((btn) => {
         btn.classList.toggle("active", !blank && btn.dataset.tdxStyle === activeType);
       });
       tdxToolbarEl?.querySelectorAll("[data-tdx-align-active]").forEach((btn) => {
         btn.classList.toggle("active", !blank && btn.dataset.tdxAlignActive === activeAlign);
+      });
+    };
+
+    let tdxSpellIssues = [];
+    let tdxSpellTimer = null;
+    let tdxSpellReqSeq = 0;
+    const tdxIgnoredWords = new Set();
+    const TDX_WORD_RE = /[A-Za-zÁÉÍÓÚÜÑáéíóúüñ]+(?:['’][A-Za-z]+)?/g;
+    let tdxSpellMarks = [];
+    let tdxSpellMarksByEditable = new Map();
+    let tdxActiveHoverMark = null;
+    let tdxHoverOpenTimer = null;
+    let tdxHoverCloseTimer = null;
+    let tdxSpellNavIdx = -1;
+    let tdxSpellRepositionRaf = null;
+
+    const setTdxHoveredWaveVisual = (mark, hovered) => {
+      if (!mark || !Array.isArray(mark.waveEls)) return;
+      mark.waveEls.forEach((el) => el.classList.toggle("is-hovered", Boolean(hovered)));
+    };
+
+    const hideTdxSpellHoverCard = () => {
+      if (tdxHoverOpenTimer) {
+        clearTimeout(tdxHoverOpenTimer);
+        tdxHoverOpenTimer = null;
+      }
+      if (tdxHoverCloseTimer) {
+        clearTimeout(tdxHoverCloseTimer);
+        tdxHoverCloseTimer = null;
+      }
+      if (tdxActiveHoverMark) {
+        setTdxHoveredWaveVisual(tdxActiveHoverMark, false);
+        tdxActiveHoverMark = null;
+      }
+      tdxSpellHoverCard?.classList.add("hidden");
+    };
+
+    const scheduleHideTdxSpellHoverCard = (delayMs = 240) => {
+      if (tdxHoverCloseTimer) clearTimeout(tdxHoverCloseTimer);
+      tdxHoverCloseTimer = setTimeout(() => {
+        tdxHoverCloseTimer = null;
+        hideTdxSpellHoverCard();
+      }, delayMs);
+    };
+
+    const getTdxMarkClientRects = (mark) => {
+      if (!mark || !mark.textNode || !mark.textNode.isConnected) return [];
+      const data = mark.textNode.data || "";
+      if (mark.endOffset > data.length || data.slice(mark.startOffset, mark.endOffset) !== mark.word) {
+        return [];
+      }
+      try {
+        const range = document.createRange();
+        range.setStart(mark.textNode, mark.startOffset);
+        range.setEnd(mark.textNode, mark.endOffset);
+        return Array.from(range.getClientRects()).filter((r) => r.width > 0.5 && r.height > 0.5);
+      } catch (_) {
+        return [];
+      }
+    };
+
+    const showTdxSpellHoverCardForMark = (mark, anchorRect = null) => {
+      if (!tdxSpellHoverCard || !mark) return;
+      if (tdxHoverCloseTimer) {
+        clearTimeout(tdxHoverCloseTimer);
+        tdxHoverCloseTimer = null;
+      }
+      if (tdxActiveHoverMark && tdxActiveHoverMark !== mark) {
+        setTdxHoveredWaveVisual(tdxActiveHoverMark, false);
+      }
+      tdxActiveHoverMark = mark;
+      setTdxHoveredWaveVisual(mark, true);
+
+      const rects = anchorRect ? [anchorRect] : getTdxMarkClientRects(mark);
+      if (!rects.length) {
+        hideTdxSpellHoverCard();
+        return;
+      }
+      const targetRect = rects[0];
+      const iss = mark.issue || {};
+      const sugs = Array.isArray(iss.suggestions) ? iss.suggestions : [];
+      const langTag = tdxDoc.lang === "en" ? "EN" : "ES";
+      const sugsHtml = sugs.length
+        ? sugs
+            .map(
+              (s, idx) =>
+                `<button type="button" class="tdx-spell-sug-btn ${idx === 0 ? "is-primary" : ""}" data-tdx-hover-rep="${escHtml(s)}">${escHtml(s)}</button>`
+            )
+            .join("")
+        : `<span class="muted-sm" style="font-size:11.5px">${escHtml(t("tdxSpellNoSug"))}</span>`;
+
+      tdxSpellHoverCard.innerHTML = `
+        <div class="tdx-spell-hover-head">
+          <span class="tdx-spell-hover-word">${escHtml(mark.word)}</span>
+          <span class="tdx-spell-hover-lang">${langTag}</span>
+        </div>
+        <div class="tdx-spell-hover-sugs">${sugsHtml}</div>
+        <div class="tdx-spell-hover-foot">
+          <button type="button" class="tdx-spell-ignore-btn" data-tdx-hover-ignore="${escHtml(mark.word)}">${escHtml(t("tdxSpellIgnoreBtn"))}</button>
+        </div>
+      `;
+      tdxSpellHoverCard.classList.remove("hidden");
+
+      const cardW = tdxSpellHoverCard.offsetWidth || 220;
+      const cardH = tdxSpellHoverCard.offsetHeight || 86;
+      const margin = 10;
+      let left = targetRect.left;
+      if (left + cardW > window.innerWidth - margin) left = window.innerWidth - cardW - margin;
+      left = Math.max(margin, left);
+
+      let top = targetRect.bottom + 6;
+      if (top + cardH > window.innerHeight - margin) {
+        const above = targetRect.top - cardH - 6;
+        if (above >= margin) top = above;
+      }
+      tdxSpellHoverCard.style.left = `${Math.round(left)}px`;
+      tdxSpellHoverCard.style.top = `${Math.round(top)}px`;
+    };
+
+    const renderTdxSpellUnderlines = () => {
+      const issues = tdxSpellIssues || [];
+      if (tdxSpellCountEl) tdxSpellCountEl.textContent = String(issues.length);
+      if (tdxSpellToggleBtn) tdxSpellToggleBtn.classList.toggle("has-issues", issues.length > 0);
+      if (!tdxSpellOverlayEl || !tdxCanvasEl || !tdxBlocksEl) return;
+
+      tdxSpellOverlayEl.innerHTML = "";
+      tdxSpellMarks = [];
+      tdxSpellMarksByEditable = new Map();
+
+      if (!issues.length || floatingTextoDocxWin?.classList.contains("hidden")) {
+        hideTdxSpellHoverCard();
+        tdxSpellNavIdx = -1;
+        return;
+      }
+
+      const byBlock = new Map();
+      issues.forEach((iss) => {
+        if (!iss || !iss.blockId || !iss.word) return;
+        let wordMap = byBlock.get(iss.blockId);
+        if (!wordMap) {
+          wordMap = new Map();
+          byBlock.set(iss.blockId, wordMap);
+        }
+        wordMap.set(iss.word, iss);
+        wordMap.set(iss.word.replace(/\u2019/g, "'").toLowerCase(), iss);
+      });
+
+      const canvasRect = tdxCanvasEl.getBoundingClientRect();
+      if (canvasRect.width <= 0 || canvasRect.height <= 0) return;
+      const scaleX = tdxCanvasEl.offsetWidth > 0 ? canvasRect.width / tdxCanvasEl.offsetWidth : (tdxZoom || 1);
+      const scaleY = tdxCanvasEl.offsetHeight > 0 ? canvasRect.height / tdxCanvasEl.offsetHeight : (tdxZoom || 1);
+      const frag = document.createDocumentFragment();
+
+      byBlock.forEach((wordMap, blockId) => {
+        const blkEl = tdxBlocksEl.querySelector(`[data-tdx-block-id="${blockId}"]`);
+        if (!blkEl) return;
+        const editables = blkEl.querySelectorAll("[data-tdx-edit], [data-tdx-li], [data-tdx-cell]");
+        editables.forEach((ed) => {
+          const walker = document.createTreeWalker(ed, NodeFilter.SHOW_TEXT);
+          let node = walker.nextNode();
+          while (node) {
+            const txt = node.data || "";
+            if (txt.length >= 2) {
+              TDX_WORD_RE.lastIndex = 0;
+              let match;
+              while ((match = TDX_WORD_RE.exec(txt)) !== null) {
+                const tok = match[0];
+                const low = tok.replace(/\u2019/g, "'").toLowerCase();
+                const iss = wordMap.get(tok) || wordMap.get(low);
+                if (!iss) continue;
+                const startOffset = match.index;
+                const endOffset = startOffset + tok.length;
+                try {
+                  const range = document.createRange();
+                  range.setStart(node, startOffset);
+                  range.setEnd(node, endOffset);
+                  const rects = Array.from(range.getClientRects()).filter((r) => r.width > 0.5 && r.height > 0.5);
+                  if (!rects.length) continue;
+                  const waveEls = [];
+                  rects.forEach((r) => {
+                    const wave = document.createElement("span");
+                    wave.className = "tdx-spell-wave";
+                    const left = (r.left - canvasRect.left) / scaleX;
+                    const top = (r.bottom - canvasRect.top) / scaleY - 1.5;
+                    const width = r.width / scaleX;
+                    wave.style.left = `${left.toFixed(1)}px`;
+                    wave.style.top = `${top.toFixed(1)}px`;
+                    wave.style.width = `${width.toFixed(1)}px`;
+                    frag.appendChild(wave);
+                    waveEls.push(wave);
+                  });
+                  const mark = {
+                    issue: iss,
+                    blockId,
+                    editableEl: ed,
+                    textNode: node,
+                    startOffset,
+                    endOffset,
+                    word: tok,
+                    waveEls,
+                  };
+                  tdxSpellMarks.push(mark);
+                  let arr = tdxSpellMarksByEditable.get(ed);
+                  if (!arr) {
+                    arr = [];
+                    tdxSpellMarksByEditable.set(ed, arr);
+                  }
+                  arr.push(mark);
+                } catch (_) {}
+              }
+            }
+            node = walker.nextNode();
+          }
+        });
+      });
+
+      tdxSpellOverlayEl.appendChild(frag);
+      if (tdxActiveHoverMark && !tdxSpellMarks.some((m) => m.blockId === tdxActiveHoverMark.blockId && m.word === tdxActiveHoverMark.word)) {
+        hideTdxSpellHoverCard();
+      }
+    };
+
+    const scheduleRepositionTdxSpellUnderlines = () => {
+      if (tdxSpellRepositionRaf) cancelAnimationFrame(tdxSpellRepositionRaf);
+      tdxSpellRepositionRaf = requestAnimationFrame(() => {
+        tdxSpellRepositionRaf = null;
+        renderTdxSpellUnderlines();
       });
     };
 
@@ -3136,40 +3411,13 @@
       if (tdxFontSelect) tdxFontSelect.value = fam;
       if (tdxSizeSelect) tdxSizeSelect.value = String(szPt);
       if (tdxSpacingSelect) tdxSpacingSelect.value = tdxDoc.spacing || "normal";
-    };
-
-    let tdxSpellIssues = [];
-    let tdxSpellTimer = null;
-    let tdxSpellReqSeq = 0;
-    const tdxIgnoredWords = new Set();
-
-    const renderSpellIssuesList = () => {
-      const issues = tdxSpellIssues || [];
-      const fixAllBtn = document.getElementById("btnTdxFixAll");
-      const hasFixable = issues.some((i) => Array.isArray(i.suggestions) && i.suggestions.length > 0);
-      if (fixAllBtn) fixAllBtn.classList.toggle("hidden", !hasFixable);
-      if (tdxSpellCountEl) tdxSpellCountEl.textContent = String(issues.length);
-      if (tdxSpellToggleBtn) tdxSpellToggleBtn.classList.toggle("has-issues", issues.length > 0);
-      if (!tdxSpellListEl) return;
-      if (!issues.length) {
-        tdxSpellListEl.innerHTML = `<div class="muted-sm">${escHtml(t("tdxSpellCleanMsg"))}</div>`;
-        return;
-      }
-      tdxSpellListEl.innerHTML = issues
-        .map((iss, idx) => {
-          const sugs = Array.isArray(iss.suggestions) ? iss.suggestions : [];
-          const sugHtml = sugs.length
-            ? sugs.map((s, sIdx) => `<button type="button" class="${sIdx === 0 ? "btn-primary" : "tdx-mini-btn"}" style="${sIdx === 0 ? "padding:2px 8px; font-size:11px" : ""}" data-tdx-fix="${idx}" data-tdx-rep="${escHtml(s)}">${escHtml(s)}</button>`).join("")
-            : `<span class="muted-sm">${escHtml(t("tdxSpellNoSug"))}</span>`;
-          return `<div class="tdx-spell-row"><span><s style="color:var(--danger)">${escHtml(iss.word)}</s></span><span class="btn-row" style="gap:4px">${sugHtml}<button type="button" class="tdx-mini-btn" data-tdx-ignore="${escHtml(iss.word)}">${escHtml(t("tdxSpellIgnoreBtn"))}</button></span></div>`;
-        })
-        .join("");
+      if (tdxSpellIssues && tdxSpellIssues.length) scheduleRepositionTdxSpellUnderlines();
     };
 
     const runBackendSpellcheckNow = async () => {
       if (!window.pywebview || !window.pywebview.api || !window.pywebview.api.spellcheck_textodocx) {
         tdxSpellIssues = [];
-        renderSpellIssuesList();
+        renderTdxSpellUnderlines();
         return;
       }
       const seq = ++tdxSpellReqSeq;
@@ -3181,11 +3429,11 @@
         );
         if (seq !== tdxSpellReqSeq) return;
         tdxSpellIssues = (res && Array.isArray(res.issues)) ? res.issues : [];
-        renderSpellIssuesList();
+        renderTdxSpellUnderlines();
       } catch (_) {
         if (seq !== tdxSpellReqSeq) return;
         tdxSpellIssues = [];
-        renderSpellIssuesList();
+        renderTdxSpellUnderlines();
       }
     };
 
@@ -3200,7 +3448,7 @@
         tdxSpellTimer = setTimeout(() => {
           tdxSpellTimer = null;
           runBackendSpellcheckNow();
-        }, 420);
+        }, 360);
       }
     };
 
@@ -3267,7 +3515,7 @@
                       `<tr>${row
                         .map(
                           (cell, cIdx) =>
-                            `<td contenteditable="true" lang="${langAttr}" spellcheck="true" data-tdx-cell="${rIdx}:${cIdx}">${escHtml(cell)}</td>`
+                            `<td contenteditable="true" lang="${langAttr}" spellcheck="false" data-tdx-cell="${rIdx}:${cIdx}">${escHtml(cell)}</td>`
                         )
                         .join("")}</tr>`
                   )
@@ -3281,10 +3529,39 @@
               </div>
             `;
           } else if (blk.type === "image") {
-            const wPct = Number(blk.widthPct || 65);
-            innerHtml = blk.src
-              ? `<div class="tdx-img-wrap" style="text-align:${blk.align || "center"}"><img src="${blk.src}" alt="${escHtml(blk.alt || "Image")}" class="tdx-img-preview" style="width:${wPct}%" draggable="false" /></div>`
-              : `<div style="text-align:center; padding:12px 0"><button type="button" class="btn-secondary" style="font-size:12px; padding:6px 12px" data-tdx-pickimg="${blk.id}">🖼 ${escHtml(t("tdxBlkImg"))}</button></div>`;
+            const imgAlign = ["left", "center", "right"].includes(blk.align) ? blk.align : "center";
+            const isWrapped = imgAlign === "left" || imgAlign === "right";
+            const maxW = isWrapped ? 75 : 100;
+            const wPct = Math.max(20, Math.min(maxW, Number(blk.widthPct || (isWrapped ? 42 : 65))));
+            const txtAlign = blk.textAlign || "left";
+            const figureHtml = `
+              <div class="tdx-img-figure" data-tdx-imgfig="${blk.id}" style="width:${wPct}%">
+                <img src="${blk.src}" alt="${escHtml(blk.alt || "Image")}" class="tdx-img-preview" draggable="false" />
+                <span class="tdx-img-resizer" data-tdx-resize="${blk.id}" title="${escHtml(t("tdxTipImgResize"))}"></span>
+                <span class="tdx-img-size-badge">${Math.round(wPct)}%</span>
+              </div>
+            `;
+            if (!blk.src) {
+              innerHtml = `<div style="text-align:center; padding:12px 0"><button type="button" class="btn-secondary" style="font-size:12px; padding:6px 12px" data-tdx-pickimg="${blk.id}">🖼 ${escHtml(t("tdxBlkImg"))}</button></div>`;
+            } else if (isWrapped) {
+              const ph = imgAlign === "left" ? t("tdxPlaceholderImgRight") : t("tdxPlaceholderImgLeft");
+              innerHtml = `
+                <div class="tdx-img-flow tdx-img-${imgAlign}" data-tdx-imgflow="${blk.id}">
+                  ${figureHtml}
+                  <div class="tdx-editable tdx-img-side-text" contenteditable="true" lang="${langAttr}" spellcheck="false" data-btype="image-text" data-tdx-edit="${blk.id}" data-placeholder="${escHtml(ph)}" style="text-align:${txtAlign}">${blk.content || ""}</div>
+                </div>
+              `;
+            } else {
+              const hasText = Boolean(String(blk.content || "").replace(/<[^>]+>/g, "").trim());
+              innerHtml = `
+                <div class="tdx-img-wrap tdx-img-center">${figureHtml}</div>
+                ${
+                  hasText
+                    ? `<div class="tdx-editable tdx-img-caption-text" contenteditable="true" lang="${langAttr}" spellcheck="false" data-btype="image-text" data-tdx-edit="${blk.id}" data-placeholder="${escHtml(t("tdxPlaceholderImgBelow"))}" style="text-align:${txtAlign}">${blk.content || ""}</div>`
+                    : ""
+                }
+              `;
+            }
           } else if (blk.type === "ul" || blk.type === "ol") {
             if (!Array.isArray(blk.items)) {
               const split = String(blk.content || "").replace(/<br\s*\/?>/gi, "\n").replace(/<[^>]+>/g, "").split("\n");
@@ -3296,35 +3573,71 @@
                 ${blk.items
                   .map(
                     (it, liIdx) =>
-                      `<li contenteditable="true" lang="${langAttr}" spellcheck="true" data-tdx-li="${liIdx}" data-placeholder="${escHtml(t("tdxPlaceholderList"))}">${it || ""}</li>`
+                      `<li contenteditable="true" lang="${langAttr}" spellcheck="false" data-tdx-li="${liIdx}" data-placeholder="${escHtml(t("tdxPlaceholderList"))}">${it || ""}</li>`
                   )
                   .join("")}
               </${tag}>
             `;
           } else {
-            innerHtml = `<div class="tdx-editable" contenteditable="true" lang="${langAttr}" spellcheck="true" data-btype="${blk.type}" data-tdx-edit="${blk.id}" data-placeholder="${escHtml(placeholderForType(blk.type))}" style="text-align:${blk.align || "left"}">${blk.content || ""}</div>`;
+            innerHtml = `<div class="tdx-editable" contenteditable="true" lang="${langAttr}" spellcheck="false" data-btype="${blk.type}" data-tdx-edit="${blk.id}" data-placeholder="${escHtml(placeholderForType(blk.type))}" style="text-align:${blk.align || "left"}">${blk.content || ""}</div>`;
           }
 
           let imgPillHtml = "";
           if (blk.type === "image") {
-            const curW = Number(blk.widthPct || 65);
+            const imgAlign = ["left", "center", "right"].includes(blk.align) ? blk.align : "center";
+            const isWrapped = imgAlign === "left" || imgAlign === "right";
+            const curW = Number(blk.widthPct || (isWrapped ? 42 : 65));
+            const sVal = isWrapped ? 28 : 35;
+            const mVal = isWrapped ? 42 : 65;
+            const lVal = isWrapped ? 58 : 100;
+            const isS = curW <= (isWrapped ? 34 : 45);
+            const isM = !isS && curW < (isWrapped ? 52 : 85);
+            const isL = curW >= (isWrapped ? 52 : 85);
             imgPillHtml = `
-              <button type="button" class="tdx-edge-btn ${curW <= 45 ? "active" : ""}" data-tdx-imgsize="35" data-id="${blk.id}" title="${escHtml(t("tdxTipImgSmall"))}">${escHtml(t("tdxImgSizeS"))}</button>
-              <button type="button" class="tdx-edge-btn ${curW > 45 && curW < 85 ? "active" : ""}" data-tdx-imgsize="65" data-id="${blk.id}" title="${escHtml(t("tdxTipImgMedium"))}">${escHtml(t("tdxImgSizeM"))}</button>
-              <button type="button" class="tdx-edge-btn ${curW >= 85 ? "active" : ""}" data-tdx-imgsize="100" data-id="${blk.id}" title="${escHtml(t("tdxTipImgLarge"))}">${escHtml(t("tdxImgSizeL"))}</button>
-              <button type="button" class="tdx-edge-btn" data-tdx-pickimg="${blk.id}" title="${escHtml(t("tdxTipImgChange"))}">🖼</button>
-              <span class="tdx-edge-sep"></span>
+              <div class="tdx-actions-divider"></div>
+              <div class="tdx-actions-row">
+                <button type="button" class="tdx-edge-btn ${imgAlign === "left" ? "active" : ""}" data-tdx-imgalign="left" data-id="${blk.id}" aria-pressed="${imgAlign === "left"}" title="${escHtml(t("tdxTipImgAlignLeft"))}">
+                  <svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true">
+                    <rect x="1.5" y="2.5" width="5.5" height="6" rx="1" fill="currentColor" stroke="none"></rect>
+                    <line x1="9.5" y1="3.5" x2="14.5" y2="3.5"></line>
+                    <line x1="9.5" y1="7" x2="14.5" y2="7"></line>
+                    <line x1="1.5" y1="12" x2="14.5" y2="12"></line>
+                  </svg>
+                </button>
+                <button type="button" class="tdx-edge-btn ${imgAlign === "center" ? "active" : ""}" data-tdx-imgalign="center" data-id="${blk.id}" aria-pressed="${imgAlign === "center"}" title="${escHtml(t("tdxTipImgAlignCenter"))}">
+                  <svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true">
+                    <rect x="4" y="2.5" width="8" height="6" rx="1" fill="currentColor" stroke="none"></rect>
+                    <line x1="2" y1="12" x2="14" y2="12"></line>
+                  </svg>
+                </button>
+                <button type="button" class="tdx-edge-btn ${imgAlign === "right" ? "active" : ""}" data-tdx-imgalign="right" data-id="${blk.id}" aria-pressed="${imgAlign === "right"}" title="${escHtml(t("tdxTipImgAlignRight"))}">
+                  <svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true">
+                    <rect x="9" y="2.5" width="5.5" height="6" rx="1" fill="currentColor" stroke="none"></rect>
+                    <line x1="1.5" y1="3.5" x2="6.5" y2="3.5"></line>
+                    <line x1="1.5" y1="7" x2="6.5" y2="7"></line>
+                    <line x1="1.5" y1="12" x2="14.5" y2="12"></line>
+                  </svg>
+                </button>
+              </div>
+              <div class="tdx-actions-row">
+                <button type="button" class="tdx-edge-btn ${isS ? "active" : ""}" data-tdx-imgsize="${sVal}" data-id="${blk.id}" title="${escHtml(t("tdxTipImgSmall"))} (${sVal}%)">${escHtml(t("tdxImgSizeS"))}</button>
+                <button type="button" class="tdx-edge-btn ${isM ? "active" : ""}" data-tdx-imgsize="${mVal}" data-id="${blk.id}" title="${escHtml(t("tdxTipImgMedium"))} (${mVal}%)">${escHtml(t("tdxImgSizeM"))}</button>
+                <button type="button" class="tdx-edge-btn ${isL ? "active" : ""}" data-tdx-imgsize="${lVal}" data-id="${blk.id}" title="${escHtml(t("tdxTipImgLarge"))} (${lVal}%)">${escHtml(t("tdxImgSizeL"))}</button>
+                <button type="button" class="tdx-edge-btn" data-tdx-pickimg="${blk.id}" title="${escHtml(t("tdxTipImgChange"))}">🖼</button>
+              </div>
             `;
           }
 
           return `
             <div class="tdx-block ${activeCls}" data-tdx-block-id="${blk.id}" data-tdx-idx="${idx}" data-blk-kind="${blk.type}">
-              <div class="tdx-block-actions">
+              <div class="tdx-block-actions ${blk.type === "image" ? "tdx-block-actions-img" : ""}">
+                <div class="tdx-actions-row">
+                  <span role="button" tabindex="0" draggable="true" class="tdx-edge-btn tdx-drag-grip" data-tdx-grip="${idx}" title="${escHtml(t("tdxTipDragBlock"))}">⋮⋮</span>
+                  <button type="button" class="tdx-edge-btn" data-tdx-move="up" data-idx="${idx}" title="${escHtml(t("tdxTipMoveUp"))}">↑</button>
+                  <button type="button" class="tdx-edge-btn" data-tdx-move="down" data-idx="${idx}" title="${escHtml(t("tdxTipMoveDown"))}">↓</button>
+                  <button type="button" class="tdx-edge-btn tdx-del-btn" data-tdx-del="${idx}" title="${escHtml(t("tdxTipDeleteBlock"))}">✕</button>
+                </div>
                 ${imgPillHtml}
-                <span role="button" tabindex="0" draggable="true" class="tdx-edge-btn tdx-drag-grip" data-tdx-grip="${idx}" title="${escHtml(t("tdxTipDragBlock"))}">⋮⋮</span>
-                <button type="button" class="tdx-edge-btn" data-tdx-move="up" data-idx="${idx}" title="${escHtml(t("tdxTipMoveUp"))}">↑</button>
-                <button type="button" class="tdx-edge-btn" data-tdx-move="down" data-idx="${idx}" title="${escHtml(t("tdxTipMoveDown"))}">↓</button>
-                <button type="button" class="tdx-edge-btn tdx-del-btn" data-tdx-del="${idx}" title="${escHtml(t("tdxTipDeleteBlock"))}">✕</button>
               </div>
               ${innerHtml}
             </div>
@@ -3333,10 +3646,36 @@
         .join("");
 
       renderTdxOutline();
+      hideTdxSpellHoverCard();
+      if (tdxSpellIssues && tdxSpellIssues.length) scheduleRepositionTdxSpellUnderlines();
+      else renderTdxSpellUnderlines();
       updateSpellUI();
       updateTdxStats();
       updateTdxToolbarState();
+      updateTdxDocBadge();
       if (focusId) focusTdxBlock(focusId, focusLi);
+    };
+
+    const loadTdxDocModel = (loadedDoc, filePath = "", markDirty = false) => {
+      tdxDoc = {
+        id: (loadedDoc && loadedDoc.id) || `tdx_${Date.now()}`,
+        title: String((loadedDoc && loadedDoc.title) || ""),
+        lang: loadedDoc && loadedDoc.lang === "en" ? "en" : "es",
+        spacing: (loadedDoc && loadedDoc.spacing) || "normal",
+        fontFamily: (loadedDoc && loadedDoc.fontFamily) || "Arial",
+        fontSize: Number((loadedDoc && loadedDoc.fontSize) || 11),
+        blocks:
+          loadedDoc && Array.isArray(loadedDoc.blocks) && loadedDoc.blocks.length
+            ? loadedDoc.blocks
+            : [newTdxBlock("paragraph")],
+      };
+      tdxActiveBlockId = tdxDoc.blocks[0].id;
+      tdxCurrentPath = String(filePath || "");
+      tdxDirty = Boolean(markDirty);
+      tdxIgnoredWords.clear();
+      resetTdxUndoHistory();
+      saveTdxLocal(false, markDirty);
+      renderTdxBlocks(tdxActiveBlockId);
     };
 
     const loadTextoDocxForProfile = () => {
@@ -3353,6 +3692,8 @@
             blocks: parsed.blocks,
           };
           tdxActiveBlockId = tdxDoc.blocks[0].id;
+          tdxCurrentPath = "";
+          tdxDirty = false;
           resetTdxUndoHistory();
           renderTdxBlocks();
           return;
@@ -3360,6 +3701,8 @@
       } catch (_) {}
       tdxDoc = defaultTdxDoc();
       tdxActiveBlockId = tdxDoc.blocks[0].id;
+      tdxCurrentPath = "";
+      tdxDirty = false;
       resetTdxUndoHistory();
       renderTdxBlocks();
     };
@@ -3377,38 +3720,282 @@
       applyTdxPageTypography();
     };
 
+    // Recents Popover inside TextoDocx Header
+    const closeTdxRecentsPopover = () => {
+      tdxRecentsPopover?.classList.add("hidden");
+      tdxRecentsBtn?.setAttribute("aria-expanded", "false");
+    };
+    const renderTdxRecentsList = () => {
+      if (!tdxRecentsListEl) return;
+      const list = tdxRecents || [];
+      if (!list.length) {
+        tdxRecentsListEl.innerHTML = `<div class="muted-sm" style="padding:10px 4px; text-align:center">${escHtml(t("tdxRecentsEmpty"))}</div>`;
+        return;
+      }
+      tdxRecentsListEl.innerHTML = list
+        .map(
+          (item) => `
+            <div class="tdx-recent-row">
+              <button type="button" class="tdx-recent-open" data-tdx-recent-open="${escHtml(item.path)}" title="${escHtml(item.path)}">
+                <span class="tdx-recent-title">📘 ${escHtml(item.name || item.title)}</span>
+                <span class="tdx-recent-meta">${escHtml(t("tdxRecentWordCount").replace("{n}", String(item.word_count || 0)))} • ${escHtml(item.path)}</span>
+              </button>
+              <button type="button" class="btn-ghost-sm" data-tdx-recent-del="${escHtml(item.path)}" title="${escHtml(t("tipClose"))}">✕</button>
+            </div>
+          `
+        )
+        .join("");
+    };
+    const refreshTdxRecents = async () => {
+      if (window.pywebview && window.pywebview.api && window.pywebview.api.list_textodocx_recents) {
+        try {
+          tdxRecents = (await window.pywebview.api.list_textodocx_recents()) || [];
+        } catch (_) {}
+      }
+      renderTdxRecentsList();
+    };
+    tdxRecentsBtn?.addEventListener("mousedown", (e) => e.stopPropagation());
+    tdxRecentsBtn?.addEventListener("click", async (e) => {
+      e.stopPropagation();
+      closeTdxSavePopover();
+      const willOpen = tdxRecentsPopover?.classList.contains("hidden");
+      if (willOpen) {
+        await refreshTdxRecents();
+        tdxRecentsPopover?.classList.remove("hidden");
+        tdxRecentsBtn.setAttribute("aria-expanded", "true");
+      } else {
+        closeTdxRecentsPopover();
+      }
+    });
+    document.getElementById("btnTdxCloseRecents")?.addEventListener("click", closeTdxRecentsPopover);
+    document.getElementById("btnTdxClearRecents")?.addEventListener("click", async () => {
+      if (window.pywebview && window.pywebview.api && window.pywebview.api.clear_textodocx_recents) {
+        tdxRecents = (await window.pywebview.api.clear_textodocx_recents()) || [];
+        renderTdxRecentsList();
+      }
+    });
+    tdxRecentsListEl?.addEventListener("click", async (e) => {
+      const delBtn = e.target.closest("[data-tdx-recent-del]");
+      if (delBtn) {
+        if (window.pywebview && window.pywebview.api && window.pywebview.api.remove_textodocx_recent) {
+          tdxRecents = (await window.pywebview.api.remove_textodocx_recent(delBtn.dataset.tdxRecentDel)) || [];
+          renderTdxRecentsList();
+        }
+        return;
+      }
+      const openBtn = e.target.closest("[data-tdx-recent-open]");
+      if (openBtn) {
+        const targetPath = openBtn.dataset.tdxRecentOpen;
+        closeTdxRecentsPopover();
+        await openTdxDocxByPath(targetPath);
+      }
+    });
+
+    // Open .docx from PC
+    const openTdxDocxByPath = async (filePath = "") => {
+      closeTdxSavePopover();
+      closeTdxRecentsPopover();
+      if (!window.pywebview || !window.pywebview.api || !window.pywebview.api.open_textodocx_docx) return;
+      try {
+        const res = await window.pywebview.api.open_textodocx_docx(filePath);
+        if (!res || res.cancelled) return;
+        if (res.ok && res.doc) {
+          tdxRecents = res.recents || tdxRecents;
+          loadTdxDocModel(res.doc, res.path || filePath, false);
+          renderTdxRecentsList();
+          showToast(t("tdxOpenedMsg").replace("{file}", res.filename || ""));
+        } else if (res.error === "file_not_found") {
+          showToast(t("tdxFileMissingMsg").replace("{path}", filePath));
+        } else {
+          showToast(t("tdxOpenErrMsg"));
+        }
+      } catch (err) {
+        showToast(String(err || t("tdxOpenErrMsg")));
+      }
+    };
+    document.getElementById("btnTdxOpenDocx")?.addEventListener("click", () => openTdxDocxByPath(""));
+
+    // Integrated Offline PDF Viewer Modal for TextoDocx (ONLY opens on click)
+    const tdxPdfModal = document.getElementById("tdxPdfViewerModal");
+    const tdxPdfTitleEl = document.getElementById("tdxPdfViewerTitle");
+    const tdxPdfPageInfoEl = document.getElementById("tdxPdfViewerPageInfo");
+    const tdxPdfZoomLblEl = document.getElementById("tdxPdfViewerZoomLbl");
+    const tdxPdfBodyEl = document.getElementById("tdxPdfViewerBody");
+    const tdxPdfImgEl = document.getElementById("tdxPdfViewerImg");
+    const tdxPdfLoadingEl = document.getElementById("tdxPdfViewerLoading");
+    const btnTdxPdfPrev = document.getElementById("btnTdxPdfPrev");
+    const btnTdxPdfNext = document.getElementById("btnTdxPdfNext");
+    const tdxPdfState = { path: "", filename: "", pageIndex: 0, pageCount: 1, zoom: 1.0, reqSeq: 0 };
+
+    const closeTdxPdfViewer = () => tdxPdfModal?.classList.add("hidden");
+    const updateTdxPdfChrome = () => {
+      if (tdxPdfTitleEl) tdxPdfTitleEl.textContent = tdxPdfState.filename || t("tdxPdfViewerTitle");
+      if (tdxPdfPageInfoEl) {
+        tdxPdfPageInfoEl.textContent = t("tdxPdfPageOf")
+          .replace("{cur}", String(tdxPdfState.pageIndex + 1))
+          .replace("{total}", String(tdxPdfState.pageCount));
+      }
+      if (tdxPdfZoomLblEl) tdxPdfZoomLblEl.textContent = `${Math.round(tdxPdfState.zoom * 100)}%`;
+      if (btnTdxPdfPrev) btnTdxPdfPrev.disabled = tdxPdfState.pageIndex <= 0;
+      if (btnTdxPdfNext) btnTdxPdfNext.disabled = tdxPdfState.pageIndex >= tdxPdfState.pageCount - 1;
+    };
+    const applyTdxPdfResult = (res) => {
+      if (!res || !res.ok) {
+        showToast(res && res.error === "file_not_found" ? t("tdxFileMissingMsg").replace("{path}", res.path || "") : t("tdxPdfOpenErrMsg"));
+        return false;
+      }
+      tdxPdfState.path = res.path || tdxPdfState.path;
+      tdxPdfState.filename = res.filename || tdxPdfState.filename;
+      tdxPdfState.pageIndex = Number(res.page_index || 0);
+      tdxPdfState.pageCount = Math.max(1, Number(res.page_count || 1));
+      tdxLastPdfPath = tdxPdfState.path;
+      if (tdxPdfImgEl && res.image_src) {
+        tdxPdfImgEl.src = res.image_src;
+        tdxPdfImgEl.style.width = `${Math.round(760 * tdxPdfState.zoom)}px`;
+      }
+      updateTdxPdfChrome();
+      tdxPdfModal?.classList.remove("hidden");
+      if (tdxPdfBodyEl) tdxPdfBodyEl.scrollTop = 0;
+      return true;
+    };
+    const renderActiveTdxPdfPage = async () => {
+      if (!window.pywebview?.api?.render_textodocx_pdf_page_api || !tdxPdfState.path) return;
+      const seq = ++tdxPdfState.reqSeq;
+      tdxPdfLoadingEl?.classList.remove("hidden");
+      try {
+        const renderScale = Math.max(1.0, Math.min(2.6, 1.5 * tdxPdfState.zoom));
+        const res = await window.pywebview.api.render_textodocx_pdf_page_api(tdxPdfState.path, tdxPdfState.pageIndex, renderScale);
+        if (seq !== tdxPdfState.reqSeq) return;
+        applyTdxPdfResult(res);
+      } catch (_) {
+        if (seq === tdxPdfState.reqSeq) showToast(t("tdxPdfOpenErrMsg"));
+      } finally {
+        if (seq === tdxPdfState.reqSeq) tdxPdfLoadingEl?.classList.add("hidden");
+      }
+    };
+    const openTdxPdfViewerByPath = async (filePath) => {
+      closeTdxSavePopover();
+      closeTdxRecentsPopover();
+      if (!filePath) return;
+      tdxPdfState.path = filePath;
+      tdxPdfState.pageIndex = 0;
+      tdxPdfState.zoom = 1.0;
+      await renderActiveTdxPdfPage();
+    };
+    const openTdxPdfViewerDialog = async () => {
+      closeTdxSavePopover();
+      closeTdxRecentsPopover();
+      if (!window.pywebview?.api?.open_textodocx_pdf_dialog) return;
+      try {
+        const res = await window.pywebview.api.open_textodocx_pdf_dialog();
+        if (!res || res.cancelled) return;
+        tdxPdfState.zoom = 1.0;
+        applyTdxPdfResult(res);
+      } catch (_) {
+        showToast(t("tdxPdfOpenErrMsg"));
+      }
+    };
+    document.getElementById("btnTdxViewPdf")?.addEventListener("click", () => {
+      if (tdxLastPdfPath) openTdxPdfViewerByPath(tdxLastPdfPath);
+      else openTdxPdfViewerDialog();
+    });
+    document.getElementById("btnTdxPdfClose")?.addEventListener("click", closeTdxPdfViewer);
+    tdxPdfModal?.addEventListener("click", (e) => {
+      if (e.target === tdxPdfModal) closeTdxPdfViewer();
+    });
+    btnTdxPdfPrev?.addEventListener("click", () => {
+      if (tdxPdfState.pageIndex > 0) {
+        tdxPdfState.pageIndex -= 1;
+        renderActiveTdxPdfPage();
+      }
+    });
+    btnTdxPdfNext?.addEventListener("click", () => {
+      if (tdxPdfState.pageIndex < tdxPdfState.pageCount - 1) {
+        tdxPdfState.pageIndex += 1;
+        renderActiveTdxPdfPage();
+      }
+    });
+    document.getElementById("btnTdxPdfZoomOut")?.addEventListener("click", () => {
+      tdxPdfState.zoom = Math.max(0.6, Math.round((tdxPdfState.zoom - 0.15) * 100) / 100);
+      renderActiveTdxPdfPage();
+    });
+    document.getElementById("btnTdxPdfZoomIn")?.addEventListener("click", () => {
+      tdxPdfState.zoom = Math.min(2.0, Math.round((tdxPdfState.zoom + 0.15) * 100) / 100);
+      renderActiveTdxPdfPage();
+    });
+    document.getElementById("btnTdxPdfOpenOther")?.addEventListener("click", openTdxPdfViewerDialog);
+    document.getElementById("btnTdxPdfReveal")?.addEventListener("click", async () => {
+      if (window.pywebview?.api?.reveal_file_in_explorer && tdxPdfState.path) {
+        await window.pywebview.api.reveal_file_in_explorer(tdxPdfState.path);
+      }
+    });
+    document.getElementById("btnTdxPdfImportText")?.addEventListener("click", async () => {
+      if (!window.pywebview?.api?.import_textodocx_pdf_api || !tdxPdfState.path) return;
+      const doImport = async () => {
+        try {
+          const res = await window.pywebview.api.import_textodocx_pdf_api(tdxPdfState.path);
+          if (res && res.ok && res.doc) {
+            closeTdxPdfViewer();
+            loadTdxDocModel(res.doc, "", true);
+            showToast(t("tdxPdfImportedMsg").replace("{file}", res.filename || ".pdf"));
+          } else {
+            showToast(t("tdxPdfOpenErrMsg"));
+          }
+        } catch (_) {
+          showToast(t("tdxPdfOpenErrMsg"));
+        }
+      };
+      const hasContent = (tdxDoc.blocks || []).some((b) => Boolean(getBlockPlainText(b).trim()) || Boolean(b && b.src));
+      if (hasContent) {
+        openConfirmDeleteModal({
+          title: t("tdxPdfImportConfirmTitle"),
+          message: t("tdxPdfImportConfirmMsg"),
+          confirmLabel: t("tdxPdfImportConfirmBtn"),
+          onConfirm: doImport,
+        });
+      } else {
+        await doImport();
+      }
+    });
+
     document.getElementById("btnMenuOpenTextoDocx")?.addEventListener("click", () => {
       closeToolsMenu();
       loadTextoDocxForProfile();
+      refreshTdxRecents();
       floatingTextoDocxWin?.classList.remove("hidden", "minimized");
       bringToolToFront(floatingTextoDocxWin);
       requestAnimationFrame(() => {
         fitTdxZoomToDesk();
         focusTdxBlock(tdxActiveBlockId);
+        renderTdxSpellUnderlines();
       });
     });
     document.getElementById("btnTdxMinimize")?.addEventListener("click", () => {
       closeTdxSavePopover();
+      closeTdxRecentsPopover();
+      hideTdxSpellHoverCard();
       floatingTextoDocxWin?.classList.toggle("minimized");
     });
     document.getElementById("btnTdxFullscreen")?.addEventListener("click", () => {
       floatingTextoDocxWin?.classList.toggle("fullscreen");
-      requestAnimationFrame(fitTdxZoomToDesk);
+      requestAnimationFrame(() => {
+        fitTdxZoomToDesk();
+        scheduleRepositionTdxSpellUnderlines();
+      });
     });
     document.getElementById("btnTdxClose")?.addEventListener("click", () => {
       closeTdxSavePopover();
+      closeTdxRecentsPopover();
+      hideTdxSpellHoverCard();
       floatingTextoDocxWin?.classList.add("hidden");
     });
 
     document.getElementById("btnTdxNewDoc")?.addEventListener("click", () => {
       closeTdxSavePopover();
+      closeTdxRecentsPopover();
       const hasContent = (tdxDoc.blocks || []).some((b) => Boolean(getBlockPlainText(b).trim()) || Boolean(b && b.src));
       const resetNow = () => {
-        tdxDoc = defaultTdxDoc();
-        tdxActiveBlockId = tdxDoc.blocks[0].id;
-        resetTdxUndoHistory();
-        saveTdxLocal();
-        renderTdxBlocks(tdxActiveBlockId);
+        loadTdxDocModel(defaultTdxDoc(), "", false);
       };
       if (hasContent) {
         openConfirmDeleteModal({
@@ -3453,14 +4040,24 @@
         showToast(tdxDoc.lang === "en" ? t("tdxSpellLangChangedEn") : t("tdxSpellLangChangedEs"));
       });
     });
-    tdxSpellToggleBtn?.addEventListener("click", () => {
-      if (!tdxSpellPopover) return;
-      const willOpen = tdxSpellPopover.classList.contains("hidden");
-      tdxSpellPopover.classList.toggle("hidden");
-      if (willOpen) {
-        renderSpellIssuesList();
-        runBackendSpellcheckNow();
+
+    // Status bar badge: click to jump to the next red-underlined word and open its inline card
+    tdxSpellToggleBtn?.addEventListener("click", async () => {
+      if (!tdxSpellMarks.length) {
+        await runBackendSpellcheckNow();
       }
+      if (!tdxSpellMarks.length) {
+        showToast(t("tdxSpellCleanMsg"));
+        return;
+      }
+      tdxSpellNavIdx = (tdxSpellNavIdx + 1) % tdxSpellMarks.length;
+      const targetMark = tdxSpellMarks[tdxSpellNavIdx];
+      targetMark.editableEl?.scrollIntoView({ behavior: "smooth", block: "center" });
+      setTimeout(() => {
+        renderTdxSpellUnderlines();
+        const refreshed = tdxSpellMarks[Math.min(tdxSpellNavIdx, tdxSpellMarks.length - 1)] || targetMark;
+        if (refreshed) showTdxSpellHoverCardForMark(refreshed);
+      }, 180);
     });
 
     const performTdxUndo = () => {
@@ -3481,6 +4078,7 @@
         tdxLastSnapJson = prevJson;
         if (!tdxDoc.blocks || !tdxDoc.blocks.length) tdxDoc.blocks = [newTdxBlock("paragraph")];
         tdxActiveBlockId = tdxDoc.blocks[0].id;
+        tdxDirty = true;
         persistToolStateEncrypted("textodocx", tdxDoc, 80, getTdxKey());
         renderTdxBlocks(tdxActiveBlockId);
         updateTdxUndoButtons();
@@ -3496,6 +4094,7 @@
         tdxLastSnapJson = nextJson;
         if (!tdxDoc.blocks || !tdxDoc.blocks.length) tdxDoc.blocks = [newTdxBlock("paragraph")];
         tdxActiveBlockId = tdxDoc.blocks[0].id;
+        tdxDirty = true;
         persistToolStateEncrypted("textodocx", tdxDoc, 80, getTdxKey());
         renderTdxBlocks(tdxActiveBlockId);
         updateTdxUndoButtons();
@@ -3519,9 +4118,15 @@
           }
         } else if (k === "s") {
           e.preventDefault();
-          openTdxSavePopover();
+          if (e.shiftKey || !tdxCurrentPath) openTdxSavePopover();
+          else exportTdxDocx(false);
+        } else if (k === "o") {
+          e.preventDefault();
+          openTdxDocxByPath("");
         }
       } else if (e.key === "Escape") {
+        hideTdxSpellHoverCard();
+        closeTdxRecentsPopover();
         const sp = document.getElementById("tdxSavePopover");
         if (sp && !sp.classList.contains("hidden")) {
           e.stopPropagation();
@@ -3529,7 +4134,20 @@
         }
       }
     });
-    document.getElementById("btnTdxSpellClose")?.addEventListener("click", () => tdxSpellPopover?.classList.add("hidden"));
+
+    const syncTdxEditableBackToModel = (ed, blockId) => {
+      const blk = tdxDoc.blocks.find((b) => b.id === blockId);
+      if (!blk || !ed) return;
+      if (ed.hasAttribute("data-tdx-edit")) {
+        blk.content = ed.innerHTML;
+      } else if (ed.hasAttribute("data-tdx-li")) {
+        const idx = Number(ed.dataset.tdxLi);
+        if (Array.isArray(blk.items)) blk.items[idx] = ed.innerHTML;
+      } else if (ed.hasAttribute("data-tdx-cell")) {
+        const [r, c] = String(ed.dataset.tdxCell || "0:0").split(":").map(Number);
+        if (blk.rows && blk.rows[r]) blk.rows[r][c] = ed.textContent || "";
+      }
+    };
 
     const applyWordCorrectionInBlock = (blk, word, replacement) => {
       if (!blk || !word || !replacement) return;
@@ -3545,45 +4163,121 @@
       }
     };
 
-    document.getElementById("btnTdxFixAll")?.addEventListener("click", () => {
-      let fixedAny = false;
-      (tdxSpellIssues || []).forEach((iss) => {
-        const best = Array.isArray(iss.suggestions) && iss.suggestions[0];
-        if (!best) return;
-        const blk = tdxDoc.blocks.find((b) => b.id === iss.blockId);
-        if (blk) {
-          applyWordCorrectionInBlock(blk, iss.word, best);
-          fixedAny = true;
-        }
-      });
-      if (fixedAny) {
-        saveTdxLocal();
+    const applyTdxHoverCorrection = (mark, replacement) => {
+      if (!mark || !replacement) return;
+      const blk = tdxDoc.blocks.find((b) => b.id === mark.blockId);
+      if (!blk) return;
+      recordTdxUndoSnapshot(true);
+      const canPatchInPlace =
+        mark.textNode &&
+        mark.textNode.isConnected &&
+        (mark.textNode.data || "").slice(mark.startOffset, mark.endOffset) === mark.word;
+      hideTdxSpellHoverCard();
+      if (canPatchInPlace) {
+        mark.textNode.replaceData(mark.startOffset, mark.endOffset - mark.startOffset, replacement);
+        syncTdxEditableBackToModel(mark.editableEl, mark.blockId);
+        saveTdxLocal(false);
+        renderTdxOutline();
+        updateTdxStats();
+        runBackendSpellcheckNow();
+      } else {
+        applyWordCorrectionInBlock(blk, mark.word, replacement);
+        saveTdxLocal(false);
         renderTdxBlocks();
         updateSpellUI(true);
-        showToast(t("tdxSpellFixedAllMsg"));
       }
-    });
+    };
 
-    tdxSpellListEl?.addEventListener("click", (e) => {
-      const ignBtn = e.target.closest("[data-tdx-ignore]");
-      if (ignBtn) {
-        const w = String(ignBtn.dataset.tdxIgnore || "").trim().toLowerCase();
-        if (w) tdxIgnoredWords.add(w);
-        updateSpellUI(true);
+    // Hover detection over red-underlined misspelled words inside the page
+    tdxBlocksEl?.addEventListener("mousemove", (e) => {
+      if (!tdxSpellMarks.length) return;
+      const ed = e.target.closest("[data-tdx-edit], [data-tdx-li], [data-tdx-cell]");
+      const candidates = ed ? tdxSpellMarksByEditable.get(ed) : null;
+      if (!candidates || !candidates.length) {
+        if (tdxActiveHoverMark && !tdxHoverCloseTimer) scheduleHideTdxSpellHoverCard(220);
         return;
       }
-      const btn = e.target.closest("[data-tdx-fix]");
-      if (!btn) return;
-      const iss = tdxSpellIssues[Number(btn.dataset.tdxFix)];
-      const replacement = btn.dataset.tdxRep;
-      if (!iss || !replacement) return;
-      const blk = tdxDoc.blocks.find((b) => b.id === iss.blockId);
-      if (!blk) return;
-      applyWordCorrectionInBlock(blk, iss.word, replacement);
-      saveTdxLocal();
-      renderTdxBlocks();
-      updateSpellUI(true);
+      const mx = e.clientX;
+      const my = e.clientY;
+      let foundMark = null;
+      let foundRect = null;
+      for (let i = 0; i < candidates.length; i += 1) {
+        const m = candidates[i];
+        const rects = getTdxMarkClientRects(m);
+        for (let j = 0; j < rects.length; j += 1) {
+          const r = rects[j];
+          if (mx >= r.left - 2 && mx <= r.right + 2 && my >= r.top - 2 && my <= r.bottom + 5) {
+            foundMark = m;
+            foundRect = r;
+            break;
+          }
+        }
+        if (foundMark) break;
+      }
+      if (foundMark) {
+        if (tdxHoverCloseTimer) {
+          clearTimeout(tdxHoverCloseTimer);
+          tdxHoverCloseTimer = null;
+        }
+        if (tdxActiveHoverMark === foundMark) return;
+        if (tdxHoverOpenTimer) clearTimeout(tdxHoverOpenTimer);
+        const delay = tdxActiveHoverMark ? 0 : 90;
+        tdxHoverOpenTimer = setTimeout(() => {
+          tdxHoverOpenTimer = null;
+          showTdxSpellHoverCardForMark(foundMark, foundRect);
+        }, delay);
+      } else {
+        if (tdxHoverOpenTimer) {
+          clearTimeout(tdxHoverOpenTimer);
+          tdxHoverOpenTimer = null;
+        }
+        if (tdxActiveHoverMark && !tdxHoverCloseTimer) scheduleHideTdxSpellHoverCard(220);
+      }
     });
+    tdxBlocksEl?.addEventListener("mouseleave", () => {
+      if (tdxHoverOpenTimer) {
+        clearTimeout(tdxHoverOpenTimer);
+        tdxHoverOpenTimer = null;
+      }
+      if (tdxActiveHoverMark && !tdxHoverCloseTimer) scheduleHideTdxSpellHoverCard(240);
+    });
+    tdxSpellHoverCard?.addEventListener("mouseenter", () => {
+      if (tdxHoverCloseTimer) {
+        clearTimeout(tdxHoverCloseTimer);
+        tdxHoverCloseTimer = null;
+      }
+    });
+    tdxSpellHoverCard?.addEventListener("mouseleave", () => scheduleHideTdxSpellHoverCard(200));
+    tdxSpellHoverCard?.addEventListener("mousedown", (e) => e.preventDefault());
+    tdxSpellHoverCard?.addEventListener("click", (e) => {
+      const repBtn = e.target.closest("[data-tdx-hover-rep]");
+      if (repBtn && tdxActiveHoverMark) {
+        applyTdxHoverCorrection(tdxActiveHoverMark, repBtn.dataset.tdxHoverRep);
+        return;
+      }
+      const ignBtn = e.target.closest("[data-tdx-hover-ignore]");
+      if (ignBtn) {
+        const w = String(ignBtn.dataset.tdxHoverIgnore || "").trim().toLowerCase();
+        if (w) {
+          tdxIgnoredWords.add(w);
+          tdxSpellIssues = (tdxSpellIssues || []).filter(
+            (iss) => String(iss.word || "").replace(/\u2019/g, "'").toLowerCase() !== w
+          );
+          hideTdxSpellHoverCard();
+          renderTdxSpellUnderlines();
+          updateSpellUI(true);
+        }
+      }
+    });
+    tdxDeskEl?.addEventListener("scroll", () => {
+      if (tdxActiveHoverMark) hideTdxSpellHoverCard();
+    });
+    if (typeof ResizeObserver !== "undefined" && tdxBlocksEl) {
+      const tdxSpellRo = new ResizeObserver(() => {
+        if (tdxSpellIssues && tdxSpellIssues.length) scheduleRepositionTdxSpellUnderlines();
+      });
+      tdxSpellRo.observe(tdxBlocksEl);
+    }
 
     // Keep text selection alive when clicking toolbar buttons
     tdxToolbarEl?.addEventListener("mousedown", (e) => {
@@ -3605,6 +4299,22 @@
       renderTdxOutline();
       updateSpellUI();
       updateTdxStats();
+    };
+
+    const setTdxImageAlign = (blk, targetAlign) => {
+      if (!blk || blk.type !== "image") return;
+      const nextAlign = ["left", "center", "right"].includes(targetAlign) ? targetAlign : "center";
+      blk.align = nextAlign;
+      if (nextAlign === "left" || nextAlign === "right") {
+        if (Number(blk.widthPct || 65) > 58) blk.widthPct = 42;
+        if (blk.content === undefined) blk.content = "";
+        if (!blk.textAlign) blk.textAlign = "left";
+        saveTdxLocal();
+        renderTdxBlocks(blk.id);
+      } else {
+        saveTdxLocal();
+        renderTdxBlocks();
+      }
     };
 
     const applyTdxBlockStyle = (nextType) => {
@@ -3656,9 +4366,24 @@
       if (alignBtn) {
         const blk = tdxDoc.blocks.find((b) => b.id === tdxActiveBlockId);
         if (blk) {
-          blk.align = alignBtn.dataset.tdxAlignActive;
-          saveTdxLocal();
-          renderTdxBlocks(tdxActiveBlockId);
+          const val = alignBtn.dataset.tdxAlignActive;
+          if (blk.type === "image") {
+            const editingImgText =
+              document.activeElement &&
+              document.activeElement.closest &&
+              document.activeElement.closest(`[data-tdx-edit="${blk.id}"]`);
+            if (editingImgText) {
+              blk.textAlign = val;
+              saveTdxLocal();
+              renderTdxBlocks(blk.id);
+            } else if (["left", "center", "right"].includes(val)) {
+              setTdxImageAlign(blk, val);
+            }
+          } else {
+            blk.align = val;
+            saveTdxLocal();
+            renderTdxBlocks(tdxActiveBlockId);
+          }
         }
         return;
       }
@@ -3889,6 +4614,8 @@
     });
 
     tdxBlocksEl?.addEventListener("input", (e) => {
+      hideTdxSpellHoverCard();
+      if (tdxSpellIssues && tdxSpellIssues.length) scheduleRepositionTdxSpellUnderlines();
       const ed = e.target.closest("[data-tdx-edit]");
       if (ed) {
         const blk = tdxDoc.blocks.find((b) => b.id === ed.dataset.tdxEdit);
@@ -3992,6 +4719,13 @@
         updateTdxToolbarState();
       }
 
+      const imgAlignBtn = e.target.closest("[data-tdx-imgalign]");
+      if (imgAlignBtn) {
+        const blk = tdxDoc.blocks.find((b) => b.id === imgAlignBtn.dataset.id);
+        if (blk) setTdxImageAlign(blk, imgAlignBtn.dataset.tdxImgalign);
+        return;
+      }
+
       const imgSizeBtn = e.target.closest("[data-tdx-imgsize]");
       if (imgSizeBtn) {
         const blk = tdxDoc.blocks.find((b) => b.id === imgSizeBtn.dataset.id);
@@ -4000,6 +4734,21 @@
           saveTdxLocal();
           renderTdxBlocks();
         }
+        return;
+      }
+
+      const imgFlow = e.target.closest("[data-tdx-imgflow]");
+      if (imgFlow && !e.target.closest("[data-tdx-imgfig]") && !e.target.closest("[data-tdx-edit]") && !e.target.closest(".tdx-block-actions")) {
+        focusTdxBlock(imgFlow.dataset.tdxImgflow);
+        return;
+      }
+
+      const imgFig = e.target.closest("[data-tdx-imgfig]");
+      if (imgFig && !e.target.closest("[data-tdx-resize]")) {
+        if (document.activeElement && document.activeElement.closest && document.activeElement.closest("[data-tdx-edit]")) {
+          document.activeElement.blur();
+        }
+        updateTdxToolbarState();
         return;
       }
 
@@ -4060,6 +4809,69 @@
       }
     });
 
+    // Smooth Pointer Drag-to-Resize on Image Corner Handle
+    let tdxImgResizeState = null;
+    tdxBlocksEl?.addEventListener("pointerdown", (e) => {
+      const handle = e.target.closest("[data-tdx-resize]");
+      if (!handle) return;
+      e.preventDefault();
+      e.stopPropagation();
+      const blk = tdxDoc.blocks.find((b) => b.id === handle.dataset.tdxResize);
+      const fig = handle.closest(".tdx-img-figure");
+      const blkEl = handle.closest(".tdx-block");
+      if (!blk || !fig || !blkEl) return;
+
+      tdxActiveBlockId = blk.id;
+      tdxBlocksEl.querySelectorAll(".tdx-block.active").forEach((el) => el.classList.remove("active"));
+      blkEl.classList.add("active");
+
+      const imgAlign = ["left", "center", "right"].includes(blk.align) ? blk.align : "center";
+      const isWrapped = imgAlign === "left" || imgAlign === "right";
+      const maxW = isWrapped ? 75 : 100;
+      const startPct = Math.max(20, Math.min(maxW, Number(blk.widthPct || (isWrapped ? 42 : 65))));
+      const containerW = Math.max(240, blkEl.clientWidth - 12);
+      const dir = imgAlign === "right" ? -1 : imgAlign === "center" ? 2 : 1;
+
+      tdxImgResizeState = {
+        blk,
+        fig,
+        badge: fig.querySelector(".tdx-img-size-badge"),
+        startX: e.clientX,
+        startPct,
+        containerW,
+        dir,
+        maxW,
+        changed: false,
+      };
+      fig.classList.add("is-resizing");
+      try { handle.setPointerCapture(e.pointerId); } catch (_) {}
+    });
+    tdxBlocksEl?.addEventListener("pointermove", (e) => {
+      if (!tdxImgResizeState) return;
+      const zoom = tdxZoom || 1;
+      const dx = ((e.clientX - tdxImgResizeState.startX) / zoom) * tdxImgResizeState.dir;
+      const deltaPct = (dx / tdxImgResizeState.containerW) * 100;
+      const nextPct = Math.max(20, Math.min(tdxImgResizeState.maxW, Math.round(tdxImgResizeState.startPct + deltaPct)));
+      if (nextPct !== tdxImgResizeState.blk.widthPct) {
+        tdxImgResizeState.blk.widthPct = nextPct;
+        tdxImgResizeState.changed = true;
+      }
+      tdxImgResizeState.fig.style.width = `${nextPct}%`;
+      if (tdxImgResizeState.badge) tdxImgResizeState.badge.textContent = `${nextPct}%`;
+    });
+    const finishTdxImgResize = () => {
+      if (!tdxImgResizeState) return;
+      const st = tdxImgResizeState;
+      tdxImgResizeState = null;
+      st.fig.classList.remove("is-resizing");
+      if (st.changed) {
+        saveTdxLocal();
+        renderTdxBlocks();
+      }
+    };
+    tdxBlocksEl?.addEventListener("pointerup", finishTdxImgResize);
+    tdxBlocksEl?.addEventListener("pointercancel", finishTdxImgResize);
+
     window.refreshAllToolsI18n = (syncDocLang = false) => {
       renderCalcHistory();
       renderAdder();
@@ -4068,18 +4880,32 @@
       renderPendingTool();
       if (syncDocLang) {
         tdxDoc.lang = state.lang === "en" ? "en" : "es";
-        saveTdxLocal(true);
+        saveTdxLocal(true, false);
       }
       renderTdxBlocks();
-      renderSpellIssuesList();
+      renderTdxRecentsList();
       if (syncDocLang) updateSpellUI(true);
     };
 
-    const exportTdxDocx = async () => {
+    const exportTdxDocx = async (saveAs = true) => {
       if (!state.activeReturnId) return null;
       try {
-        const res = await window.pywebview.api.export_textodocx_docx(state.activeReturnId, tdxDoc, true);
-        if (res && !res.cancelled) showToast(t("tdxExportedDocxMsg").replace("{file}", res.filename || ".docx"));
+        const res = await window.pywebview.api.export_textodocx_docx(
+          state.activeReturnId,
+          tdxDoc,
+          true,
+          tdxCurrentPath || "",
+          Boolean(saveAs)
+        );
+        if (res && !res.cancelled) {
+          if (res.path) tdxCurrentPath = res.path;
+          if (res.title) tdxDoc.title = res.title;
+          if (Array.isArray(res.recents)) tdxRecents = res.recents;
+          tdxDirty = false;
+          updateTdxDocBadge();
+          renderTdxRecentsList();
+          showToast(t("tdxExportedDocxMsg").replace("{file}", res.filename || ".docx"));
+        }
         return res;
       } catch (err) {
         showToast(String(err));
@@ -4090,7 +4916,14 @@
       if (!state.activeReturnId) return null;
       try {
         const res = await window.pywebview.api.export_textodocx_pdf(state.activeReturnId, tdxDoc, true);
-        if (res && !res.cancelled) showToast(t("tdxExportedPdfMsg").replace("{file}", res.filename || ".pdf"));
+        if (res && !res.cancelled) {
+          if (res.path) tdxLastPdfPath = res.path;
+          showToast(t("tdxExportedPdfMsg").replace("{file}", res.filename || ".pdf"), {
+            label: `👁 ${t("tdxViewPdfBtn")}`,
+            onClick: () => openTdxPdfViewerByPath(res.path),
+            durationMs: 8000,
+          });
+        }
         return res;
       } catch (err) {
         showToast(String(err));
@@ -4129,22 +4962,32 @@
       showTdxSaveStep(0);
     };
     const openTdxSavePopover = () => {
+      closeTdxRecentsPopover();
       if (!tdxSavePopoverEl) return;
-      showTdxSaveStep(0);
+      const directBtn = document.getElementById("btnTdxSaveDirect");
+      const directSub = document.getElementById("tdxSaveDirectSub");
+      const hasFile = Boolean(tdxCurrentPath);
+      if (directBtn) directBtn.classList.toggle("hidden", !hasFile);
+      if (directSub && hasFile) directSub.textContent = tdxCurrentPath.split(/[\\/]/).pop() || "";
+
+      showTdxSaveStep(hasFile ? 1 : 0);
       if (tdxSaveTitleInput) {
         tdxSaveTitleInput.value = tdxDoc.title || "";
       }
       tdxSavePopoverEl.classList.remove("hidden");
-      requestAnimationFrame(() => {
-        tdxSaveTitleInput?.focus();
-        tdxSaveTitleInput?.select();
-      });
+      if (!hasFile) {
+        requestAnimationFrame(() => {
+          tdxSaveTitleInput?.focus();
+          tdxSaveTitleInput?.select();
+        });
+      }
     };
     const commitTdxSaveTitleAndContinue = () => {
       const typed = (tdxSaveTitleInput && tdxSaveTitleInput.value.trim()) || "";
       const fallback = state.lang === "es" ? "Documento_TextoDocx" : "TextoDocx_Document";
       tdxDoc.title = typed || fallback;
-      saveTdxLocal(true);
+      saveTdxLocal(true, false);
+      updateTdxDocBadge();
       showTdxSaveStep(1);
     };
     document.getElementById("btnTdxSaveMenu")?.addEventListener("click", (e) => {
@@ -4180,11 +5023,26 @@
       ) {
         closeTdxSavePopover();
       }
+      if (
+        tdxRecentsPopover &&
+        !tdxRecentsPopover.classList.contains("hidden") &&
+        !e.target.closest("#tdxRecentsPopover") &&
+        !e.target.closest("#btnTdxRecentsToggle")
+      ) {
+        closeTdxRecentsPopover();
+      }
+      if (tdxSpellHoverCard && !tdxSpellHoverCard.classList.contains("hidden") && !e.target.closest("#tdxSpellHoverCard")) {
+        hideTdxSpellHoverCard();
+      }
     });
 
+    document.getElementById("btnTdxSaveDirect")?.addEventListener("click", async () => {
+      closeTdxSavePopover();
+      await exportTdxDocx(false);
+    });
     document.getElementById("btnTdxExportDocx")?.addEventListener("click", async () => {
       closeTdxSavePopover();
-      await exportTdxDocx();
+      await exportTdxDocx(true);
     });
     document.getElementById("btnTdxExportPdf")?.addEventListener("click", async () => {
       closeTdxSavePopover();
@@ -4199,24 +5057,14 @@
       getDocument: () => JSON.parse(JSON.stringify(tdxDoc)),
       setDocument: (doc) => {
         if (!doc || typeof doc !== "object") return;
-        tdxDoc = {
-          id: doc.id || `tdx_${Date.now()}`,
-          title: String(doc.title || ""),
-          lang: doc.lang === "en" ? "en" : "es",
-          spacing: doc.spacing || "normal",
-          fontFamily: doc.fontFamily || "Arial",
-          fontSize: Number(doc.fontSize || 11),
-          blocks: Array.isArray(doc.blocks) && doc.blocks.length ? doc.blocks : [newTdxBlock("paragraph")],
-        };
-        tdxActiveBlockId = tdxDoc.blocks[0].id;
-        saveTdxLocal();
-        renderTdxBlocks();
+        loadTdxDocModel(doc, "", false);
       },
       setLanguage: (lang) => {
         tdxDoc.lang = lang === "en" ? "en" : "es";
         saveTdxLocal();
         renderTdxBlocks();
       },
+      openDocx: openTdxDocxByPath,
       exportDocx: exportTdxDocx,
       exportPdf: exportTdxPdf,
       saveToVault: saveTdxToVault,
@@ -4737,12 +5585,22 @@
     initFloatingPdfViewerEvents();
     initCustomContextMenu();
 
-    // Packet Export (Legal Warning -> Save PC + Vault without Edge), In-App Floating View, Store Check
-    const closePacketWarn = () => document.getElementById("packetWarningModal")?.classList.add("hidden");
+    // Packet / Form 1040 Pre-Save Legal Warning Modal (works for Complete Packet, Vault card, and Side-by-Side Viewer)
+    let pendingPacketWarnAction = null;
+    const closePacketWarn = () => {
+      pendingPacketWarnAction = null;
+      document.getElementById("packetWarningModal")?.classList.add("hidden");
+    };
+    const openPacketWarningModal = (onConfirm) => {
+      pendingPacketWarnAction = typeof onConfirm === "function" ? onConfirm : null;
+      document.getElementById("packetWarningModal")?.classList.remove("hidden");
+    };
+    window._openPacketWarningModal = openPacketWarningModal;
+
     const btnSavePacketSafe = document.getElementById("btnSavePacketSafe");
     if (btnSavePacketSafe) {
       btnSavePacketSafe.onclick = () => {
-        document.getElementById("packetWarningModal")?.classList.remove("hidden");
+        openPacketWarningModal(() => triggerExport("packet", { openAfter: false }));
       };
     }
     document.getElementById("btnClosePacketWarning")?.addEventListener("click", closePacketWarn);
@@ -4751,8 +5609,9 @@
       if (e.target.id === "packetWarningModal") closePacketWarn();
     });
     document.getElementById("btnConfirmPacketWarning")?.addEventListener("click", async () => {
+      const action = pendingPacketWarnAction;
       closePacketWarn();
-      await triggerExport("packet", { openAfter: false });
+      if (action) await action();
     });
     document.getElementById("btnPreviewPacketInApp")?.addEventListener("click", async () => {
       await previewPacketInAppFloating();
@@ -5044,13 +5903,24 @@
     }
   }
 
-  async function saveDocumentToPc(docId) {
+  async function executeSaveDocumentToPc(docId) {
     if (!docId) return;
     const res = await window.pywebview.api.save_document_to_pc(docId);
     if (!res || res.cancelled) return;
     if (res.ok && res.path) {
       showToast(`${t("pdfSavedPcMsg")} ${res.path}`);
     }
+  }
+
+  async function saveDocumentToPc(docId) {
+    if (!docId) return;
+    const doc = (state.documents || []).find((d) => String(d.id) === String(docId));
+    const isForm1040 = !!(doc && (doc.doc_type === "FORM-1040" || doc.parse_status === "generated_1040"));
+    if (isForm1040 && typeof window._openPacketWarningModal === "function") {
+      window._openPacketWarningModal(() => executeSaveDocumentToPc(docId));
+      return;
+    }
+    await executeSaveDocumentToPc(docId);
   }
 
   function applyBootPayload(boot) {
@@ -5844,12 +6714,19 @@
         tdxLinkEl.classList.add("hidden");
         return;
       }
-      const tdxSpellEl = document.getElementById("tdxSpellPopover");
-      if (tdxSpellEl && !tdxSpellEl.classList.contains("hidden")) {
-        tdxSpellEl.classList.add("hidden");
+      const tdxSpellHoverEl = document.getElementById("tdxSpellHoverCard");
+      if (tdxSpellHoverEl && !tdxSpellHoverEl.classList.contains("hidden")) {
+        tdxSpellHoverEl.classList.add("hidden");
+        return;
+      }
+      const tdxRecentsEl = document.getElementById("tdxRecentsPopover");
+      if (tdxRecentsEl && !tdxRecentsEl.classList.contains("hidden")) {
+        tdxRecentsEl.classList.add("hidden");
+        document.getElementById("btnTdxRecentsToggle")?.setAttribute("aria-expanded", "false");
         return;
       }
       const openModal = [
+        "tdxPdfViewerModal",
         "confirmDeleteModal",
         "packetWarningModal",
         "pdfPickerModal",

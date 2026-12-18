@@ -10,7 +10,7 @@
 
 ## Prompt y Especificación Técnica para el Agente en macOS (Antigravity M1)
 
-**Objetivo:** Adaptar esta aplicación de escritorio Python (`pywebview` + `pymupdf` + `pypdf` + SQLite) para **macOS Apple Silicon (`arm64`)**, verificar que todas las pruebas pasen, compilar `TaxPrep2026.app` con PyInstaller y empaquetar el instalador offline `installer/TaxPrep2026_v<APP_VERSION>_macOS_arm64.dmg`.
+**Objetivo:** Adaptar esta aplicación de escritorio Python (`pywebview` + `pypdfium2` + `reportlab` + `pypdf` + SQLite) para **macOS Apple Silicon (`arm64`)**, verificar que todas las pruebas pasen, compilar `TaxPrep2026.app` con PyInstaller y empaquetar el instalador offline `installer/TaxPrep2026_v<APP_VERSION>_macOS_arm64.dmg`.
 
 ### Contexto exacto del proyecto (estado v1.3.14 desde Windows)
 - **Marca / Copyright:** `APP_NAME = "TaxPrep 2026"`, `APP_VERSION = "1.3.2"`, `APP_PUBLISHER = "Bastidas TaxPrep Local"`, `APP_COPYRIGHT = "© 2026 Bastidas TaxPrep Local. All rights reserved."` (definidos en `app/config.py`). Incluye soporte completo para Form 1040, Schedules A, C, D, SE, 1, 1-A, 2, 3, Form 8962 (1095-A), Form 1099-B, Form W-4, Form 1040-ES, Form 4868, Form 9465, Exención Bilingüe, SSN oculto por defecto con botón individual, Modo Claro / Oscuro, bloqueo por Usuario y Contraseña (`PBKDF2-HMAC-SHA256`), botón rápido `🔒`, Ajustes (`⚙️`) con Respaldo portátil (`.zip`) y Términos (`data/EULA_bilingual.txt`), tarjetas flotantes instantáneas de ayuda y Guía de 9 pasos con salto directo a Ajustes.
@@ -53,15 +53,15 @@ Mantener compatibilidad total con Windows (`os.name == "nt"`) para que el mismo 
    - Revisar `create_file_dialog` en `pick_and_attach_document()` y `_resolve_export_dest()` con `pywebview` Cocoa en macOS: verificar que el formato de `file_types` (por ejemplo `'PDF Document (*.pdf)'`) funcione sin errores en el backend Cocoa de `pywebview >= 6.2.0` (algunas versiones de macOS Cocoa prefieren extensiones sin paréntesis complejos si falla el filtro; probar en vivo).
 
 3. **`app/documents/parser.py` (OCR de imágenes JPG/PNG en macOS):**
-   - Los PDFs digitales (`pymupdf`) ya funcionan igual en macOS.
+   - Los PDFs digitales (`pypdfium2` + `pypdf`) ya funcionan igual en macOS.
    - `_ocr_image_windows(image_path)` actualmente invoca `powershell.exe` con `Windows.Media.Ocr`.
    - En `_extract_text_from_file()`, cuando `sys.platform == "darwin"`, usar una función `_ocr_image_macos(path)` basada en **Apple Vision (`VNRecognizeTextRequest` vía `pyobjc-framework-Vision`)** o `tesseract` como fallback, devolviendo `""` de forma segura si ninguno está disponible.
 
 4. **Ícono macOS (`.icns`) y PyInstaller `BUNDLE`:**
    - Generar `build/taxprep_2026.icns` a partir de `app/ui/logo.png` (que mide 22 KB en `app/ui/`), usando `sips` + `iconutil` (creando `taxprep_2026.iconset` con tamaños 16, 32, 64, 128, 256, 512, 1024 `@1x`/`@2x`) o Pillow.
    - Crear `build/TaxPrep2026_mac.spec`:
-     - Incluir `datas`: `templates/`, `data/`, `app/ui/`.
-     - Usar `collect_all("webview")` y `collect_all("pymupdf")`.
+     - Incluir `datas`: `templates/`, `data/`, `app/ui/`, `app/dictionaries/`.
+     - Usar `collect_all("webview")`, `collect_all("pypdfium2")` y `collect_all("enchant")`.
      - **NO** incluir `pythonnet` ni `clr_loader` (son exclusivos de Windows WebView2).
      - En `EXE(...)`, `exclude_binaries=True`, `console=False`, `icon="build/taxprep_2026.icns"`, `target_arch="arm64"`.
      - Agregar `COLLECT(...)` y `BUNDLE(...)` con:

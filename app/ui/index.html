@@ -77,7 +77,7 @@
       <div class="brand">
         <img src="logo.png" alt="TaxPrep 1040" class="brand-logo" />
         <div>
-          <div class="brand-title">TaxPrep Local <span id="appVersionBadge" class="brand-ver-badge">v1.3.30</span> <span id="activeTaxYearBadge" class="brand-form-badge">1040</span></div>
+          <div class="brand-title">TaxPrep Local <span id="appVersionBadge" class="brand-ver-badge">v1.3.31</span> <span id="activeTaxYearBadge" class="brand-form-badge">1040</span></div>
           <div class="brand-sub" data-i18n="appSubtitle">100% Local • IRS 1040</div>
         </div>
       </div>
@@ -1056,7 +1056,7 @@
 
           <div class="export-grid">
             <div class="card export-hero" id="completePacketCard">
-              <div class="export-badge">RECOMMENDED</div>
+              <div class="export-badge" data-i18n="recommendedBadge">RECOMMENDED</div>
               <h2 data-i18n="pktTitle">Complete 2026 Federal Return Packet</h2>
               <p class="muted-sm" data-i18n="pktDesc">Form 1040 (pp. 1–2) + all applicable Schedules (1, 1-A, 2, 3) merged in IRS Attachment Sequence order.</p>
               <div class="btn-row" style="margin-top:14px">
@@ -1358,8 +1358,8 @@
     </div>
   </div>
 
-  <!-- Modal for Pre-Save Legal Warning on Complete Return Packet -->
-  <div id="packetWarningModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="packetWarnTitle">
+  <!-- Modal for Pre-Save Legal Warning on Complete Return Packet / Form 1040 Save to PC -->
+  <div id="packetWarningModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="packetWarnTitle" style="z-index:950">
     <div class="modal" style="width:480px">
       <div class="modal-head">
         <h2 id="packetWarnTitle" style="margin:0" data-i18n="packetWarnTitle">⚠️ Important Legal Notice</h2>
@@ -1546,7 +1546,7 @@
         <div class="settings-section">
           <div class="card-head-row" style="margin-bottom:6px">
             <h3 style="margin:0" data-i18n="setVersionHead">Application Version &amp; Updates</h3>
-            <span id="settingsAppVersionPill" class="pill parsed mono">v1.3.30</span>
+            <span id="settingsAppVersionPill" class="pill parsed mono">v1.3.31</span>
           </div>
           <div class="settings-version-meta">
             <strong data-i18n="setReleaseDateLbl">Update Date:</strong>
@@ -1852,10 +1852,36 @@
 
   <!-- Floating Non-Blocking TextoDocx Document Studio (White Paper + Side Rail + Single Format Strip) -->
   <div id="floatingTextoDocxWin" class="floating-tool-win floating-textodocx-win hidden" role="dialog" aria-label="TextoDocx Studio">
-    <!-- Top Window Bar (Minimal: Brand & Window Controls Only) -->
+    <!-- Top Window Bar (Brand + Active File + Recents + Window Controls) -->
     <div id="floatingTextoDocxHeader" class="floating-tool-head tdx-head">
-      <span class="floating-tool-title">📄 TextoDocx</span>
+      <div class="tdx-head-left">
+        <span class="floating-tool-title">📄 TextoDocx</span>
+        <span class="tdx-head-sep" aria-hidden="true"></span>
+        <div class="tdx-doc-badge" id="tdxDocBadge" title="">
+          <span id="tdxUnsavedDot" class="tdx-unsaved-dot hidden" aria-hidden="true"></span>
+          <span id="tdxActiveDocName" class="tdx-doc-name" data-i18n="tdxUntitledDoc">Untitled Document</span>
+        </div>
+      </div>
       <div class="floating-tool-win-btns">
+        <div class="tdx-recents-wrap">
+          <button type="button" id="btnTdxRecentsToggle" class="btn-ghost-sm tdx-recents-btn" aria-expanded="false" data-title-i18n="tdxTipRecents" title="Recent .docx documents">
+            <svg viewBox="0 0 24 24" width="13.5" height="13.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <circle cx="12" cy="12" r="9"></circle>
+              <polyline points="12 7 12 12 15.5 14"></polyline>
+            </svg>
+            <span data-i18n="tdxRecentsBtn">Recent</span>
+          </button>
+          <div id="tdxRecentsPopover" class="tdx-recents-popover hidden" role="dialog" aria-label="Recent Documents">
+            <div class="tdx-save-head">
+              <strong data-i18n="tdxRecentsTitle">Recent Documents</strong>
+              <div class="btn-row" style="gap:4px">
+                <button type="button" id="btnTdxClearRecents" class="btn-ghost-sm" style="font-size:11px; padding:3px 7px" data-i18n="tdxClearRecentsBtn">Clear</button>
+                <button type="button" id="btnTdxCloseRecents" class="btn-ghost-sm" data-title-i18n="tipClose" title="Close" aria-label="Close">✕</button>
+              </div>
+            </div>
+            <div id="tdxRecentsList" class="tdx-recents-list"></div>
+          </div>
+        </div>
         <button type="button" id="btnTdxMinimize" class="btn-ghost-sm" data-title-i18n="tipMinimize" title="Minimize" aria-label="Minimize">―</button>
         <button type="button" id="btnTdxFullscreen" class="btn-ghost-sm" data-title-i18n="tipMaximize" title="Maximize / Full Screen" aria-label="Full Screen">⛶</button>
         <button type="button" id="btnTdxClose" class="btn-ghost-sm" data-title-i18n="tipClose" title="Close" aria-label="Close">✕</button>
@@ -1866,7 +1892,9 @@
     <div id="tdxToolbar" class="tdx-toolbar">
       <div class="tdx-tb-group">
         <button type="button" class="tdx-tb-btn tdx-tb-action" id="btnTdxNewDoc" data-title-i18n="tdxTipNewDoc" title="Start a new blank document">📄 <span data-i18n="tdxNewBtn">New</span></button>
+        <button type="button" class="tdx-tb-btn tdx-tb-action" id="btnTdxOpenDocx" data-title-i18n="tdxTipOpenDocx" title="Open an existing .docx file from PC (Ctrl+O)">📂 <span data-i18n="tdxOpenBtn">Open</span></button>
         <button type="button" class="tdx-tb-btn tdx-tb-save" id="btnTdxSaveMenu" data-title-i18n="tdxTipSaveMenu" title="Save document to PC (.docx / .pdf) or encrypted Vault (Ctrl+S)">💾 <span data-i18n="tdxSaveBtn">Save</span></button>
+        <button type="button" class="tdx-tb-btn tdx-tb-action" id="btnTdxViewPdf" data-title-i18n="tdxTipViewPdf" title="View exported PDF or open a local .pdf">👁 <span data-i18n="tdxViewPdfBtn">View PDF</span></button>
       </div>
 
       <span class="tdx-tb-sep"></span>
@@ -1976,11 +2004,18 @@
           <button type="button" id="btnTdxSaveClose2" class="btn-ghost-sm" data-title-i18n="tipClose" title="Close" aria-label="Close">✕</button>
         </div>
         <div class="tdx-save-options">
+          <button type="button" id="btnTdxSaveDirect" class="tdx-save-card hidden">
+            <span class="tdx-save-card-icon">💾</span>
+            <span class="tdx-save-card-text">
+              <strong data-i18n="tdxSaveDirectTitle">Save Changes (.docx)</strong>
+              <small id="tdxSaveDirectSub" class="mono"></small>
+            </span>
+          </button>
           <button type="button" id="btnTdxExportDocx" class="tdx-save-card" data-title-i18n="tdxTipExportDocx">
             <span class="tdx-save-card-icon">📘</span>
             <span class="tdx-save-card-text">
-              <strong data-i18n="tdxSaveDocxTitle">Word Document (.docx)</strong>
-              <small data-i18n="tdxSaveDocxDesc">Editable in Microsoft Word &amp; OnlyOffice</small>
+              <strong data-i18n="tdxSaveDocxTitle">Save Document (.docx)</strong>
+              <small data-i18n="tdxSaveDocxDesc">Standard editable OpenXML document format</small>
             </span>
           </button>
           <button type="button" id="btnTdxExportPdf" class="tdx-save-card" data-title-i18n="tdxTipExportPdf">
@@ -2037,19 +2072,9 @@
 
       <!-- Center Desk Backdrop + Exact US Letter (8.5" × 11", 1" margins) White Paper Sheet -->
       <div class="tdx-desk" id="tdxDesk">
-        <div id="tdxSpellPopover" class="tdx-spell-popover hidden">
-          <div class="tdx-spell-head">
-            <strong data-i18n="tdxSpellPanelTitle">Spelling Corrections</strong>
-            <div class="btn-row" style="gap:6px">
-              <button type="button" id="btnTdxFixAll" class="btn-primary hidden" style="padding:3px 9px; font-size:11.5px" data-i18n="tdxSpellFixAllBtn" data-title-i18n="tdxTipSpellFixAll" title="Automatically apply the top spelling correction to all detected words">✨ Fix All</button>
-              <button type="button" id="btnTdxSpellClose" class="btn-ghost-sm" data-title-i18n="tipClose" title="Close" aria-label="Close">✕</button>
-            </div>
-          </div>
-          <div id="tdxSpellList" class="tdx-spell-list"></div>
-        </div>
-
         <div class="tdx-page-scaler" id="tdxPageScaler">
           <div class="tdx-page tdx-is-blank" id="tdxCanvas" data-spacing="normal">
+            <div id="tdxSpellOverlay" class="tdx-spell-overlay" aria-hidden="true"></div>
             <div id="tdxBlocks" class="tdx-blocks"></div>
           </div>
         </div>
@@ -2130,7 +2155,45 @@
     <button type="button" class="ctx-menu-item" data-ctx-action="select_all" data-i18n="ctxSelectAll">🔘 Select All</button>
   </div>
 
-  <div id="toast" class="toast hidden"></div>
+  <!-- Integrated TextoDocx Offline PDF Viewer Modal -->
+  <div id="tdxPdfViewerModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="tdxPdfViewerTitle" style="z-index:820">
+    <div class="pdf-viewer-card">
+      <div class="pdf-viewer-head">
+        <div class="pdf-viewer-title-wrap">
+          <span class="pdf-viewer-badge">PDF</span>
+          <strong id="tdxPdfViewerTitle" class="pdf-viewer-title" data-i18n="tdxPdfViewerTitle">PDF Viewer</strong>
+        </div>
+        <div class="pdf-viewer-controls">
+          <div class="pdf-viewer-seg">
+            <button type="button" id="btnTdxPdfPrev" class="pdf-ctrl-btn" data-title-i18n="tdxPdfPrevTip" title="Previous page">←</button>
+            <span id="tdxPdfViewerPageInfo" class="pdf-page-info mono">1 / 1</span>
+            <button type="button" id="btnTdxPdfNext" class="pdf-ctrl-btn" data-title-i18n="tdxPdfNextTip" title="Next page">→</button>
+          </div>
+          <div class="pdf-viewer-seg">
+            <button type="button" id="btnTdxPdfZoomOut" class="pdf-ctrl-btn" data-title-i18n="tipZoomOut" title="Zoom out">−</button>
+            <span id="tdxPdfViewerZoomLbl" class="pdf-zoom-lbl mono">100%</span>
+            <button type="button" id="btnTdxPdfZoomIn" class="pdf-ctrl-btn" data-title-i18n="tipZoomIn" title="Zoom in">+</button>
+          </div>
+          <button type="button" id="btnTdxPdfOpenOther" class="btn-secondary pdf-act-btn" data-i18n="tdxPdfOpenOtherBtn" data-title-i18n="tdxPdfOpenOtherTip">Open PDF</button>
+          <button type="button" id="btnTdxPdfImportText" class="btn-primary pdf-act-btn" data-i18n="tdxPdfImportBtn" data-title-i18n="tdxPdfImportTip">Import Text</button>
+          <button type="button" id="btnTdxPdfReveal" class="btn-secondary pdf-act-btn" data-i18n="tdxPdfRevealBtn" data-title-i18n="tdxPdfRevealTip">Folder</button>
+          <button type="button" id="btnTdxPdfClose" class="btn-ghost-sm" data-title-i18n="tipClose" title="Close" aria-label="Close">✕</button>
+        </div>
+      </div>
+      <div id="tdxPdfViewerBody" class="pdf-viewer-body">
+        <div id="tdxPdfViewerLoading" class="pdf-viewer-loading hidden" data-i18n="tdxPdfLoadingMsg">Rendering page...</div>
+        <img id="tdxPdfViewerImg" class="pdf-viewer-page-img" alt="PDF page preview" draggable="false" />
+      </div>
+    </div>
+  </div>
+
+  <!-- Inline Hover Spellcheck Correction Card -->
+  <div id="tdxSpellHoverCard" class="tdx-spell-hover-card hidden" role="dialog" aria-label="Spelling suggestions"></div>
+
+  <div id="toast" class="toast hidden">
+    <span id="toastMsg"></span>
+    <button type="button" id="toastActionBtn" class="toast-action-btn hidden"></button>
+  </div>
 
   <script src="i18n.js"></script>
   <script src="help_content.js"></script>

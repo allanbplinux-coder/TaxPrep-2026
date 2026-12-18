@@ -6,10 +6,10 @@ import sys
 from pathlib import Path
 
 APP_NAME = "TaxPrep Local"
-APP_VERSION = "1.3.30"
+APP_VERSION = "1.3.31"
 APP_RELEASE_DATE = "2026-12-18"
-APP_RELEASE_NOTES_EN = "Symmetrical single-row top bar with 4 geometric SVG buttons (Lock, 1040 FAQs, Tools & Settings); single-line Tools dropdown; full Light & Dark polish for Amount/Mileage Adder, Days & Months, Format Validator (custom dropdown), Missing Docs, and Quick Notes (custom corner resize handle); fixed duplicate password eye in WebView2, ultra-thin 5px scrollbars without arrows, refined Settings & New Profile modals with custom dropdowns, and updated 11-step Guide starting with Create Profile."
-APP_RELEASE_NOTES_ES = "Barra superior simétrica en una sola línea con 4 iconos SVG geométricos (Candado, FAQs 1040, Herramientas y Ajustes); menú de Herramientas en una sola línea; acabado moderno en modo claro y oscuro para Sumadora, Días y Meses, Validador (desplegable propio), Documentos Pendientes y Bloc de Notas (redimensión discreta en esquina); corrección de ojo duplicado en contraseñas, scrollbars finos de 5px sin flechas, modales Ajustes y Nuevo Perfil refinados y Guía de 11 pasos iniciando en Crear Perfil."
+APP_RELEASE_NOTES_EN = "Major TextoDocx upgrade: offline ES/EN Hunspell dictionaries with Spanish accent restoration, inline red zigzag spellcheck underlines with hover-to-correct, left/right wrapped images with drag-to-resize, Open .docx & Recent Documents, integrated offline PDF viewer, and right-margin block controls; full local PDF engine migration (ReportLab + pypdfium2 + pypdf); and pre-save legal notice on Form 1040 Save-to-PC buttons in the Vault and PDF viewer."
+APP_RELEASE_NOTES_ES = "Gran mejora en TextoDocx: diccionarios offline ES/EN con restauración de tildes y eñes, subrayado rojo en zigzag con corrección al pasar el cursor, imágenes alineadas con texto lateral y redimensión por esquina, Abrir .docx, Recientes, visor PDF integrado y controles de bloque en el margen derecho; migración completa del motor PDF local (ReportLab + pypdfium2 + pypdf); y aviso legal preventivo en los botones Guardar en PC del Form 1040 en la Bóveda y en el visor PDF."
 MICROSOFT_STORE_URL = "https://apps.microsoft.com/detail/9P1TG0PH7JL8"
 APP_PUBLISHER = "Bastidas TaxPrep Local"
 APP_COPYRIGHT = "© 2026 Bastidas TaxPrep Local. All rights reserved."
@@ -21,6 +21,11 @@ BUNDLE_DIR = Path(getattr(sys, "_MEIPASS", ROOT_DIR)) if IS_FROZEN else ROOT_DIR
 TEMPLATES_DIR = BUNDLE_DIR / "templates"
 DATA_DIR = BUNDLE_DIR / "data"
 UI_DIR = (BUNDLE_DIR / "app" / "ui") if IS_FROZEN else (Path(__file__).resolve().parent / "ui")
+
+
+def get_dictionaries_dir() -> Path:
+    """Return directory containing bundled offline ES/EN Hunspell dictionaries."""
+    return (BUNDLE_DIR / "app" / "dictionaries") if IS_FROZEN else (Path(__file__).resolve().parent / "dictionaries")
 
 
 def get_app_data_dir() -> Path:

@@ -5,6 +5,7 @@ import base64
 import ctypes
 import hashlib
 import hmac
+import io
 import json
 import os
 import shutil
@@ -20,8 +21,9 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Any, Optional
 
-import pymupdf
 import webview
+from PIL import Image
+from reportlab.pdfgen import canvas as rl_canvas
 
 from app.config import (
     APP_COPYRIGHT,
@@ -70,10 +72,15 @@ from app.engine.models import (
     W2Entry,
 )
 from app.pdf.filler import FormKind, generate_all_packet_pdf, generate_form_pdf
+from app.pdf.pdf_utils import render_pdf_page_png_and_boxes
 from app.pdf.textodocx_export import (
     check_textodocx_spelling,
+    count_document_words,
     generate_textodocx_docx,
     generate_textodocx_pdf,
+    import_textodocx_docx,
+    import_textodocx_pdf,
+    render_textodocx_pdf_page,
 )
 from app.pdf.waiver import generate_waiver_pdf
 from app.storage.crypto import get_crypto
@@ -104,47 +111,10 @@ def _render_preview_png(
     crypto = get_crypto(Path(key_dir_str)) if key_dir_str else None
     raw = read_vault_file_bytes(p, crypto=crypto)
     if ext == ".pdf":
-        doc = pymupdf.open(stream=raw, filetype="pdf")
-        try:
-            page_count = max(1, len(doc))
-            safe_idx = max(0, min(page_index, page_count - 1))
-            page = doc[safe_idx]
-            scale = max(0.6, min(3.0, zoom_pct / 100.0))
-            pix = page.get_pixmap(matrix=pymupdf.Matrix(scale, scale), alpha=False)
-            png_bytes = pix.tobytes("png")
-            rect = page.rect
-            pw = max(1.0, float(rect.width))
-            ph = max(1.0, float(rect.height))
-            rot_mat = page.rotation_matrix
-            need_rot = bool(page.rotation)
-            raw_words = page.get_text("words") or []
-            rotated_items: list[tuple[float, float, float, float, str]] = []
-            for w in raw_words:
-                txt = str(w[4]).strip()
-                if not txt:
-                    continue
-                wr = pymupdf.Rect(float(w[0]), float(w[1]), float(w[2]), float(w[3]))
-                if need_rot:
-                    wr = wr * rot_mat
-                if wr.x1 <= wr.x0 or wr.y1 <= wr.y0:
-                    continue
-                rotated_items.append((wr.x0, wr.y0, wr.x1, wr.y1, txt))
-
-            # Sort in visual reading order (top-to-bottom, left-to-right AFTER rotation)
-            rotated_items.sort(key=lambda it: (round(it[1] / 3.0), it[0]))
-            text_boxes = [
-                (
-                    round((x0 / pw) * 100.0, 3),
-                    round((y0 / ph) * 100.0, 3),
-                    round(((x1 - x0) / pw) * 100.0, 3),
-                    round(((y1 - y0) / ph) * 100.0, 3),
-                    round(((y1 - y0) / pw) * 84.0, 3),
-                    txt,
-                )
-                for (x0, y0, x1, y1, txt) in rotated_items
-            ]
-        finally:
-            doc.close()
+        scale = max(0.6, min(3.0, zoom_pct / 100.0))
+        page_count, safe_idx, png_bytes, text_boxes = render_pdf_page_png_and_boxes(
+            raw, page_index=page_index, scale=scale
+        )
         return page_count, safe_idx, "data:image/png;base64," + base64.b64encode(png_bytes).decode("ascii"), text_boxes
 
     mime = {
@@ -156,8 +126,10 @@ def _render_preview_png(
         ".tiff": "image/tiff",
     }.get(ext, "image/png")
     if ext in {".tif", ".tiff", ".bmp"}:
-        pix = pymupdf.Pixmap(raw)
-        png_bytes = pix.tobytes("png")
+        with Image.open(io.BytesIO(raw)) as im:
+            buf = io.BytesIO()
+            im.convert("RGB").save(buf, format="PNG")
+            png_bytes = buf.getvalue()
         return 1, 0, "data:image/png;base64," + base64.b64encode(png_bytes).decode("ascii"), []
     return 1, 0, f"data:{mime};base64," + base64.b64encode(raw).decode("ascii"), []
 
@@ -1060,24 +1032,33 @@ class TaxPrepApi:
 
         with tempfile.TemporaryDirectory() as tmp_dir:
             tmp_pdf = Path(tmp_dir) / out_name
-            pdf_doc = pymupdf.open()
-            page = pdf_doc.new_page(width=612, height=792)
+            page_w, page_h = 612.0, 792.0
+            c = rl_canvas.Canvas(str(tmp_pdf), pagesize=(page_w, page_h), pageCompression=1)
             y = 54.0
-            page.insert_text((48, y), display_title, fontsize=15, fontname="helv", color=(0.08, 0.22, 0.55))
+            c.setFillColorRGB(0.08, 0.22, 0.55)
+            c.setFont("Helvetica-Bold", 15)
+            c.drawString(48, page_h - y, display_title)
             y += 18
             meta_line = f"Profile: {inp.profile_name} ({inp.tax_year})  |  {now_local.strftime('%Y-%m-%d %H:%M')}"
-            page.insert_text((48, y), meta_line, fontsize=9.5, fontname="helv", color=(0.35, 0.42, 0.52))
+            c.setFillColorRGB(0.35, 0.42, 0.52)
+            c.setFont("Helvetica", 9.5)
+            c.drawString(48, page_h - y, meta_line)
             y += 10
-            page.draw_line((48, y), (564, y), color=(0.78, 0.83, 0.9), width=0.8)
+            c.setStrokeColorRGB(0.78, 0.83, 0.9)
+            c.setLineWidth(0.8)
+            c.line(48, page_h - y, 564, page_h - y)
             y += 22
+            c.setFillColorRGB(0.08, 0.12, 0.2)
+            c.setFont("Helvetica", 11)
             for line in lines:
                 if y > 744:
-                    page = pdf_doc.new_page(width=612, height=792)
+                    c.showPage()
+                    c.setFillColorRGB(0.08, 0.12, 0.2)
+                    c.setFont("Helvetica", 11)
                     y = 54.0
-                page.insert_text((48, y), line, fontsize=11, fontname="helv", color=(0.08, 0.12, 0.2))
+                c.drawString(48, page_h - y, line)
                 y += 15.5
-            pdf_doc.save(str(tmp_pdf))
-            pdf_doc.close()
+            c.save()
             doc_rec = self._store_generated_pdf_in_vault(
                 return_id, tmp_pdf, out_name, doc_type="NOTE", parse_status="manual_reference"
             )
@@ -1120,21 +1101,128 @@ class TaxPrepApi:
             return inp, out_path
         return inp, get_exports_dir() / default_name
 
+    def _list_tdx_recents_internal(self) -> list[dict[str, Any]]:
+        raw = self.db.get_setting("textodocx_recents", "[]")
+        try:
+            items = json.loads(raw)
+        except Exception:
+            items = []
+        if not isinstance(items, list):
+            return []
+        cleaned: list[dict[str, Any]] = []
+        for item in items:
+            if not isinstance(item, dict) or not item.get("path"):
+                continue
+            p = Path(str(item["path"]))
+            cleaned.append({
+                "path": str(p),
+                "name": str(item.get("name") or p.name),
+                "title": str(item.get("title") or p.stem),
+                "updated_at": str(item.get("updated_at") or ""),
+                "word_count": int(item.get("word_count") or 0),
+                "exists": p.exists(),
+            })
+        return cleaned[:15]
+
+    def _add_tdx_recent(self, file_path: Path, title: str = "", word_count: int = 0) -> list[dict[str, Any]]:
+        resolved = str(Path(file_path).resolve())
+        norm_key = resolved.lower()
+        existing = [r for r in self._list_tdx_recents_internal() if str(r["path"]).lower() != norm_key]
+        entry = {
+            "path": resolved,
+            "name": Path(resolved).name,
+            "title": (title or Path(resolved).stem).strip(),
+            "updated_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+            "word_count": max(0, int(word_count)),
+        }
+        updated = [entry, *existing][:15]
+        stored = [{k: v for k, v in item.items() if k != "exists"} for item in updated]
+        self.db.set_setting("textodocx_recents", json.dumps(stored, ensure_ascii=False))
+        return self._list_tdx_recents_internal()
+
+    def list_textodocx_recents(self) -> list[dict[str, Any]]:
+        self._require_unlocked()
+        return self._list_tdx_recents_internal()
+
+    def remove_textodocx_recent(self, file_path: str) -> list[dict[str, Any]]:
+        self._require_unlocked()
+        norm_key = str(Path(file_path)).lower()
+        remaining = [r for r in self._list_tdx_recents_internal() if str(r["path"]).lower() != norm_key]
+        stored = [{k: v for k, v in item.items() if k != "exists"} for item in remaining]
+        self.db.set_setting("textodocx_recents", json.dumps(stored, ensure_ascii=False))
+        return self._list_tdx_recents_internal()
+
+    def clear_textodocx_recents(self) -> list[dict[str, Any]]:
+        self._require_unlocked()
+        self.db.set_setting("textodocx_recents", "[]")
+        return []
+
+    def open_textodocx_docx(self, file_path: str = "") -> dict[str, Any]:
+        """Open and parse an existing local .docx file into TextoDocx."""
+        self._require_unlocked()
+        chosen = str(file_path or "").strip()
+        if not chosen:
+            if not self._window:
+                raise RuntimeError("Window not initialized")
+            sel = self._window.create_file_dialog(
+                webview.FileDialog.OPEN,
+                directory=str(get_exports_dir()),
+                allow_multiple=False,
+                file_types=("OpenXML Documents (*.docx)", "All files (*.*)"),
+            )
+            if not sel:
+                return {"cancelled": True}
+            chosen = str(sel[0] if isinstance(sel, (list, tuple)) else sel)
+
+        p = Path(chosen)
+        if not p.exists() or not p.is_file():
+            return {"cancelled": False, "ok": False, "error": "file_not_found", "path": str(p)}
+        doc_model = import_textodocx_docx(p)
+        wc = count_document_words(doc_model)
+        recents = self._add_tdx_recent(p, title=doc_model.get("title", p.stem), word_count=wc)
+        return {
+            "cancelled": False,
+            "ok": True,
+            "path": str(p.resolve()),
+            "filename": p.name,
+            "doc": doc_model,
+            "recents": recents,
+        }
+
     def export_textodocx_docx(
         self,
         return_id: str,
         doc_model: dict[str, Any],
         prompt_save_dialog: bool = True,
+        current_path: str = "",
+        save_as: bool = True,
     ) -> dict[str, Any]:
-        """Export a TextoDocx structured document model to a local .docx file."""
+        """Export or save a TextoDocx structured document model to a local .docx file."""
         self._require_unlocked()
-        _, out_path = self._resolve_textodocx_dest(
-            return_id, doc_model, "docx", "Word Document (*.docx)", prompt_save_dialog
-        )
+        out_path: Optional[Path] = None
+        if current_path and not save_as:
+            out_path = Path(current_path)
+            if out_path.suffix.lower() != ".docx":
+                out_path = out_path.with_suffix(".docx")
+        else:
+            _, out_path = self._resolve_textodocx_dest(
+                return_id, doc_model, "docx", "OpenXML Document (*.docx)", prompt_save_dialog
+            )
         if out_path is None:
             return {"cancelled": True}
-        saved = generate_textodocx_docx(doc_model or {}, out_path)
-        return {"cancelled": False, "path": str(saved), "filename": saved.name}
+        doc = dict(doc_model or {})
+        doc["title"] = out_path.stem
+        saved = generate_textodocx_docx(doc, out_path)
+        wc = count_document_words(doc)
+        recents = self._add_tdx_recent(saved, title=saved.stem, word_count=wc)
+        return {
+            "cancelled": False,
+            "ok": True,
+            "path": str(saved.resolve()),
+            "filename": saved.name,
+            "title": saved.stem,
+            "recents": recents,
+        }
 
     def export_textodocx_pdf(
         self,
@@ -1150,7 +1238,55 @@ class TaxPrepApi:
         if out_path is None:
             return {"cancelled": True}
         saved = generate_textodocx_pdf(doc_model or {}, out_path)
-        return {"cancelled": False, "path": str(saved), "filename": saved.name}
+        return {"cancelled": False, "ok": True, "path": str(saved.resolve()), "filename": saved.name}
+
+    def open_textodocx_pdf_dialog(self) -> dict[str, Any]:
+        """Open native file dialog to preview a local .pdf inside TextoDocx's integrated PDF viewer."""
+        self._require_unlocked()
+        if not self._window:
+            raise RuntimeError("Window not initialized")
+        sel = self._window.create_file_dialog(
+            webview.FileDialog.OPEN,
+            directory=str(get_exports_dir()),
+            allow_multiple=False,
+            file_types=("PDF Documents (*.pdf)", "All files (*.*)"),
+        )
+        if not sel:
+            return {"cancelled": True}
+        chosen = str(sel[0] if isinstance(sel, (list, tuple)) else sel)
+        return self.render_textodocx_pdf_page_api(chosen, 0, 1.5)
+
+    def render_textodocx_pdf_page_api(
+        self,
+        pdf_path: str,
+        page_index: int = 0,
+        scale: float = 1.5,
+    ) -> dict[str, Any]:
+        self._require_unlocked()
+        p = Path(str(pdf_path or "").strip())
+        if not p.exists() or not p.is_file():
+            return {"cancelled": False, "ok": False, "error": "file_not_found", "path": str(p)}
+        res = render_textodocx_pdf_page(p, page_index=int(page_index or 0), scale=float(scale or 1.5))
+        res["cancelled"] = False
+        return res
+
+    def import_textodocx_pdf_api(self, pdf_path: str) -> dict[str, Any]:
+        self._require_unlocked()
+        p = Path(str(pdf_path or "").strip())
+        if not p.exists() or not p.is_file():
+            return {"ok": False, "error": "file_not_found", "path": str(p)}
+        doc_model = import_textodocx_pdf(p)
+        return {"ok": True, "path": str(p.resolve()), "filename": p.name, "doc": doc_model}
+
+    def reveal_file_in_explorer(self, file_path: str) -> dict[str, Any]:
+        self._require_unlocked()
+        p = Path(str(file_path or "").strip())
+        if not p.exists():
+            return {"ok": False, "error": "file_not_found"}
+        if os.name == "nt":
+            subprocess.Popen(["explorer", "/select,", str(p.resolve())])
+            return {"ok": True}
+        return {"ok": False}
 
     def save_textodocx_to_vault(
         self,

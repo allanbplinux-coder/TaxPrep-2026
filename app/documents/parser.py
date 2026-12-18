@@ -1,7 +1,7 @@
 """100% offline parser for digital IRS tax PDFs (W-2, 1099-INT/DIV/R/NEC/MISC/K, SSA-1099, 1098, 1095-A/B/C).
 
 Supports:
-1. Direct digital PDF text & coordinate parsing via PyMuPDF (no external subprocesses).
+1. Direct digital PDF text & coordinate parsing via pypdfium2 + pypdf (no external subprocesses).
 2. Graceful fallback (`needs_manual_review`) when a PDF has no selectable digital text.
 """
 from __future__ import annotations
@@ -11,7 +11,9 @@ from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any, Optional
 
-import pymupdf
+import pypdfium2 as pdfium
+
+from app.pdf.pdf_utils import extract_page_text_and_words, extract_pdf_widgets_topdown
 
 
 SUPPORTED_DOC_TYPES = (
@@ -54,45 +56,15 @@ class ParsedDocumentResult:
         return asdict(self)
 
 
-def _extract_pdf_widgets(page: pymupdf.Page) -> list[tuple[float, float, float, float, str, bool]]:
-    """Return filled AcroForm widget tokens as (x0, y0, x1, y1, text, is_widget)."""
-    out: list[tuple[float, float, float, float, str, bool]] = []
-    try:
-        widgets = list(page.widgets() or [])
-    except Exception:
-        widgets = []
-    for w in widgets:
-        val = str(getattr(w, "field_value", "") or "").strip()
-        if not val:
-            continue
-        ftype = str(getattr(w, "field_type_string", "") or "")
-        if ftype == "CheckBox" and val.lower() in ("off", "no", "false", "0"):
-            continue
-        r = w.rect
-        lines = [ln.strip() for ln in val.splitlines() if ln.strip()]
-        if not lines:
-            continue
-        step_y = max(8.0, (r.y1 - r.y0) / max(1, len(lines)))
-        for idx, ln in enumerate(lines):
-            ly0 = r.y0 + idx * step_y
-            ly1 = min(r.y1, ly0 + step_y)
-            out.append((r.x0, ly0, r.x1, ly1, ln, True))
-    return out
-
-
 def _norm_tok(s: str) -> str:
     return re.sub(r"[^a-z0-9]", "", s.lower())
 
 
-def _extract_pdf_page_layout(
-    page: pymupdf.Page,
-    textpage: Optional[pymupdf.TextPage] = None,
+def _build_pdf_page_layout(
+    raw_words: list[tuple[float, float, float, float, str]],
+    widget_tokens: list[tuple[float, float, float, float, str, bool]],
 ) -> tuple[list[tuple[float, float, float, float, str]], list[tuple[float, float, float, float, str, bool]]]:
     """Return (raw_words, merged_spans_and_widgets) for a PDF page."""
-    raw_words = [
-        (float(w[0]), float(w[1]), float(w[2]), float(w[3]), str(w[4]))
-        for w in (page.get_text("words", textpage=textpage) or [])
-    ]
     words = sorted(raw_words, key=lambda item: (item[1], item[0]))
     rows: list[list[tuple[float, float, float, float, str]]] = []
     for w in words:
@@ -121,7 +93,7 @@ def _extract_pdf_page_layout(
                 cur = [x0, y0, x1, y1, txt]
         if cur:
             spans.append((cur[0], cur[1], cur[2], cur[3], cur[4], False))
-    spans.extend(_extract_pdf_widgets(page))
+    spans.extend(widget_tokens)
     return raw_words, spans
 
 
@@ -131,20 +103,28 @@ def _extract_text_from_file(
     """Return (text, used_ocr, per_page_layouts)."""
     ext = path.suffix.lower()
     if ext == ".pdf":
-        doc = pymupdf.open(path)
+        widgets_per_page = extract_pdf_widgets_topdown(path)
+        doc = pdfium.PdfDocument(str(path))
         text_parts = []
         pages_layouts = []
-        for page in doc:
-            tp = page.get_textpage()
-            t = page.get_text("text", textpage=tp).strip()
-            rows, spans = _extract_pdf_page_layout(page, textpage=tp)
-            pages_layouts.append((rows, spans))
-            widget_vals = [sp[4] for sp in spans if sp[5]]
-            if t or widget_vals:
-                chunk = "\n".join([p for p in (t, "\n".join(widget_vals)) if p])
-                text_parts.append(chunk)
+        try:
+            for idx in range(len(doc)):
+                page = doc[idx]
+                try:
+                    t, raw_words, _, _ = extract_page_text_and_words(page)
+                finally:
+                    page.close()
+                t = t.strip()
+                w_toks = widgets_per_page[idx] if idx < len(widgets_per_page) else []
+                rows, spans = _build_pdf_page_layout(raw_words, w_toks)
+                pages_layouts.append((rows, spans))
+                widget_vals = [sp[4] for sp in spans if sp[5]]
+                if t or widget_vals:
+                    chunk = "\n".join([p for p in (t, "\n".join(widget_vals)) if p])
+                    text_parts.append(chunk)
+        finally:
+            doc.close()
         combined = "\n".join(text_parts).strip()
-        doc.close()
         if len(combined) >= 40:
             return combined, False, pages_layouts
         return "", False, []
@@ -212,9 +192,22 @@ def classify_pdf_type_fast(path: Path, hint_type: Optional[str] = None) -> str:
         return hint_type.upper()
     if path.suffix.lower() == ".pdf" and path.exists():
         try:
-            doc = pymupdf.open(path)
-            txt = doc[0].get_text("text") if len(doc) > 0 else ""
-            doc.close()
+            doc = pdfium.PdfDocument(str(path))
+            try:
+                if len(doc) > 0:
+                    p0 = doc[0]
+                    try:
+                        tp = p0.get_textpage()
+                        try:
+                            txt = tp.get_text_bounded() or ""
+                        finally:
+                            tp.close()
+                    finally:
+                        p0.close()
+                else:
+                    txt = ""
+            finally:
+                doc.close()
             detected = _detect_form_type(txt)
             if detected != "OTHER":
                 return detected

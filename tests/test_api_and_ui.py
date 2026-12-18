@@ -5,7 +5,16 @@ import os
 import re
 from pathlib import Path
 import sys
-import pymupdf
+from tests.pdf_test_helpers import (
+    make_positioned_pdf,
+    make_text_pdf,
+    pdf_page_count,
+    pdf_page_fonts,
+    pdf_page_links,
+    pdf_page_min_char_x,
+    pdf_widget_count,
+    read_pdf_pages_text,
+)
 
 ROOT = Path(__file__).resolve().parent.parent
 if str(ROOT) not in sys.path:
@@ -31,11 +40,8 @@ def test_api_end_to_end_workflow(tmp_path: Path, monkeypatch):
     assert api.set_language("en")["language"] == "en"
 
     # Attach synthetic W-2 digital PDF -> Vault -> Auto-Extract -> Apply to Return
-    w2_pdf = tmp_path / "my_w2.pdf"
-    d = pymupdf.open()
-    p = d.new_page()
-    p.insert_text(
-        pymupdf.Point(40, 60),
+    w2_pdf = make_text_pdf(
+        tmp_path / "my_w2.pdf",
         "Form W-2 Wage and Tax Statement 2026\n"
         "Employer's name, address\n"
         "Sunrise Cafe Inc\n"
@@ -44,8 +50,6 @@ def test_api_end_to_end_workflow(tmp_path: Path, monkeypatch):
         "2 Federal income tax withheld: $5,400.00\n"
         "12a TP $6,000.00\n",
     )
-    d.save(w2_pdf)
-    d.close()
 
     att = api.attach_document_from_path(rid, str(w2_pdf))
     doc_rec = att["document"]
@@ -64,19 +68,14 @@ def test_api_end_to_end_workflow(tmp_path: Path, monkeypatch):
     assert calc["line_25a_w2_withholding"] == 5_400.0
 
     # Attach Form 1098 (Mortgage) -> Apply -> Export Schedule A
-    f1098_pdf = tmp_path / "mortgage_1098.pdf"
-    d1098 = pymupdf.open()
-    p1098 = d1098.new_page()
-    p1098.insert_text(
-        pymupdf.Point(40, 60),
+    f1098_pdf = make_text_pdf(
+        tmp_path / "mortgage_1098.pdf",
         "Form 1098 Mortgage Interest Statement 2026\n"
         "RECIPIENT'S/LENDER'S name\n"
         "Valley Home Loans\n"
         "1 Mortgage interest received from payer(s)/borrower(s): $19,500.00\n"
         "Box 10 Real estate taxes paid: $4,200.00\n",
     )
-    d1098.save(f1098_pdf)
-    d1098.close()
 
     att_1098 = api.attach_document_from_path(rid, str(f1098_pdf))
     assert att_1098["document"]["doc_type"] == "1098"
@@ -91,16 +90,12 @@ def test_api_end_to_end_workflow(tmp_path: Path, monkeypatch):
     assert sa_calc["line_5b_real_estate_tax"] == 4_200.0
 
     # Attach Form 1095-A & Form 1095-C -> Apply -> Export Form 8962
-    f1095a_pdf = tmp_path / "marketplace_1095a.pdf"
-    da = pymupdf.open()
-    da.new_page().insert_text(
-        pymupdf.Point(40, 60),
+    f1095a_pdf = make_text_pdf(
+        tmp_path / "marketplace_1095a.pdf",
         "Form 1095-A Health Insurance Marketplace Statement 2026\n"
         "2 Marketplace-assigned policy number: MKT-1095A-77\n"
         "33 Annual Totals $7,200.00 $7,800.00 $3,600.00\n",
     )
-    da.save(f1095a_pdf)
-    da.close()
     att_1095a = api.attach_document_from_path(rid, str(f1095a_pdf))
     assert att_1095a["document"]["doc_type"] == "1095-A"
     applied_1095a = api.apply_document_to_return(
@@ -111,15 +106,11 @@ def test_api_end_to_end_workflow(tmp_path: Path, monkeypatch):
     )
     assert applied_1095a["active"]["calc_1040"]["form_8962"]["has_1095a"] is True
 
-    f1095c_pdf = tmp_path / "employer_1095c.pdf"
-    dc = pymupdf.open()
-    dc.new_page().insert_text(
-        pymupdf.Point(40, 60),
+    f1095c_pdf = make_text_pdf(
+        tmp_path / "employer_1095c.pdf",
         "Form 1095-C Employer-Provided Health Insurance Offer and Coverage 2026\n"
         "Name of employer\nWalmart Inc\n",
     )
-    dc.save(f1095c_pdf)
-    dc.close()
     att_1095c = api.attach_document_from_path(rid, str(f1095c_pdf))
     assert att_1095c["document"]["doc_type"] == "1095-C"
 
@@ -144,11 +135,10 @@ def test_api_end_to_end_workflow(tmp_path: Path, monkeypatch):
         p_out = Path(res["path"])
         assert p_out.exists()
         assert res["size_bytes"] > 5_000
-    d_w = pymupdf.open(res_waiver["path"])
-    assert len(d_w) == 2
-    assert "Carlos Técnico" in d_w[0].get_text("text")
-    assert "Carlos Técnico" in d_w[1].get_text("text")
-    d_w.close()
+    w_pages = read_pdf_pages_text(res_waiver["path"])
+    assert len(w_pages) == 2
+    assert "Carlos Técnico" in w_pages[0]
+    assert "Carlos Técnico" in w_pages[1]
 
 
 def test_ui_i18n_keys_complete():
@@ -167,7 +157,7 @@ def test_api_multi_year_bootstrap_and_create_return(tmp_path: Path, monkeypatch)
     api = TaxPrepApi(db=db)
 
     boot = api.bootstrap()
-    assert boot["app_version"] == "1.3.30"
+    assert boot["app_version"] == "1.3.31"
     assert boot["app_release_date"] == "2026-12-18"
     assert boot["store_url"] == "https://apps.microsoft.com/detail/9P1TG0PH7JL8"
     assert boot["app_release_notes_en"]
@@ -226,18 +216,14 @@ def test_backup_zip_export_import_and_1099b_workflow(tmp_path: Path, monkeypatch
     rid1 = boot1["active"]["return"]["id"]
 
     # Attach & apply digital 1099-B PDF
-    f1099b = tmp_path / "sale_1099b.pdf"
-    doc = pymupdf.open()
-    doc.new_page().insert_text(
-        pymupdf.Point(40, 60),
+    f1099b = make_text_pdf(
+        tmp_path / "sale_1099b.pdf",
         "Form 1099-B Proceeds From Broker Transactions 2026\n"
         "Payer: Fidelity\n"
         "Short-term\n"
         "1d Proceeds: $8,500.00\n"
         "1e Cost or other basis: $5,000.00\n",
     )
-    doc.save(f1099b)
-    doc.close()
     att = api1.attach_document_from_path(rid1, str(f1099b))
     assert att["document"]["doc_type"] == "1099-B"
     applied = api1.apply_document_to_return(rid1, att["document"]["id"], "1099-B", att["document"]["extracted_fields"])
@@ -391,12 +377,10 @@ def test_reference_pdf_attach_and_floating_preview_api(tmp_path: Path, monkeypat
         api.attach_document_from_path(rid, str(bad_img), mode="reference")
 
     # Multi-page W-2 PDF stored as manual_reference without numeric extraction
-    w2_pdf = tmp_path / "my_w2_ref.pdf"
-    doc = pymupdf.open()
-    doc.new_page().insert_text(pymupdf.Point(40, 60), "Form W-2 Wage and Tax Statement\n1 Wages: 50000")
-    doc.new_page().insert_text(pymupdf.Point(40, 60), "Page 2 instructions")
-    doc.save(w2_pdf)
-    doc.close()
+    w2_pdf = make_text_pdf(
+        tmp_path / "my_w2_ref.pdf",
+        ["Form W-2 Wage and Tax Statement\n1 Wages: 50000", "Page 2 instructions"],
+    )
 
     att = api.attach_document_from_path(rid, str(w2_pdf), hint_type="AUTO", mode="reference")
     doc_rec = att["document"]
@@ -418,13 +402,13 @@ def test_reference_pdf_attach_and_floating_preview_api(tmp_path: Path, monkeypat
     assert p1["data_url"] != p0["data_url"]
 
     # 180-degree rotated PDF must transform selectable text boxes to visual display coordinates
-    rot_pdf = tmp_path / "rot180_w2.pdf"
-    rd = pymupdf.open()
-    rp = rd.new_page(width=600, height=800)
-    rp.insert_text(pymupdf.Point(80, 100), "52544.60")
-    rp.set_rotation(180)
-    rd.save(rot_pdf)
-    rd.close()
+    rot_pdf = make_positioned_pdf(
+        tmp_path / "rot180_w2.pdf",
+        [(80, 100, "52544.60", 11)],
+        width=600,
+        height=800,
+        rotate=180,
+    )
     att_rot = api.attach_document_from_path(rid, str(rot_pdf), hint_type="W-2", mode="reference")
     prot = api.get_document_preview(att_rot["document"]["id"], page_index=0, zoom=1.0)
     rot_box = next(tb for tb in prot["text_boxes"] if tb[5] == "52544.60")
@@ -502,10 +486,8 @@ def test_reference_pdf_attach_and_floating_preview_api(tmp_path: Path, monkeypat
 
     # Flattened packet_all has 0 live AcroForm widgets (prevents Edge PDFium sad-face crash)
     res_all = api.export_pdf(rid, target="packet_all", prompt_save_dialog=False, open_after=False)
-    d_all = pymupdf.open(res_all["path"])
-    assert len(d_all) >= 20
-    assert sum(len(list(pg.widgets() or [])) for pg in d_all) == 0
-    d_all.close()
+    assert pdf_page_count(res_all["path"]) >= 20
+    assert pdf_widget_count(res_all["path"]) == 0
 
     # Delete return wipes its Vault directory completely
     vault_subdir = Path(gen_doc["stored_path"]).parent
@@ -625,9 +607,7 @@ def test_textodocx_export_docx_pdf_and_vault_isolation(tmp_path: Path, monkeypat
     assert dp["cancelled"] is False
     dp_path = Path(dp["path"])
     assert dp_path.exists() and dp_path.suffix == ".pdf"
-    pdoc = pymupdf.open(dp_path)
-    assert len(pdoc) >= 1
-    pdoc.close()
+    assert pdf_page_count(dp_path) >= 1
 
     # Save to Profile A's Vault and confirm Profile B does NOT see it
     sv = api.save_textodocx_to_vault(rid_a, doc_model)
@@ -694,13 +674,10 @@ def test_textodocx_export_docx_pdf_and_vault_isolation(tmp_path: Path, monkeypat
         },
         prompt_save_dialog=False,
     )
-    lpd = pymupdf.open(long_pdf["path"])
-    extracted = "\n".join(pg.get_text() for pg in lpd)
-    pg0_dict = lpd[0].get_text("dict")
-    pg0_fonts = {sp["font"] for b in pg0_dict["blocks"] if "lines" in b for l in b["lines"] for sp in l["spans"]}
-    pg0_links = [lk.get("uri") for lk in lpd[0].get_links() if lk.get("uri")]
-    pg0_min_x = min(sp["bbox"][0] for b in pg0_dict["blocks"] if "lines" in b for l in b["lines"] for sp in l["spans"])
-    lpd.close()
+    extracted = "\n".join(read_pdf_pages_text(long_pdf["path"]))
+    pg0_fonts = pdf_page_fonts(long_pdf["path"], 0)
+    pg0_links = pdf_page_links(long_pdf["path"], 0)
+    pg0_min_x = pdf_page_min_char_x(long_pdf["path"], 0)
     assert "Untitled Document" not in extracted
     assert "Revisión" in extracted and "negrita" in extracted and "cursiva" in extracted
     assert "Texto largo de prueba" in extracted
@@ -738,13 +715,10 @@ def test_textodocx_export_docx_pdf_and_vault_isolation(tmp_path: Path, monkeypat
         assert "<w:br/>" in dxml
         assert '<w:lang w:val="es-ES"/>' in sxml
     div_pdf = api.export_textodocx_pdf(rid_a, div_doc, prompt_save_dialog=False)
-    dpd = pymupdf.open(div_pdf["path"])
-    dtext = dpd[0].get_text()
-    dspans = [sp["text"] for b in dpd[0].get_text("dict")["blocks"] if "lines" in b for l in b["lines"] for sp in l["spans"]]
-    dpd.close()
+    dtext = read_pdf_pages_text(div_pdf["path"])[0]
     assert "<div>" not in dtext and "</div>" not in dtext
     assert len([ln for ln in dtext.splitlines() if ln.strip()]) >= 4
-    assert any("También aprenderás cuánto cuesta el código." in sp for sp in dspans)
+    assert "También aprenderás cuánto cuesta el código." in dtext
     db.close()
 
 
@@ -797,12 +771,12 @@ def test_local_at_rest_aes256_gcm_encryption_and_migration(tmp_path: Path, monke
     api.save_and_calculate(rid, inp)
 
     # Create a real PDF with sensitive text and attach it to the Vault
-    src_pdf = tmp_path / "w2_elena.pdf"
-    pdoc = pymupdf.open()
-    pg = pdoc.new_page(width=400, height=200)
-    pg.insert_text((36, 72), "Form W-2 SSN 987-65-4321 Elena Morales", fontsize=12)
-    pdoc.save(str(src_pdf))
-    pdoc.close()
+    src_pdf = make_positioned_pdf(
+        tmp_path / "w2_elena.pdf",
+        [(36, 72, "Form W-2 SSN 987-65-4321 Elena Morales", 12)],
+        width=400,
+        height=200,
+    )
 
     att = api.attach_document_from_path(rid, str(src_pdf), hint_type="W-2", mode="reference")
     doc_id = att["document"]["id"]
@@ -912,3 +886,177 @@ def test_local_at_rest_aes256_gcm_encryption_and_migration(tmp_path: Path, monke
     migrated_db.close()
 
     assert b"555-66-7777" not in legacy_db_path.read_bytes()
+
+
+def test_textodocx_integrated_upgrades_and_ui_guards(tmp_path: Path, monkeypatch):
+    """Verify all 5 TextoDocx standalone upgrades integrated into TaxPrep."""
+    import zipfile
+    from PIL import Image
+    from app.pdf.textodocx_export import count_document_words
+
+    data_dir = tmp_path / "appdata_tdx_upg"
+    monkeypatch.setenv("TAXPREP_DATA_DIR", str(data_dir))
+    db = TaxDatabase(data_dir / "taxprep.db")
+    api = TaxPrepApi(db=db)
+    boot = api.bootstrap()
+    rid = boot["active"]["return"]["id"]
+
+    # 1. Offline PyEnchant Spanish diacritics + IRS allowlist + English check
+    es_accents = api.spellcheck_textodocx(
+        {
+            "lang": "es",
+            "blocks": [
+                {
+                    "id": "a1",
+                    "type": "paragraph",
+                    "content": "Ayer escribi una carta para el nino sobre el IRS, SSN y TaxPrep.",
+                }
+            ],
+        },
+        lang="es",
+    )
+    es_map = {i["word"]: i["suggestions"] for i in es_accents["issues"]}
+    assert "escribi" in es_map and "escribí" in es_map["escribi"]
+    assert "nino" in es_map and "niño" in es_map["nino"]
+    assert "IRS" not in es_map and "SSN" not in es_map and "TaxPrep" not in es_map
+
+    # 2. Left/Right aligned image with wrapped side text -> .docx (<wp:anchor> + <wp:wrapSquare>) -> re-open + PDF
+    img_path = tmp_path / "badge.png"
+    Image.new("RGB", (60, 40), color=(29, 78, 216)).save(img_path, format="PNG")
+    picked = api.pick_textodocx_image(str(img_path))
+    img_url = picked["src"]
+
+    wrapped_doc = {
+        "title": "Carta_Con_Imagen_Lateral",
+        "lang": "es",
+        "fontFamily": "Arial",
+        "fontSize": 11,
+        "blocks": [
+            {"id": "h1", "type": "h1", "align": "left", "content": "Reporte de Evidencia"},
+            {
+                "id": "im1",
+                "type": "image",
+                "align": "left",
+                "src": img_url,
+                "alt": "badge.png",
+                "widthPct": 38,
+                "content": "Texto lateral envuelto a la derecha de la imagen con <b>negrita</b>.",
+            },
+            {
+                "id": "im2",
+                "type": "image",
+                "align": "right",
+                "src": img_url,
+                "alt": "badge.png",
+                "widthPct": 32,
+                "content": "Texto lateral envuelto a la izquierda de la segunda imagen.",
+            },
+        ],
+    }
+    assert count_document_words(wrapped_doc) >= 18
+
+    dx = api.export_textodocx_docx(rid, wrapped_doc, prompt_save_dialog=False, save_as=True)
+    assert dx["cancelled"] is False
+    dx_path = Path(dx["path"])
+    with zipfile.ZipFile(dx_path, "r") as zf:
+        dxml = zf.read("word/document.xml").decode("utf-8")
+        assert "<wp:anchor" in dxml
+        assert "<wp:wrapSquare" in dxml
+        assert "Texto lateral envuelto a la derecha" in dxml
+        assert "Texto lateral envuelto a la izquierda" in dxml
+
+    # Direct overwrite save (save_as=False with current_path)
+    dx2 = api.export_textodocx_docx(
+        rid,
+        wrapped_doc,
+        prompt_save_dialog=False,
+        current_path=str(dx_path),
+        save_as=False,
+    )
+    assert dx2["cancelled"] is False and Path(dx2["path"]) == dx_path
+
+    # Re-open .docx roundtrip preserves wrapped image alignment, widthPct, and wrapped content
+    opened = api.open_textodocx_docx(str(dx_path))
+    assert opened["cancelled"] is False and opened["ok"] is True
+    opened_imgs = [b for b in opened["doc"]["blocks"] if b.get("type") == "image"]
+    assert len(opened_imgs) == 2
+    assert opened_imgs[0]["align"] == "left"
+    assert "Texto lateral envuelto a la derecha" in opened_imgs[0].get("content", "")
+    assert opened_imgs[1]["align"] == "right"
+    assert "Texto lateral envuelto a la izquierda" in opened_imgs[1].get("content", "")
+
+    # Recents persistence, remove, and clear
+    recents = api.list_textodocx_recents()
+    assert any(Path(r["path"]) == dx_path for r in recents)
+    after_rm = api.remove_textodocx_recent(str(dx_path))
+    assert not any(Path(r["path"]) == dx_path for r in after_rm)
+    assert api.clear_textodocx_recents() == []
+
+    # Export wrapped doc to PDF (ReportLab) & inspect via integrated PDF viewer + importer APIs
+    dp = api.export_textodocx_pdf(rid, wrapped_doc, prompt_save_dialog=False)
+    assert dp["cancelled"] is False
+    dp_path = Path(dp["path"])
+    pdf_txt = "\n".join(read_pdf_pages_text(dp_path))
+    assert "Reporte de Evidencia" in pdf_txt
+    assert "Texto lateral envuelto a la derecha" in pdf_txt
+    assert "Texto lateral envuelto a la izquierda" in pdf_txt
+
+    rendered_pg = api.render_textodocx_pdf_page_api(str(dp_path), 0, scale=1.25)
+    assert rendered_pg["ok"] is True and rendered_pg["page_count"] >= 1
+    assert rendered_pg["image_src"].startswith("data:image/png;base64,")
+
+    imported_pdf = api.import_textodocx_pdf_api(str(dp_path))
+    assert imported_pdf["ok"] is True
+    assert imported_pdf["doc"]["blocks"]
+
+    # 3. UI DOM & i18n integrity guards for TextoDocx inside TaxPrep
+    html = (UI_DIR / "index.html").read_text(encoding="utf-8")
+    i18n = (UI_DIR / "i18n.js").read_text(encoding="utf-8")
+    app_js = (UI_DIR / "app.js").read_text(encoding="utf-8")
+
+    # Old spell popover removed; new overlay, hover card, open/view/recents/save-direct present
+    assert 'id="tdxSpellPopover"' not in html
+    for req_id in (
+        "tdxSpellOverlay",
+        "tdxSpellHoverCard",
+        "tdxPdfViewerModal",
+        "btnTdxOpenDocx",
+        "btnTdxViewPdf",
+        "btnTdxRecentsToggle",
+        "tdxRecentsPopover",
+        "tdxActiveDocName",
+        "tdxDocBadge",
+        "btnTdxSaveDirect",
+        "toastActionBtn",
+    ):
+        assert f'id="{req_id}"' in html, f"Missing required TextoDocx element #{req_id}"
+
+    # Every TextoDocx / Toast getElementById referenced in app.js exists in index.html
+    html_ids = set(re.findall(r'id="([^"]+)"', html))
+    tdx_js_refs = {
+        m
+        for m in re.findall(r'getElementById\(["\']([^"\']+)["\']\)', app_js)
+        if "tdx" in m.lower() or "toast" in m.lower()
+    }
+    assert sorted(tdx_js_refs - html_ids) == []
+
+    # No duplicated Theme or UI language switcher inside TextoDocx window
+    tdx_start = html.index('id="floatingTextoDocxWin"')
+    tdx_end = html.index('id="floatingPdfViewer"', tdx_start)
+    tdx_html = html[tdx_start:tdx_end]
+    assert "btnTheme" not in tdx_html
+    assert "btnUiLang" not in tdx_html
+
+    # Neutral OpenXML labels (no third-party office brand name in save modal)
+    assert "Microsoft Word" not in i18n
+
+    # Every data-i18n / data-title-i18n / data-tooltip-i18n / data-placeholder-i18n key exists in BOTH en & es
+    en_part, es_part = i18n.split("\n  es: {", 1)
+    all_keys = set(re.findall(r'data-(?:i18n|title-i18n|tooltip-i18n|placeholder-i18n)="([A-Za-z0-9_]+)"', html))
+    for k in all_keys:
+        assert f"{k}:" in en_part, f"Missing EN i18n key in i18n.js: {k}"
+        assert f"{k}:" in es_part, f"Missing ES i18n key in i18n.js: {k}"
+
+    # Confirm Ver PDF viewer modal is wired cleanly
+    assert "openTdxPdfViewerByPath" in app_js and "openTdxPdfViewerDialog" in app_js
+    db.close()
