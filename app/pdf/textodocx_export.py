@@ -175,7 +175,7 @@ def generate_textodocx_docx(doc_model: dict[str, Any], out_path: Path) -> Path:
     out_path = Path(out_path)
     out_path.parent.mkdir(parents=True, exist_ok=True)
 
-    title = str(doc_model.get("title") or "").strip()
+    # Note: doc_model["title"] is used strictly as the export filename (never injected onto page 1)
     lang = "es-ES" if str(doc_model.get("lang") or "es").lower().startswith("es") else "en-US"
     spacing_key = str(doc_model.get("spacing") or "normal")
     font_family = str(doc_model.get("fontFamily") or "Arial").strip() or "Arial"
@@ -188,15 +188,6 @@ def generate_textodocx_docx(doc_model: dict[str, Any], out_path: Path) -> Path:
 
     media_files: list[tuple[str, bytes, str]] = []  # (rid, bytes, ext)
     body_xml: list[str] = []
-
-    # Document Title Header (only if non-empty and not default untitled)
-    if title:
-        safe_font = xml_escape(font_family)
-        body_xml.append(
-            f'<w:p><w:pPr><w:spacing w:before="0" w:after="160" w:line="{line_twips}" w:lineRule="auto"/></w:pPr>'
-            f'<w:r><w:rPr><w:rFonts w:ascii="{safe_font}" w:hAnsi="{safe_font}" w:cs="{safe_font}"/><w:b/><w:sz w:val="40"/><w:szCs w:val="40"/><w:color w:val="0F172A"/><w:lang w:val="{lang}"/></w:rPr>'
-            f'<w:t xml:space="preserve">{xml_escape(title)}</w:t></w:r></w:p>'
-        )
 
     for blk in blocks:
         if not isinstance(blk, dict):
@@ -617,7 +608,7 @@ def generate_textodocx_pdf(doc_model: dict[str, Any], out_pdf: Path) -> Path:
     out_pdf = Path(out_pdf)
     out_pdf.parent.mkdir(parents=True, exist_ok=True)
 
-    title = str(doc_model.get("title") or "").strip()
+    # Note: doc_model["title"] is used strictly as the export filename (never injected onto page 1)
     spacing_key = str(doc_model.get("spacing") or "normal")
     font_family = str(doc_model.get("fontFamily") or "Arial")
     fonts = _PdfFontSet(font_family)
@@ -640,17 +631,6 @@ def generate_textodocx_pdf(doc_model: dict[str, Any], out_pdf: Path) -> Path:
             page = pdf.new_page(width=page_w, height=page_h)
             fonts.register_on_page(page)
             y = margin_y
-
-    # Title (only render header when user provided a non-empty title)
-    if title:
-        title_lines = _wrap_text_pixels(title, fonts, "bold", 18.0, max_w)
-        ensure_space(len(title_lines) * 24.0 + 16.0)
-        for tl in title_lines:
-            _draw_aligned_line(page, margin_x, page_w - margin_x, y + 16.0, tl, fonts, "bold", 18.0, (0.06, 0.09, 0.16), "left")
-            y += 22.0
-        y += 4.0
-        page.draw_line((margin_x, y), (page_w - margin_x, y), color=(0.82, 0.86, 0.92), width=0.9)
-        y += 16.0
 
     for blk in blocks:
         if not isinstance(blk, dict):

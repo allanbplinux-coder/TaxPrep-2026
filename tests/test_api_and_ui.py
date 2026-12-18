@@ -167,8 +167,8 @@ def test_api_multi_year_bootstrap_and_create_return(tmp_path: Path, monkeypatch)
     api = TaxPrepApi(db=db)
 
     boot = api.bootstrap()
-    assert boot["app_version"] == "1.3.28"
-    assert boot["app_release_date"] == "2026-12-16"
+    assert boot["app_version"] == "1.3.29"
+    assert boot["app_release_date"] == "2026-12-17"
     assert boot["store_url"] == "https://apps.microsoft.com/detail/9P1TG0PH7JL8"
     assert boot["app_release_notes_en"]
     assert boot["app_release_notes_es"]
@@ -607,13 +607,13 @@ def test_textodocx_export_docx_pdf_and_vault_isolation(tmp_path: Path, monkeypat
     dx = api.export_textodocx_docx(rid_a, doc_model, prompt_save_dialog=False)
     assert dx["cancelled"] is False
     dx_path = Path(dx["path"])
-    assert dx_path.exists() and dx_path.suffix == ".docx"
+    assert dx_path.exists() and dx_path.name == "Carta_de_Aclaracion_IRS.docx"
     with zipfile.ZipFile(dx_path, "r") as zf:
         names = zf.namelist()
         assert "word/document.xml" in names
         assert "word/media/image_1.png" in names
         xml_txt = zf.read("word/document.xml").decode("utf-8")
-        assert "Carta de Aclaracion IRS" in xml_txt
+        assert "Carta de Aclaracion IRS" not in xml_txt  # Title is filename-only, not injected into body
         assert "Resumen Fiscal" in xml_txt
         assert 'w:ascii="Georgia"' in xml_txt
         m_ext = re.search(r'<wp:extent cx="(\d+)" cy="(\d+)"/>', xml_txt)
@@ -825,7 +825,12 @@ def test_local_at_rest_aes256_gcm_encryption_and_migration(tmp_path: Path, monke
     assert pc_res["ok"] is True
     assert saved_pc.read_bytes().startswith(b"%PDF-")
 
-    # Verify portable backup .zip exports readable PDF and re-encrypts on restore
+    # Verify encrypted per-profile tools_data (Notes & TextoDocx) roundtrip + backup/restore + open_document guard
+    assert api.save_tool_state(rid, "notes", {"title": "Secreto", "body": "Clave bancaria 889900"})["ok"] is True
+    assert api.save_tool_state(rid, "textodocx", {"title": "Carta_Confidencial", "blocks": [{"id": "b1", "type": "paragraph", "content": "Borrador secreto 774411"}]})["ok"] is True
+    assert api.open_document(doc_id)["opened"] is False
+
+    # Verify portable backup .zip exports readable PDF + tools_data and re-encrypts everything on restore
     zip_out = tmp_path / "portable_backup.zip"
     bk = api.export_backup_zip(prompt_save_dialog=False, dest_path=str(zip_out))
     assert bk["cancelled"] is False and bk["count"] == 1
@@ -833,21 +838,29 @@ def test_local_at_rest_aes256_gcm_encryption_and_migration(tmp_path: Path, monke
         vault_entries = [n for n in zf.namelist() if n.startswith("vault/")]
         assert len(vault_entries) == 1
         assert zf.read(vault_entries[0]).startswith(b"%PDF-")
+        manifest = json.loads(zf.read("backup.json").decode("utf-8"))
+        assert manifest["returns"][0]["tools_data"]["notes"]["body"] == "Clave bancaria 889900"
 
     restored = api.import_backup_zip(str(zip_out))
     assert restored["imported_count"] == 1
+    assert restored["active"]["tools_data"]["notes"]["body"] == "Clave bancaria 889900"
+    assert restored["active"]["tools_data"]["textodocx"]["title"] == "Carta_Confidencial"
     restored_doc_path = Path(restored["active"]["documents"][0]["stored_path"])
     assert restored_doc_path.read_bytes().startswith(VAULT_MAGIC)
 
-    # Close DB and inspect raw SQLite file + column values: no plaintext SSN anywhere
+    # Close DB and inspect raw SQLite file + column values: no plaintext SSN or tools notes anywhere
     db.close()
     raw_conn = sqlite3.connect(data_dir / "taxprep.db")
     stored_jsons = [r[0] for r in raw_conn.execute("SELECT input_json FROM returns").fetchall()]
+    tool_jsons = [r[0] for r in raw_conn.execute("SELECT data_json FROM profile_tools").fetchall()]
     raw_conn.close()
     assert stored_jsons and all(s.startswith(TEXT_PREFIX) for s in stored_jsons)
+    assert tool_jsons and all(s.startswith(TEXT_PREFIX) for s in tool_jsons)
     db_bytes = (data_dir / "taxprep.db").read_bytes()
     assert b"123-45-6789" not in db_bytes
     assert b"Elena" not in db_bytes
+    assert b"889900" not in db_bytes
+    assert b"774411" not in db_bytes
 
     # 3. Verify legacy plaintext SQLite row + plaintext Vault PDF auto-migrate on startup
     legacy_dir = tmp_path / "appdata_legacy"

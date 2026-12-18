@@ -1,4 +1,4 @@
-/* TaxPrep 2026 Desktop App Controller */
+/* TaxPrep Local Desktop App Controller */
 (function () {
   const state = {
     lang: "en",
@@ -11,6 +11,7 @@
     calc4868: null,
     calc9465: null,
     documents: [],
+    toolsData: {},
     activeSubtab: "f1040",
     activeTab: "vault",
     activeFaqFilter: "all",
@@ -391,10 +392,73 @@
       state.calc4868 = resp.active.calc_4868;
       state.calc9465 = resp.active.calc_9465;
       state.documents = resp.active.documents || [];
+      if (!opts.preserveLocalInput) {
+        state.toolsData = (resp.active.tools_data && typeof resp.active.tools_data === "object")
+          ? resp.active.tools_data
+          : {};
+      }
     }
     renderAll(!opts.preserveLocalInput && opts.forceAll, Boolean(opts.preserveLocalInput));
-    syncNotesForActiveProfile();
-    if (typeof syncProfileToolsState === "function") syncProfileToolsState();
+    if (!opts.preserveLocalInput) {
+      syncNotesForActiveProfile();
+      if (typeof syncProfileToolsState === "function") syncProfileToolsState();
+    }
+  }
+
+  const _toolSaveTimers = {};
+  function persistToolStateEncrypted(toolKey, payload, debounceMs = 240, legacyKey = "") {
+    const rid = state.activeReturnId;
+    if (!rid) return;
+    if (!state.toolsData || typeof state.toolsData !== "object") state.toolsData = {};
+    state.toolsData[toolKey] = payload;
+    if (legacyKey) {
+      try { localStorage.removeItem(legacyKey); } catch (_) {}
+    }
+    const doSave = () => {
+      if (window.pywebview && window.pywebview.api && window.pywebview.api.save_tool_state) {
+        window.pywebview.api.save_tool_state(rid, toolKey, payload).catch(() => {});
+      }
+    };
+    clearTimeout(_toolSaveTimers[toolKey]);
+    if (debounceMs <= 0) {
+      doSave();
+    } else {
+      _toolSaveTimers[toolKey] = setTimeout(doSave, debounceMs);
+    }
+  }
+
+  function deleteToolStateEncrypted(toolKey, legacyKey = "") {
+    const rid = state.activeReturnId;
+    if (state.toolsData && typeof state.toolsData === "object") {
+      delete state.toolsData[toolKey];
+    }
+    clearTimeout(_toolSaveTimers[toolKey]);
+    if (legacyKey) {
+      try { localStorage.removeItem(legacyKey); } catch (_) {}
+    }
+    if (rid && window.pywebview && window.pywebview.api && window.pywebview.api.delete_tool_state) {
+      window.pywebview.api.delete_tool_state(rid, toolKey).catch(() => {});
+    }
+  }
+
+  function readToolStateWithMigration(toolKey, legacyKey) {
+    if (state.toolsData && Object.prototype.hasOwnProperty.call(state.toolsData, toolKey) && state.toolsData[toolKey] !== null) {
+      if (legacyKey) {
+        try { localStorage.removeItem(legacyKey); } catch (_) {}
+      }
+      return state.toolsData[toolKey];
+    }
+    if (legacyKey) {
+      try {
+        const raw = localStorage.getItem(legacyKey);
+        if (raw) {
+          const parsed = JSON.parse(raw);
+          persistToolStateEncrypted(toolKey, parsed, 0, legacyKey);
+          return parsed;
+        }
+      } catch (_) {}
+    }
+    return null;
   }
 
   function getNotesStorageKey() {
@@ -406,16 +470,11 @@
     const areaEl = document.getElementById("toolsNotesArea");
     if (!titleEl && !areaEl) return;
     let saved = { title: "", body: "" };
-    try {
-      const raw = localStorage.getItem(getNotesStorageKey());
-      if (raw) {
-        const parsed = JSON.parse(raw);
-        if (parsed && typeof parsed === "object") {
-          saved.title = String(parsed.title || "");
-          saved.body = String(parsed.body || "");
-        }
-      }
-    } catch (_) {}
+    const parsed = readToolStateWithMigration("notes", getNotesStorageKey());
+    if (parsed && typeof parsed === "object") {
+      saved.title = String(parsed.title || "");
+      saved.body = String(parsed.body || "");
+    }
     if (titleEl) titleEl.value = saved.title;
     if (areaEl) areaEl.value = saved.body;
   }
@@ -426,19 +485,20 @@
     state.returns.forEach((r) => {
       const opt = document.createElement("option");
       opt.value = r.id;
-      const yr = r.tax_year || 2026;
-      opt.textContent = `${r.profile_name} (${yr} • ${r.filing_status.toUpperCase()})`;
+      const yr = String(r.tax_year || 2026);
+      const baseName = String(r.profile_name || "").trim() || `${yr} Return`;
+      opt.textContent = baseName.includes(yr) ? baseName : `${baseName} (${yr})`;
+      opt.title = `${baseName} (${yr} • ${String(r.filing_status || "single").toUpperCase()})`;
       opt.selected = r.id === state.activeReturnId;
       sel.appendChild(opt);
     });
+    const activeRet = state.returns.find((r) => r.id === state.activeReturnId);
+    if (activeRet) {
+      sel.title = `${activeRet.profile_name} (${activeRet.tax_year || 2026} • ${String(activeRet.filing_status || "single").toUpperCase()})`;
+    }
     const badge = document.getElementById("activeTaxYearBadge");
-    if (badge && state.input) {
-      const yr = Number(state.input.tax_year || 2026);
-      const meta = (state.taxYearMeta || []).find((m) => Number(m.tax_year) === yr);
-      const isProv = meta ? Boolean(meta.is_provisional) : yr > 2026;
-      badge.textContent = isProv ? `${yr}*` : String(yr);
-      badge.style.background = isProv ? "#78350f" : "#1e3a8a";
-      badge.style.color = isProv ? "#fde68a" : "#bae6fd";
+    if (badge) {
+      badge.textContent = "1040";
     }
   }
 
@@ -647,7 +707,12 @@
   function getDocImportStatus(doc, inp, importedSources) {
     if (!doc) return "pending";
     if (doc.parse_status === "generated_1040") return "generated_1040";
-    if (doc.parse_status === "manual_reference") return "manual_reference";
+    if (
+      doc.parse_status === "manual_reference" ||
+      doc.parse_status === "reference" ||
+      doc.doc_type === "TEXTODOCX" ||
+      doc.doc_type === "NOTE"
+    ) return "manual_reference";
     if (doc.doc_type === "1095-B" || doc.doc_type === "1095-C") return "info";
     if (doc.doc_type === "SSA-1099" && ((inp && inp.ssa_1099_box5_total) || 0) > 0) return "imported";
     const srcSet = importedSources || getImportedSourceSet(inp);
@@ -661,7 +726,7 @@
     const wrap = document.getElementById("vaultList");
     wrap.innerHTML = "";
     if (!state.documents.length) {
-      wrap.innerHTML = `<div class="card muted" style="grid-column: 1 / -1;">${t("vaultEmpty")}</div>`;
+      wrap.innerHTML = `<div class="vault-empty-state">${t("vaultEmpty")}</div>`;
       return;
     }
     const esLang = state.lang === "es";
@@ -680,62 +745,62 @@
         .map(([k, v]) => `<div><span class="muted-sm">${k}:</span> <strong class="mono">${v}</strong></div>`)
         .join("");
 
-      const statusBadgeHtml = importStatus === "pending"
-        ? `<span class="pill pill-pending">⚠️ ${L("Pending Import", "Sin importar")}</span>`
-        : (importStatus === "generated_1040"
-            ? `<span class="pill parsed">✅ ${L("Generated (1040)", "Generado (1040)")}</span>`
-            : (importStatus === "imported"
-                ? `<span class="pill parsed">✅ ${L("Imported", "Importado")}</span>`
-                : (importStatus === "reviewed"
-                    ? `<span class="pill pill-reviewed">✅ ${L("Reviewed (Manual)", "Revisado (Manual)")}</span>`
-                    : (importStatus === "manual_reference"
-                        ? `<span class="pill pill-reference">📄 ${L("Reference Only", "Solo Referencia")}</span>`
-                        : `<span class="pill pill-info">ℹ️ ${L("Info Only", "Informativo")}</span>`))));
-
-      const isRefOnly = doc.parse_status === "manual_reference";
+      const isTextoDocx = doc.doc_type === "TEXTODOCX";
+      const isRefOnly =
+        doc.parse_status === "manual_reference" ||
+        doc.parse_status === "reference" ||
+        isTextoDocx ||
+        doc.doc_type === "NOTE" ||
+        Object.keys(doc.extracted_fields || {}).length === 0;
       const isGen1040 = doc.parse_status === "generated_1040";
-      const parseStatusLabel = isRefOnly
-        ? L("reference", "referencia")
-        : (isGen1040 ? L("generated", "generado") : doc.parse_status);
-      const bodySubHtml = isGen1040
-        ? `<span class="muted-sm">${L("Form 1040 draft saved in Vault. Open to verify, then Save to PC.", "Borrador Form 1040 guardado en Bóveda. Ábrelo para verificar y luego guárdalo en tu PC.")}</span>`
-        : (isRefOnly
-            ? `<span class="muted-sm">${L("Manual reference PDF (no auto-scan)", "PDF de referencia manual (sin escaneo)")}</span>`
-            : (efEntries || `<span class="muted-sm">${L("Manual entry / attachment", "Entrada manual / adjunto")}</span>`));
 
-      const actionBtnsHtml = isGen1040
+      // Single unified status badge (zero duplicate/redundant pills)
+      const statusBadgeHtml = isGen1040
+        ? `<span class="pill parsed">✅ ${L("Generated (1040)", "Generado (1040)")}</span>`
+        : (isTextoDocx
+            ? `<span class="pill pill-reference">🔒 ${L("Encrypted PDF", "PDF Cifrado")}</span>`
+            : (importStatus === "pending"
+                ? `<span class="pill pill-pending">⚠️ ${L("Pending Import", "Sin importar")}</span>`
+                : (importStatus === "imported"
+                    ? `<span class="pill parsed">✅ ${L("Imported", "Importado")}</span>`
+                    : (importStatus === "reviewed"
+                        ? `<span class="pill pill-reviewed">✅ ${L("Reviewed (Manual)", "Revisado (Manual)")}</span>`
+                        : (importStatus === "manual_reference"
+                            ? `<span class="pill pill-reference">📄 ${L("Reference Only", "Solo Referencia")}</span>`
+                            : `<span class="pill pill-info">ℹ️ ${L("Info Only", "Informativo")}</span>`)))));
+
+      const bodySubHtml = isGen1040
+        ? `${L("Form 1040 draft saved encrypted in Vault. Open to verify, then Save to PC.", "Borrador Form 1040 cifrado en Bóveda. Ábrelo para verificar y luego guárdalo en tu PC.")}`
+        : (isTextoDocx
+            ? `${L("Encrypted TextoDocx PDF saved in this profile's Vault.", "Documento TextoDocx guardado cifrado (PDF) en la Bóveda de este perfil.")}`
+            : (isRefOnly
+                ? `${L("Encrypted local reference PDF (manual entry).", "PDF de referencia local cifrado (entrada manual).")}`
+                : (efEntries || `${L("Manual entry / attachment", "Entrada manual / adjunto")}`)));
+
+      const actionBtnsHtml = (isGen1040 || isRefOnly)
         ? `
-          <button class="btn-primary btn-view-float" style="padding:5px 10px;font-size:12px">${t("viewPdfBtn")}</button>
-          <button class="btn-secondary btn-save-pc" style="padding:5px 10px;font-size:12px">${t("saveToPcBtn")}</button>
-          <button class="btn-danger-sm btn-del-doc">${t("removeBtn")}</button>
+          <button class="btn-primary btn-view-float">${t("viewPdfBtn")}</button>
+          <button class="btn-secondary btn-save-pc">${t("saveToPcBtn")}</button>
+          <button class="btn-danger-sm btn-del-doc">🗑️ ${t("removeBtn")}</button>
         `
-        : (isRefOnly
-            ? `
-              <button class="btn-primary btn-view-float" style="padding:5px 10px;font-size:12px">${t("viewPdfBtn")}</button>
-              <button class="btn-secondary btn-save-pc" style="padding:5px 10px;font-size:12px">${t("saveToPcBtn")}</button>
-              <button class="btn-danger-sm btn-del-doc">${t("removeBtn")}</button>
-            `
-            : `
-              <button class="btn-primary btn-review-doc" style="padding:5px 10px;font-size:12px">${t("reviewApplyBtn")}</button>
-              <button class="btn-secondary btn-view-float" style="padding:5px 10px;font-size:12px">${t("viewPdfBtn")}</button>
-              <button class="btn-secondary btn-save-pc" style="padding:5px 10px;font-size:12px">${t("saveToPcBtn")}</button>
-              <button class="btn-danger-sm btn-del-doc">${t("removeBtn")}</button>
-            `);
+        : `
+          <button class="btn-primary btn-review-doc">${t("reviewApplyBtn")}</button>
+          <button class="btn-secondary btn-view-float">${t("viewPdfBtn")}</button>
+          <button class="btn-secondary btn-save-pc">${t("saveToPcBtn")}</button>
+          <button class="btn-danger-sm btn-del-doc">🗑️ ${t("removeBtn")}</button>
+        `;
 
       card.innerHTML = `
         <div>
-          <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap;margin-bottom:6px">
+          <div class="vault-card-head">
             <span class="pill">${escHtml(doc.doc_type)}</span>
-            <div style="display:flex;gap:5px;align-items:center;flex-wrap:wrap">
-              ${statusBadgeHtml}
-              <span class="pill ${escHtml(doc.parse_status)}">${escHtml(parseStatusLabel)}</span>
-            </div>
+            ${statusBadgeHtml}
           </div>
-          <div style="font-weight:600;word-break:break-word">${escHtml(doc.original_filename)}</div>
-          <div class="muted-sm">${(doc.size_bytes / 1024).toFixed(1)} KB</div>
-          <div style="margin-top:8px;font-size:12px">${bodySubHtml}</div>
+          <div class="vault-card-title">${escHtml(doc.original_filename)}</div>
+          <div class="vault-card-meta">${(doc.size_bytes / 1024).toFixed(1)} KB</div>
+          <div class="vault-card-body">${bodySubHtml}</div>
         </div>
-        <div class="btn-row">
+        <div class="vault-card-actions">
           ${actionBtnsHtml}
         </div>
       `;
@@ -817,7 +882,7 @@
         box.innerHTML = `
           <div class="rep-item-head">
             <span>#${idx + 1} ${[d.first_name, d.last_name, d.second_last_name].filter(Boolean).join(" ")} ${badge ? `<span class="pill parsed">${badge}</span>` : ""}</span>
-            <button class="btn-danger-sm" data-remove="dependents" data-idx="${idx}">${t("removeBtn")}</button>
+            <button class="btn-danger-sm" data-remove="dependents" data-idx="${idx}">🗑️ ${t("removeBtn")}</button>
           </div>
           <div class="form-grid cols-4">
             ${makeFieldHtml(t("firstName"), "first_name", idx, "dependents", d.first_name)}
@@ -854,7 +919,7 @@
         box.innerHTML = `
           <div class="rep-item-head">
             <span>W-2 #${idx + 1}: ${w.employer_name || L("Employer", "Empleador")}</span>
-            <button class="btn-danger-sm" data-remove="w2s" data-idx="${idx}">${t("removeBtn")}</button>
+            <button class="btn-danger-sm" data-remove="w2s" data-idx="${idx}">🗑️ ${t("removeBtn")}</button>
           </div>
           <div class="form-grid cols-4">
             <div class="field">
@@ -895,7 +960,7 @@
         box.innerHTML = `
           <div class="rep-item-head">
             <span>${n.form_type} #${idx + 1}: ${n.payer_name || n.business_name || L("Payer", "Pagador")}</span>
-            <button class="btn-danger-sm" data-remove="form_1099_necs" data-idx="${idx}">${t("removeBtn")}</button>
+            <button class="btn-danger-sm" data-remove="form_1099_necs" data-idx="${idx}">🗑️ ${t("removeBtn")}</button>
           </div>
           <div class="form-grid cols-4">
             <div class="field">
@@ -930,7 +995,7 @@
         box.innerHTML = `
           <div class="rep-item-head">
             <span>1099-INT #${idx + 1}: ${item.payer_name || L("Bank", "Banco")}</span>
-            <button class="btn-danger-sm" data-remove="form_1099_ints" data-idx="${idx}">${t("removeBtn")}</button>
+            <button class="btn-danger-sm" data-remove="form_1099_ints" data-idx="${idx}">🗑️ ${t("removeBtn")}</button>
           </div>
           <div class="form-grid cols-3">
             ${makeFieldHtml(L("Payer", "Pagador / Banco"), "payer_name", idx, "form_1099_ints", item.payer_name)}
@@ -956,7 +1021,7 @@
         box.innerHTML = `
           <div class="rep-item-head">
             <span>1099-DIV #${idx + 1}: ${item.payer_name || L("Broker", "Corredor")}</span>
-            <button class="btn-danger-sm" data-remove="form_1099_divs" data-idx="${idx}">${t("removeBtn")}</button>
+            <button class="btn-danger-sm" data-remove="form_1099_divs" data-idx="${idx}">🗑️ ${t("removeBtn")}</button>
           </div>
           <div class="form-grid cols-3">
             ${makeFieldHtml(L("Payer", "Pagador / Corredor"), "payer_name", idx, "form_1099_divs", item.payer_name)}
@@ -982,7 +1047,7 @@
         box.innerHTML = `
           <div class="rep-item-head">
             <span>1099-R #${idx + 1}: ${r.payer_name || L("Custodian", "Custodio")}</span>
-            <button class="btn-danger-sm" data-remove="form_1099_rs" data-idx="${idx}">${t("removeBtn")}</button>
+            <button class="btn-danger-sm" data-remove="form_1099_rs" data-idx="${idx}">🗑️ ${t("removeBtn")}</button>
           </div>
           <div class="form-grid cols-4">
             ${makeFieldHtml(L("Payer", "Institución / Pagador"), "payer_name", idx, "form_1099_rs", r.payer_name)}
@@ -1014,7 +1079,7 @@
         box.innerHTML = `
           <div class="rep-item-head">
             <span>${L("Vehicle", "Vehículo")} #${idx + 1}: ${v.vin || "VIN"}</span>
-            <button class="btn-danger-sm" data-remove="vehicle_loans" data-idx="${idx}">${t("removeBtn")}</button>
+            <button class="btn-danger-sm" data-remove="vehicle_loans" data-idx="${idx}">🗑️ ${t("removeBtn")}</button>
           </div>
           <div class="form-grid cols-4">
             ${makeFieldHtml(L("17-Char VIN", "VIN (17 Caracteres)"), "vin", idx, "vehicle_loans", v.vin)}
@@ -1041,7 +1106,7 @@
         box.innerHTML = `
           <div class="rep-item-head">
             <span>Form 1098 #${idx + 1}: ${m.lender_name || L("Mortgage Lender", "Banco Hipotecario")}</span>
-            <button class="btn-danger-sm" data-remove="form_1098_mortgages" data-idx="${idx}">${t("removeBtn")}</button>
+            <button class="btn-danger-sm" data-remove="form_1098_mortgages" data-idx="${idx}">🗑️ ${t("removeBtn")}</button>
           </div>
           <div class="form-grid cols-4">
             ${makeFieldHtml(L("Lender Name", "Nombre del Banco/Acreedor"), "lender_name", idx, "form_1098_mortgages", m.lender_name)}
@@ -1090,7 +1155,7 @@
             <span>Form 1095-A #${idx + 1}: ${f.policy_number || L("Policy", "Póliza")}</span>
             <div class="btn-row">
               <button type="button" class="btn-secondary btn-copy-jan-1095" data-mkt-copy="${idx}" style="padding:3px 8px;font-size:11px">${L("Copy Jan → All 12 mo", "Copiar Ene → 12 meses")}</button>
-              <button class="btn-danger-sm" data-remove="form_1095as" data-idx="${idx}">${t("removeBtn")}</button>
+              <button class="btn-danger-sm" data-remove="form_1095as" data-idx="${idx}">🗑️ ${t("removeBtn")}</button>
             </div>
           </div>
           <div class="form-grid cols-3" style="margin-bottom:8px">
@@ -1136,7 +1201,7 @@
         box.innerHTML = `
           <div class="rep-item-head">
             <span>1099-B #${idx + 1}: ${b.description || b.payer_name || L("Sale", "Venta")} <span class="pill ${net >= 0 ? "parsed" : "warn"}">${fmtMoney(net)}</span></span>
-            <button class="btn-danger-sm" data-remove="form_1099_bs" data-idx="${idx}">${t("removeBtn")}</button>
+            <button class="btn-danger-sm" data-remove="form_1099_bs" data-idx="${idx}">🗑️ ${t("removeBtn")}</button>
           </div>
           <div class="form-grid cols-4">
             ${makeFieldHtml(L("Broker / Payer", "Corredor / Plataforma"), "payer_name", idx, "form_1099_bs", b.payer_name)}
@@ -1815,15 +1880,31 @@
 
   function renderGuideModal() {
     const body = document.getElementById("guideBody");
+    const searchEl = document.getElementById("guideSearchInput");
+    const q = (searchEl && searchEl.value || "").trim().toLowerCase();
     const steps = (window.HELP_CONTENT && window.HELP_CONTENT.guideSteps) || [];
     const whatLbl = state.lang === "es" ? "Qué ingresar:" : "What to enter:";
     const autoLbl = state.lang === "es" ? "Qué hace automático:" : "Auto-calculated:";
-    body.innerHTML = `<div class="guide-list">${steps.map((s) => {
+    const filtered = q
+      ? steps.filter((s) => {
+          const txt = s[state.lang] || s.en;
+          const hay = `${s.step} ${txt.title} ${txt.whatToEnter} ${txt.autoDoes}`.toLowerCase();
+          return hay.includes(q);
+        })
+      : steps;
+
+    if (!filtered.length) {
+      body.innerHTML = `<div class="muted-sm" style="padding:18px; text-align:center">${escHtml(t("guideNoMatch"))}</div>`;
+      return;
+    }
+
+    body.innerHTML = `<div class="guide-list">${filtered.map((s) => {
       const txt = s[state.lang] || s.en;
+      const ico = s.icon ? `<span style="margin-right:6px">${s.icon}</span>` : "";
       return `
         <div class="guide-step">
           <div class="guide-step-head">
-            <div><span class="guide-num">${s.step}</span><strong>${txt.title}</strong></div>
+            <div><span class="guide-num">${s.step}</span>${ico}<strong>${txt.title}</strong></div>
             <button class="btn-secondary btn-jump-step" data-jump-tab="${s.tab}" style="padding:4px 10px;font-size:12px">${t("goToSectionBtn")} →</button>
           </div>
           <p class="guide-detail"><strong>${whatLbl}</strong> ${txt.whatToEnter}</p>
@@ -1835,10 +1916,13 @@
     body.querySelectorAll(".btn-jump-step").forEach((btn) => {
       btn.onclick = () => {
         document.getElementById("guideModal").classList.add("hidden");
-        if (btn.dataset.jumpTab === "settings") {
+        const dest = btn.dataset.jumpTab;
+        if (dest === "settings") {
           openSettingsModal();
+        } else if (dest === "tools") {
+          setTimeout(() => document.getElementById("btnOpenTools")?.click(), 0);
         } else {
-          switchTab(btn.dataset.jumpTab);
+          switchTab(dest);
         }
       };
     });
@@ -1846,16 +1930,29 @@
 
   function renderFaqModal() {
     const wrap = document.getElementById("faqList");
+    const searchEl = document.getElementById("faqSearchInput");
+    const q = (searchEl && searchEl.value || "").trim().toLowerCase();
     const faqs = (window.HELP_CONTENT && window.HELP_CONTENT.faqs) || [];
     const filter = state.activeFaqFilter || "all";
     document.querySelectorAll("#faqFilters .faq-pill").forEach((p) => {
       p.classList.toggle("active", p.dataset.status === filter);
     });
-    const visible = filter === "all"
+    let visible = filter === "all"
       ? faqs
       : (filter === "dates"
           ? faqs.filter((f) => f.status === "dates")
           : faqs.filter((f) => f.status === filter || f.status === "all"));
+    if (q) {
+      visible = visible.filter((f) => {
+        const item = f[state.lang] || f.en;
+        const hay = `${item.tag || ""} ${item.q || ""} ${item.a || ""}`.toLowerCase();
+        return hay.includes(q);
+      });
+    }
+    if (!visible.length) {
+      wrap.innerHTML = `<div class="muted-sm" style="padding:18px; text-align:center">${escHtml(t("faqNoMatch"))}</div>`;
+      return;
+    }
     wrap.innerHTML = visible.map((f) => {
       const item = f[state.lang] || f.en;
       const linksHtml = (item.links && item.links.length)
@@ -1965,14 +2062,20 @@
         if (panel) panel.classList.add("active");
       };
     }
+    document.getElementById("guideSearchInput")?.addEventListener("input", () => renderGuideModal());
     document.getElementById("btnOpenGuide").onclick = () => {
+      const gs = document.getElementById("guideSearchInput");
+      if (gs) gs.value = "";
       renderGuideModal();
       document.getElementById("guideModal").classList.remove("hidden");
     };
     document.getElementById("btnCloseGuide").onclick = closeGuide;
     document.getElementById("btnDoneGuide").onclick = closeGuide;
 
+    document.getElementById("faqSearchInput")?.addEventListener("input", () => renderFaqModal());
     document.getElementById("btnOpenFaq").onclick = () => {
+      const fs = document.getElementById("faqSearchInput");
+      if (fs) fs.value = "";
       renderFaqModal();
       document.getElementById("faqModal").classList.remove("hidden");
     };
@@ -2406,15 +2509,15 @@
       showToast(t("toolsCalcCopiedMsg"));
     });
     const saveNotesLocalDraft = () => {
-      try {
-        localStorage.setItem(
-          getNotesStorageKey(),
-          JSON.stringify({
-            title: (toolsNotesTitle && toolsNotesTitle.value) || "",
-            body: (toolsNotesArea && toolsNotesArea.value) || "",
-          })
-        );
-      } catch (_) {}
+      persistToolStateEncrypted(
+        "notes",
+        {
+          title: (toolsNotesTitle && toolsNotesTitle.value) || "",
+          body: (toolsNotesArea && toolsNotesArea.value) || "",
+        },
+        260,
+        getNotesStorageKey()
+      );
     };
     toolsNotesTitle?.addEventListener("input", saveNotesLocalDraft);
     toolsNotesArea?.addEventListener("input", saveNotesLocalDraft);
@@ -2426,7 +2529,7 @@
     document.getElementById("btnNotesClear")?.addEventListener("click", () => {
       if (toolsNotesTitle) toolsNotesTitle.value = "";
       if (toolsNotesArea) toolsNotesArea.value = "";
-      try { localStorage.removeItem(getNotesStorageKey()); } catch (_) {}
+      deleteToolStateEncrypted("notes", getNotesStorageKey());
       showToast(t("toolsNotesClearedMsg"));
     });
     let calcPointerInside = false;
@@ -2473,7 +2576,7 @@
     const getAdderKey = () => `taxprep_adder_${state.activeReturnId || "default"}`;
     let adderItems = [];
     const saveAdderLocal = () => {
-      try { localStorage.setItem(getAdderKey(), JSON.stringify(adderItems)); } catch (_) {}
+      persistToolStateEncrypted("adder", adderItems, 120, getAdderKey());
     };
     const renderAdder = () => {
       if (!adderListEl) return;
@@ -2682,7 +2785,7 @@
     const getPendingKey = () => `taxprep_pending_${state.activeReturnId || "default"}`;
     let pendingState = { checked: [], custom: [] };
     const savePendingLocal = () => {
-      try { localStorage.setItem(getPendingKey(), JSON.stringify(pendingState)); } catch (_) {}
+      persistToolStateEncrypted("pending", pendingState, 120, getPendingKey());
     };
     const renderPendingTool = () => {
       if (!pendingToolList) return;
@@ -2745,31 +2848,19 @@
     });
 
     window.syncProfileToolsState = () => {
-      try {
-        const rawA = localStorage.getItem(getAdderKey());
-        adderItems = rawA ? JSON.parse(rawA) : [];
-        if (!Array.isArray(adderItems)) adderItems = [];
-      } catch (_) {
-        adderItems = [];
-      }
+      const parsedA = readToolStateWithMigration("adder", getAdderKey());
+      adderItems = Array.isArray(parsedA) ? parsedA : [];
       renderAdder();
-      try {
-        const rawP = localStorage.getItem(getPendingKey());
-        const parsedP = rawP ? JSON.parse(rawP) : null;
-        pendingState = parsedP && typeof parsedP === "object"
-          ? { checked: Array.isArray(parsedP.checked) ? parsedP.checked : [], custom: Array.isArray(parsedP.custom) ? parsedP.custom : [] }
-          : { checked: [], custom: [] };
-      } catch (_) {
-        pendingState = { checked: [], custom: [] };
-      }
+      const parsedP = readToolStateWithMigration("pending", getPendingKey());
+      pendingState = parsedP && typeof parsedP === "object"
+        ? { checked: Array.isArray(parsedP.checked) ? parsedP.checked : [], custom: Array.isArray(parsedP.custom) ? parsedP.custom : [] }
+        : { checked: [], custom: [] };
       renderPendingTool();
       if (typeof window.syncTextoDocxForProfile === "function") window.syncTextoDocxForProfile();
     };
 
     // 7) TextoDocx — Original Structured Document Studio (Per-Profile, ES/EN Spellcheck, .docx/.pdf + Vault)
     const floatingTextoDocxWin = document.getElementById("floatingTextoDocxWin");
-    const tdxDocTitleInput = document.getElementById("tdxDocTitle");
-    const tdxPageTitleInput = document.getElementById("tdxPageTitle");
     const tdxRailEl = document.getElementById("tdxRail");
     const tdxBlocksEl = document.getElementById("tdxBlocks");
     const tdxOutlineEl = document.getElementById("tdxOutline");
@@ -2870,7 +2961,7 @@
 
     const saveTdxLocal = (debounceUndo = false) => {
       recordTdxUndoSnapshot(!debounceUndo);
-      try { localStorage.setItem(getTdxKey(), JSON.stringify(tdxDoc)); } catch (_) {}
+      persistToolStateEncrypted("textodocx", tdxDoc, debounceUndo ? 300 : 80, getTdxKey());
       tdxOnSaveCallbacks.forEach((cb) => {
         try { cb(JSON.parse(JSON.stringify(tdxDoc))); } catch (_) {}
       });
@@ -2887,10 +2978,8 @@
     };
 
     const isTdxDocBlank = () => {
-      const hasTitle = Boolean(String(tdxDoc.title || "").trim());
       const blks = tdxDoc.blocks || [];
       return (
-        !hasTitle &&
         blks.length === 1 &&
         blks[0].type === "paragraph" &&
         !getBlockPlainText(blks[0]).trim()
@@ -2900,7 +2989,6 @@
     const syncTdxBlankPageState = () => {
       const blank = isTdxDocBlank();
       tdxCanvasEl?.classList.toggle("tdx-is-blank", blank);
-      tdxPageTitleInput?.classList.toggle("hidden", !String(tdxDoc.title || "").trim());
     };
 
     const updateTdxStats = () => {
@@ -3049,8 +3137,6 @@
 
     const renderTdxBlocks = (focusId = null, focusLi = 0) => {
       if (!tdxBlocksEl) return;
-      if (tdxDocTitleInput) tdxDocTitleInput.value = tdxDoc.title || "";
-      if (tdxPageTitleInput) tdxPageTitleInput.value = tdxDoc.title || "";
       applyTdxPageTypography();
       document.getElementById("btnTdxLangEs")?.classList.toggle("active", tdxDoc.lang !== "en");
       document.getElementById("btnTdxLangEn")?.classList.toggle("active", tdxDoc.lang === "en");
@@ -3145,24 +3231,21 @@
 
     const loadTextoDocxForProfile = () => {
       try {
-        const raw = localStorage.getItem(getTdxKey());
-        if (raw) {
-          const parsed = JSON.parse(raw);
-          if (parsed && Array.isArray(parsed.blocks) && parsed.blocks.length) {
-            tdxDoc = {
-              id: parsed.id || `tdx_${Date.now()}`,
-              title: String(parsed.title || ""),
-              lang: parsed.lang === "en" ? "en" : "es",
-              spacing: parsed.spacing || "normal",
-              fontFamily: parsed.fontFamily || "Arial",
-              fontSize: Number(parsed.fontSize || 11),
-              blocks: parsed.blocks,
-            };
-            tdxActiveBlockId = tdxDoc.blocks[0].id;
-            resetTdxUndoHistory();
-            renderTdxBlocks();
-            return;
-          }
+        const parsed = readToolStateWithMigration("textodocx", getTdxKey());
+        if (parsed && Array.isArray(parsed.blocks) && parsed.blocks.length) {
+          tdxDoc = {
+            id: parsed.id || `tdx_${Date.now()}`,
+            title: String(parsed.title || ""),
+            lang: parsed.lang === "en" ? "en" : "es",
+            spacing: parsed.spacing || "normal",
+            fontFamily: parsed.fontFamily || "Arial",
+            fontSize: Number(parsed.fontSize || 11),
+            blocks: parsed.blocks,
+          };
+          tdxActiveBlockId = tdxDoc.blocks[0].id;
+          resetTdxUndoHistory();
+          renderTdxBlocks();
+          return;
         }
       } catch (_) {}
       tdxDoc = defaultTdxDoc();
@@ -3194,16 +3277,22 @@
         focusTdxBlock(tdxActiveBlockId);
       });
     });
-    document.getElementById("btnTdxMinimize")?.addEventListener("click", () => floatingTextoDocxWin?.classList.toggle("minimized"));
+    document.getElementById("btnTdxMinimize")?.addEventListener("click", () => {
+      closeTdxSavePopover();
+      floatingTextoDocxWin?.classList.toggle("minimized");
+    });
     document.getElementById("btnTdxFullscreen")?.addEventListener("click", () => {
       floatingTextoDocxWin?.classList.toggle("fullscreen");
       requestAnimationFrame(fitTdxZoomToDesk);
     });
-    document.getElementById("btnTdxClose")?.addEventListener("click", () => floatingTextoDocxWin?.classList.add("hidden"));
+    document.getElementById("btnTdxClose")?.addEventListener("click", () => {
+      closeTdxSavePopover();
+      floatingTextoDocxWin?.classList.add("hidden");
+    });
 
     document.getElementById("btnTdxNewDoc")?.addEventListener("click", () => {
-      const hasContent = Boolean((tdxDoc.title || "").trim())
-        || (tdxDoc.blocks || []).some((b) => Boolean(getBlockPlainText(b).trim()) || Boolean(b && b.src));
+      closeTdxSavePopover();
+      const hasContent = (tdxDoc.blocks || []).some((b) => Boolean(getBlockPlainText(b).trim()) || Boolean(b && b.src));
       const resetNow = () => {
         tdxDoc = defaultTdxDoc();
         tdxActiveBlockId = tdxDoc.blocks[0].id;
@@ -3221,18 +3310,6 @@
       } else {
         resetNow();
       }
-    });
-    tdxDocTitleInput?.addEventListener("input", () => {
-      tdxDoc.title = tdxDocTitleInput.value;
-      if (tdxPageTitleInput) tdxPageTitleInput.value = tdxDoc.title;
-      syncTdxBlankPageState();
-      saveTdxLocal(true);
-    });
-    tdxPageTitleInput?.addEventListener("input", () => {
-      tdxDoc.title = tdxPageTitleInput.value;
-      if (tdxDocTitleInput) tdxDocTitleInput.value = tdxDoc.title;
-      syncTdxBlankPageState();
-      saveTdxLocal(true);
     });
     tdxFontSelect?.addEventListener("change", () => {
       tdxDoc.fontFamily = tdxFontSelect.value || "Arial";
@@ -3294,7 +3371,7 @@
         tdxLastSnapJson = prevJson;
         if (!tdxDoc.blocks || !tdxDoc.blocks.length) tdxDoc.blocks = [newTdxBlock("paragraph")];
         tdxActiveBlockId = tdxDoc.blocks[0].id;
-        try { localStorage.setItem(getTdxKey(), prevJson); } catch (_) {}
+        persistToolStateEncrypted("textodocx", tdxDoc, 80, getTdxKey());
         renderTdxBlocks(tdxActiveBlockId);
         updateTdxUndoButtons();
       } catch (_) {}
@@ -3309,7 +3386,7 @@
         tdxLastSnapJson = nextJson;
         if (!tdxDoc.blocks || !tdxDoc.blocks.length) tdxDoc.blocks = [newTdxBlock("paragraph")];
         tdxActiveBlockId = tdxDoc.blocks[0].id;
-        try { localStorage.setItem(getTdxKey(), nextJson); } catch (_) {}
+        persistToolStateEncrypted("textodocx", tdxDoc, 80, getTdxKey());
         renderTdxBlocks(tdxActiveBlockId);
         updateTdxUndoButtons();
       } catch (_) {}
@@ -3674,12 +3751,15 @@
       }
     });
 
+    window.recordTdxUndoNow = () => recordTdxUndoSnapshot(true);
+
     tdxBlocksEl?.addEventListener("paste", (e) => {
       const targetEditable = e.target.closest("[contenteditable='true']");
       if (!targetEditable) return;
       const raw = (e.clipboardData && (e.clipboardData.getData("text/plain") || e.clipboardData.getData("text"))) || "";
       if (!raw) return;
       e.preventDefault();
+      recordTdxUndoSnapshot(true);
       const clean = raw.replace(/\r\n/g, "\n").replace(/\r/g, "\n");
       if (!document.execCommand("insertText", false, clean)) {
         const sel = window.getSelection();
@@ -3695,6 +3775,7 @@
         }
       }
       targetEditable.dispatchEvent(new Event("input", { bubbles: true }));
+      recordTdxUndoSnapshot(true);
     });
 
     tdxBlocksEl?.addEventListener("input", (e) => {
@@ -3924,18 +4005,37 @@
       }
     };
     const tdxSavePopoverEl = document.getElementById("tdxSavePopover");
+    const tdxSaveStep0El = document.getElementById("tdxSaveStep0");
     const tdxSaveStep1El = document.getElementById("tdxSaveStep1");
     const tdxSaveStep2El = document.getElementById("tdxSaveStep2");
+    const tdxSaveTitleInput = document.getElementById("tdxSaveTitleInput");
+    const showTdxSaveStep = (stepNum) => {
+      tdxSaveStep0El?.classList.toggle("hidden", stepNum !== 0);
+      tdxSaveStep1El?.classList.toggle("hidden", stepNum !== 1);
+      tdxSaveStep2El?.classList.toggle("hidden", stepNum !== 2);
+    };
     const closeTdxSavePopover = () => {
       tdxSavePopoverEl?.classList.add("hidden");
-      tdxSaveStep1El?.classList.remove("hidden");
-      tdxSaveStep2El?.classList.add("hidden");
+      showTdxSaveStep(0);
     };
     const openTdxSavePopover = () => {
       if (!tdxSavePopoverEl) return;
-      tdxSaveStep1El?.classList.remove("hidden");
-      tdxSaveStep2El?.classList.add("hidden");
+      showTdxSaveStep(0);
+      if (tdxSaveTitleInput) {
+        tdxSaveTitleInput.value = tdxDoc.title || "";
+      }
       tdxSavePopoverEl.classList.remove("hidden");
+      requestAnimationFrame(() => {
+        tdxSaveTitleInput?.focus();
+        tdxSaveTitleInput?.select();
+      });
+    };
+    const commitTdxSaveTitleAndContinue = () => {
+      const typed = (tdxSaveTitleInput && tdxSaveTitleInput.value.trim()) || "";
+      const fallback = state.lang === "es" ? "Documento_TextoDocx" : "TextoDocx_Document";
+      tdxDoc.title = typed || fallback;
+      saveTdxLocal(true);
+      showTdxSaveStep(1);
     };
     document.getElementById("btnTdxSaveMenu")?.addEventListener("click", (e) => {
       e.stopPropagation();
@@ -3945,14 +4045,20 @@
         openTdxSavePopover();
       }
     });
-    document.getElementById("btnTdxSaveChoosePc")?.addEventListener("click", () => {
-      tdxSaveStep1El?.classList.add("hidden");
-      tdxSaveStep2El?.classList.remove("hidden");
+    document.getElementById("btnTdxSaveTitleContinue")?.addEventListener("click", commitTdxSaveTitleAndContinue);
+    tdxSaveTitleInput?.addEventListener("keydown", (e) => {
+      if (e.key === "Enter") {
+        e.preventDefault();
+        commitTdxSaveTitleAndContinue();
+      }
     });
-    document.getElementById("btnTdxSaveBack")?.addEventListener("click", () => {
-      tdxSaveStep2El?.classList.add("hidden");
-      tdxSaveStep1El?.classList.remove("hidden");
+    document.getElementById("btnTdxSaveBackToTitle")?.addEventListener("click", () => {
+      showTdxSaveStep(0);
+      requestAnimationFrame(() => tdxSaveTitleInput?.focus());
     });
+    document.getElementById("btnTdxSaveChoosePc")?.addEventListener("click", () => showTdxSaveStep(2));
+    document.getElementById("btnTdxSaveBack")?.addEventListener("click", () => showTdxSaveStep(1));
+    document.getElementById("btnTdxSaveClose0")?.addEventListener("click", closeTdxSavePopover);
     document.getElementById("btnTdxSaveClose")?.addEventListener("click", closeTdxSavePopover);
     document.getElementById("btnTdxSaveClose2")?.addEventListener("click", closeTdxSavePopover);
     floatingTextoDocxWin?.addEventListener("mousedown", (e) => {
@@ -5448,6 +5554,9 @@
         if (act === "paste") {
           const clip = await readClipboard();
           if (!clip) return;
+          if (target.closest("#tdxBlocks") && typeof window.recordTdxUndoNow === "function") {
+            window.recordTdxUndoNow();
+          }
           const clean = clip.replace(/\r\n/g, "\n").replace(/\r/g, "\n");
           if (!savedRange && sel) {
             const range = document.createRange();
@@ -5471,6 +5580,9 @@
             }
           }
           target.dispatchEvent(new Event("input", { bubbles: true }));
+          if (target.closest("#tdxBlocks") && typeof window.recordTdxUndoNow === "function") {
+            window.recordTdxUndoNow();
+          }
           return;
         }
       }

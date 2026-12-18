@@ -107,6 +107,15 @@ class TaxDatabase:
                     value TEXT NOT NULL
                 );
 
+                CREATE TABLE IF NOT EXISTS profile_tools (
+                    return_id TEXT NOT NULL,
+                    tool_key TEXT NOT NULL,
+                    data_json TEXT NOT NULL,
+                    updated_at TEXT NOT NULL,
+                    PRIMARY KEY(return_id, tool_key),
+                    FOREIGN KEY(return_id) REFERENCES returns(id) ON DELETE CASCADE
+                );
+
                 CREATE INDEX IF NOT EXISTS idx_returns_updated_at
                     ON returns(updated_at DESC);
 
@@ -136,6 +145,19 @@ class TaxDatabase:
                 if raw_val and not self.crypto.is_encrypted_text(raw_val):
                     enc_val = self.crypto.encrypt_text(raw_val, aad=f"documents:{d['id']}:extracted_json")
                     conn.execute("UPDATE documents SET extracted_json = ? WHERE id = ?;", (enc_val, d["id"]))
+                    migrated = True
+
+            tool_rows = conn.execute("SELECT return_id, tool_key, data_json FROM profile_tools;").fetchall()
+            for tr in tool_rows:
+                raw_val = str(tr["data_json"] or "")
+                if raw_val and not self.crypto.is_encrypted_text(raw_val):
+                    enc_val = self.crypto.encrypt_text(
+                        raw_val, aad=f"profile_tools:{tr['return_id']}:{tr['tool_key']}"
+                    )
+                    conn.execute(
+                        "UPDATE profile_tools SET data_json = ? WHERE return_id = ? AND tool_key = ?;",
+                        (enc_val, tr["return_id"], tr["tool_key"]),
+                    )
                     migrated = True
 
         if migrated:
@@ -351,3 +373,45 @@ class TaxDatabase:
         with self._connect() as conn:
             conn.execute("DELETE FROM documents WHERE id = ?;", (doc_id,))
         return doc
+
+    # --- Encrypted Per-Profile Tools State (Notes, TextoDocx, Adder, Pending Docs) ---
+    def get_profile_tools(self, return_id: str) -> dict[str, Any]:
+        with self._connect() as conn:
+            rows = conn.execute(
+                "SELECT tool_key, data_json FROM profile_tools WHERE return_id = ?;",
+                (return_id,),
+            ).fetchall()
+            out: dict[str, Any] = {}
+            for r in rows:
+                tk = str(r["tool_key"])
+                raw = self.crypto.decrypt_text(str(r["data_json"] or "{}"), aad=f"profile_tools:{return_id}:{tk}")
+                try:
+                    out[tk] = json.loads(raw)
+                except json.JSONDecodeError:
+                    out[tk] = None
+            return out
+
+    def save_profile_tool(self, return_id: str, tool_key: str, payload: Any) -> None:
+        now = _now_iso()
+        enc = self.crypto.encrypt_text(
+            json.dumps(payload, ensure_ascii=False),
+            aad=f"profile_tools:{return_id}:{tool_key}",
+        )
+        with self._connect() as conn:
+            conn.execute(
+                """
+                INSERT INTO profile_tools(return_id, tool_key, data_json, updated_at)
+                VALUES (?, ?, ?, ?)
+                ON CONFLICT(return_id, tool_key) DO UPDATE SET
+                    data_json = excluded.data_json,
+                    updated_at = excluded.updated_at;
+                """,
+                (return_id, tool_key, enc, now),
+            )
+
+    def delete_profile_tool(self, return_id: str, tool_key: str) -> None:
+        with self._connect() as conn:
+            conn.execute(
+                "DELETE FROM profile_tools WHERE return_id = ? AND tool_key = ?;",
+                (return_id, tool_key),
+            )

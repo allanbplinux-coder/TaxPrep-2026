@@ -273,6 +273,7 @@ class TaxPrepApi:
         res_4868 = calculate_4868(inp, res_1040)
         res_9465 = calculate_9465(inp, res_1040)
         docs = self.db.list_documents(return_record["id"])
+        tools_data = self.db.get_profile_tools(return_record["id"])
         return {
             "return": return_record,
             "calc_1040": res_1040.to_dict(),
@@ -281,6 +282,7 @@ class TaxPrepApi:
             "calc_4868": res_4868.to_dict(),
             "calc_9465": res_9465.to_dict(),
             "documents": docs,
+            "tools_data": tools_data,
         }
 
     # --- App lifecycle & preferences ---
@@ -495,6 +497,26 @@ class TaxPrepApi:
             "returns": self.db.list_returns(),
             "active": self._compute_bundle(active),
         }
+
+    def save_tool_state(self, return_id: str, tool_key: str, payload: Any) -> dict[str, Any]:
+        """Encrypt and persist per-profile tool state (notes, textodocx, adder, pending) in SQLite."""
+        self._require_unlocked()
+        clean_key = str(tool_key or "").strip().lower()
+        if clean_key not in {"notes", "adder", "pending", "textodocx"}:
+            raise ValueError(f"Unsupported tool key: {tool_key}")
+        if not self.db.get_return(return_id):
+            raise KeyError(f"Return not found: {return_id}")
+        self.db.save_profile_tool(return_id, clean_key, payload)
+        return {"ok": True}
+
+    def delete_tool_state(self, return_id: str, tool_key: str) -> dict[str, Any]:
+        """Remove a specific tool's encrypted state from the active profile."""
+        self._require_unlocked()
+        clean_key = str(tool_key or "").strip().lower()
+        if clean_key not in {"notes", "adder", "pending", "textodocx"}:
+            raise ValueError(f"Unsupported tool key: {tool_key}")
+        self.db.delete_profile_tool(return_id, clean_key)
+        return {"ok": True}
 
     def save_and_calculate(self, return_id: str, input_dict: dict[str, Any]) -> dict[str, Any]:
         self._require_unlocked()
@@ -874,9 +896,11 @@ class TaxPrepApi:
         doc = self.db.get_document(doc_id)
         if not doc or not Path(doc["stored_path"]).exists():
             return {"opened": False, "error": "File not found"}
-        if os.name == "nt":
-            os.startfile(doc["stored_path"])  # type: ignore[attr-defined]
-        return {"opened": True, "path": doc["stored_path"]}
+        # Vault files are AES-256-GCM encrypted at rest and never opened directly in external apps/browsers
+        return {
+            "opened": False,
+            "error": "Encrypted Vault files open only inside the built-in RAM viewer or via Save to PC.",
+        }
 
     def save_document_to_pc(self, doc_id: str, dest_path: Optional[str] = None) -> dict[str, Any]:
         self._require_unlocked()
@@ -1055,7 +1079,7 @@ class TaxPrepApi:
             pdf_doc.save(str(tmp_pdf))
             pdf_doc.close()
             doc_rec = self._store_generated_pdf_in_vault(
-                return_id, tmp_pdf, out_name, doc_type="NOTE", parse_status="reference"
+                return_id, tmp_pdf, out_name, doc_type="NOTE", parse_status="manual_reference"
             )
 
         return {
@@ -1147,7 +1171,7 @@ class TaxPrepApi:
             tmp_pdf = Path(tmp_dir) / out_name
             generate_textodocx_pdf(doc_model or {}, tmp_pdf)
             doc_rec = self._store_generated_pdf_in_vault(
-                return_id, tmp_pdf, out_name, doc_type="TEXTODOCX", parse_status="reference"
+                return_id, tmp_pdf, out_name, doc_type="TEXTODOCX", parse_status="manual_reference"
             )
         return {
             "saved": True,
@@ -1381,6 +1405,7 @@ class TaxPrepApi:
                 bundle_returns.append({
                     "input": full_ret["input"],
                     "documents": packed_docs,
+                    "tools_data": self.db.get_profile_tools(meta["id"]),
                 })
             manifest = {
                 "app_name": APP_NAME,
@@ -1453,6 +1478,11 @@ class TaxPrepApi:
                         parse_status=str(doc.get("parse_status", "needs_manual_review")),
                         extracted_fields=dict(doc.get("extracted_fields", {})),
                     )
+                raw_tools = item.get("tools_data")
+                if isinstance(raw_tools, dict):
+                    for tk, tv in raw_tools.items():
+                        if str(tk) in {"notes", "adder", "pending", "textodocx"} and tv is not None:
+                            self.db.save_profile_tool(new_rid, str(tk), tv)
                 imported_returns.append(rec)
 
         active = self.db.get_return(imported_returns[0]["id"]) if imported_returns else self.db.ensure_default_return()
@@ -1488,7 +1518,7 @@ def launch_desktop_app(headless_check: bool = False) -> int:
 
     index_path = (UI_DIR / "index.html").resolve()
     window = webview.create_window(
-        title=f"{APP_NAME} — 2026 U.S. Federal Income Tax (Local Offline)",
+        title=f"{APP_NAME} — U.S. Federal Income Tax (100% Offline)",
         url=index_path.as_uri(),
         js_api=api,
         width=1360,

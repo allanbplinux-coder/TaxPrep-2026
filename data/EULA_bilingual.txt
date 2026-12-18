@@ -1,4 +1,4 @@
-﻿TAXPREP 2026 — BILINGUAL TERMS, CONDITIONS & LIABILITY DISCLAIMER
+﻿TAXPREP LOCAL — BILINGUAL TERMS, CONDITIONS & LIABILITY DISCLAIMER
 TÉRMINOS, CONDICIONES Y EXENCIÓN DE RESPONSABILIDAD (ESPAÑOL / ENGLISH)
 © 2026 Bastidas TaxPrep Local. All rights reserved. / Todos los derechos reservados.
 ========================================================================
@@ -6,11 +6,11 @@ TÉRMINOS, CONDICIONES Y EXENCIÓN DE RESPONSABILIDAD (ESPAÑOL / ENGLISH)
 [VERSIÓN EN ESPAÑOL / SPANISH VERSION]
 ========================================================================
 
-TAXPREP 2026 — ACUERDO DE LICENCIA, TÉRMINOS DE USO Y EXENCIÓN DE RESPONSABILIDAD
+TAXPREP LOCAL — ACUERDO DE LICENCIA, TÉRMINOS DE USO Y EXENCIÓN DE RESPONSABILIDAD
 © 2026 Bastidas TaxPrep Local. Todos los derechos reservados.
 
 IMPORTANTE — LEA DETENIDAMENTE ANTES DE INSTALAR O USAR ESTE PROGRAMA:
-Al marcar la casilla de aceptación e instalar o utilizar TaxPrep 2026 (el "Software"), usted ("Usuario") acepta quedar legalmente sujeto a estos Términos, Condiciones y Exención de Responsabilidad frente a Bastidas TaxPrep Local y su autor/creador ("Desarrollador"). Si no está de acuerdo, no marque la casilla y cancele la instalación.
+Al marcar la casilla de aceptación e instalar o utilizar TaxPrep Local (el "Software"), usted ("Usuario") acepta quedar legalmente sujeto a estos Términos, Condiciones y Exención de Responsabilidad frente a Bastidas TaxPrep Local y su autor/creador ("Desarrollador"). Si no está de acuerdo, no marque la casilla y cancele la instalación.
 
 1. USO EXCLUSIVAMENTE PERSONAL, EDUCATIVO Y 100% LOCAL (OFFLINE)
 Esta aplicación fue creada únicamente como herramienta 100% local (sin servidores externos) para uso personal, familiar o educativo, con el fin de generar borradores del Formulario 1040 del IRS y sus anexos en la computadora del Usuario.
@@ -28,17 +28,17 @@ El Usuario acepta y reconoce que revisar, verificar y confirmar en su totalidad 
 HASTA EL MÁXIMO PERMITIDO POR LA LEY APLICABLE, EL SOFTWARE SE ENTREGA "TAL COMO ESTÁ" ("AS-IS"), SIN GARANTÍAS DE NINGÚN TIPO (EXPRESAS O IMPLÍCITAS), INCLUIDA LA EXACTITUD ANTE CAMBIOS FUTUROS DEL IRS O IDONEIDAD PARA UN FIN PARTICULAR. Bastidas TaxPrep Local y el Desarrollador NO serán responsables por diferencias de impuestos, multas del IRS, intereses, auditorías, rechazos de créditos, pérdida de datos ni daños directos, indirectos o consecuenciales derivados del uso del Software. El Usuario libera, exime e indemniza a Bastidas TaxPrep Local y al Desarrollador frente a cualquier reclamo de terceros derivado de su uso o de declaraciones sometidas con este Software. (Nada en este acuerdo limita responsabilidades por fraude o dolo intencional no renunciables por ley).
 
 6. PROPIEDAD INTELECTUAL
-El código original, diseño, interfaz, lógica y textos de TaxPrep 2026 —incluyendo todos sus módulos y herramientas integradas (como TextoDocx, Calculadora, Bloc de Notas, Sumadora de Montos/Millas, Fechas y Plazos, Validador y Documentos Pendientes)— están protegidos por derechos de autor (© 2026 Bastidas TaxPrep Local. Todos los derechos reservados). Los documentos, notas y datos creados o redactados por el Usuario pertenecen exclusivamente al Usuario. Los formularios oficiales en blanco del IRS incluidos son documentos públicos gubernamentales de EE. UU. usados únicamente como plantillas de apoyo, y las librerías de terceros de código abierto empaquetadas conservan sus respectivas licencias.
+El código original, diseño, interfaz, lógica y textos de TaxPrep Local —incluyendo todos sus módulos y herramientas integradas (como TextoDocx, Calculadora, Bloc de Notas, Sumadora de Montos/Millas, Fechas y Plazos, Validador y Documentos Pendientes)— están protegidos por derechos de autor (© 2026 Bastidas TaxPrep Local. Todos los derechos reservados). Los documentos, notas y datos creados o redactados por el Usuario pertenecen exclusivamente al Usuario. Los formularios oficiales en blanco del IRS incluidos son documentos públicos gubernamentales de EE. UU. usados únicamente como plantillas de apoyo, y las librerías de terceros de código abierto empaquetadas conservan sus respectivas licencias.
 
 ========================================================================
 [ENGLISH VERSION / VERSIÓN EN INGLÉS]
 ========================================================================
 
-TAXPREP 2026 — END USER LICENSE AGREEMENT (EULA), TERMS OF USE & DISCLAIMER
+TAXPREP LOCAL — END USER LICENSE AGREEMENT (EULA), TERMS OF USE & DISCLAIMER
 © 2026 Bastidas TaxPrep Local. All rights reserved.
 
 IMPORTANT — PLEASE READ CAREFULLY BEFORE INSTALLING OR USING THIS SOFTWARE:
-By checking the acceptance box below and installing or using TaxPrep 2026 (the "Software"), you ("User") agree to be legally bound by these Terms, Conditions, and Disclaimer with Bastidas TaxPrep Local and its author/developer ("Developer"). If you do not agree, do not check the box and cancel installation.
+By checking the acceptance box below and installing or using TaxPrep Local (the "Software"), you ("User") agree to be legally bound by these Terms, Conditions, and Disclaimer with Bastidas TaxPrep Local and its author/developer ("Developer"). If you do not agree, do not check the box and cancel installation.
 
 1. PERSONAL, EDUCATIONAL & 100% LOCAL OFFLINE USE ONLY
 This Software was created exclusively as a 100% local, offline desktop calculator and draft-form helper for personal, household, or educational preparation of U.S. Federal Income Tax drafts (IRS Form 1040 and related schedules). All data stays locally on your computer.
@@ -56,4 +56,4 @@ You acknowledge and agree that reviewing, verifying, and confirming every figure
 TO THE FULLEST EXTENT PERMITTED BY APPLICABLE LAW, THE SOFTWARE IS PROVIDED "AS-IS" AND "AS AVAILABLE," WITH ALL FAULTS AND WITHOUT WARRANTIES OF ANY KIND (EXPRESS OR IMPLIED), INCLUDING MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE, OR ACCURACY AGAINST FUTURE IRS RULE OR FORM CHANGES. Bastidas TaxPrep Local and the Developer shall NOT be liable for any tax deficiencies, IRS penalties, interest, audits, disallowances, lost refunds, data loss, or direct, indirect, incidental, or consequential damages arising from use or inability to use the Software. You agree to indemnify and hold harmless Bastidas TaxPrep Local and the Developer from any third-party claims resulting from your use of the Software or returns filed from it. (Nothing herein waives liability for intentional fraud or willful misconduct that cannot be disclaimed under applicable law.)
 
 6. INTELLECTUAL PROPERTY
-All original source code, interface, design, logic, and documentation of TaxPrep 2026 — including all integrated modules and built-in tools (such as TextoDocx, Calculator, Notes, Amount/Mileage Adder, Dates & Deadlines, Format Validator, and Missing Docs Checklist) — are protected by copyright (© 2026 Bastidas TaxPrep Local. All rights reserved.). Documents, notes, and data authored or entered by the User remain solely the property of the User. Official blank IRS PDF forms embedded in the Software remain U.S. government public-domain materials provided solely as convenience templates, and bundled third-party open-source libraries retain their respective licenses.
+All original source code, interface, design, logic, and documentation of TaxPrep Local — including all integrated modules and built-in tools (such as TextoDocx, Calculator, Notes, Amount/Mileage Adder, Dates & Deadlines, Format Validator, and Missing Docs Checklist) — are protected by copyright (© 2026 Bastidas TaxPrep Local. All rights reserved.). Documents, notes, and data authored or entered by the User remain solely the property of the User. Official blank IRS PDF forms embedded in the Software remain U.S. government public-domain materials provided solely as convenience templates, and bundled third-party open-source libraries retain their respective licenses.

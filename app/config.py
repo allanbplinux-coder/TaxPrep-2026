@@ -5,11 +5,11 @@ import os
 import sys
 from pathlib import Path
 
-APP_NAME = "TaxPrep 2026"
-APP_VERSION = "1.3.28"
-APP_RELEASE_DATE = "2026-12-16"
-APP_RELEASE_NOTES_EN = "Polished TextoDocx studio: Word-like blank page with blinking caret, guided 2-step Save dialog (PC .docx/.pdf & encrypted Vault PDF, Ctrl+S), clean right-click Copy/Cut/Paste across all floating tools, crisp accented PDF/DOCX exports without raw HTML tags, high-contrast drag hand, full ES/EN tooltips, and updated bilingual EULA intellectual property terms."
-APP_RELEASE_NOTES_ES = "Mejoras clave en TextoDocx: hoja inicial limpia estilo Word con cursor parpadeando, botón Guardar guiado en 2 pasos (PC .docx/.pdf y Bóveda PDF cifrado, Ctrl+S), clic derecho Copiar/Cortar/Pegar en todas las herramientas, exportación .docx/.pdf impecable con acentos y saltos de línea exactos, manita de arrastre visible, descripciones ES/EN en cada botón y cláusula 6 bilingüe del EULA actualizada."
+APP_NAME = "TaxPrep Local"
+APP_VERSION = "1.3.29"
+APP_RELEASE_DATE = "2026-12-17"
+APP_RELEASE_NOTES_EN = "Full Light & Dark UI modernization across every screen, form, modal, Calculator, and TextoDocx (single-row compact toolbar, refined style rail, elevated US Letter sheet, unified buttons & discreet scrollbars); official TaxPrep Local branding with 1040 badge; AES-256-GCM encrypted per-profile storage & .zip backup for Notes, TextoDocx, Adder & Checklist; guided 3-step TextoDocx Save (Document Name -> PC/Vault -> Format); updated 10-step Guide + quick search in Guide & FAQs."
+APP_RELEASE_NOTES_ES = "Modernización visual completa en modo claro y oscuro para todas las pantallas, formularios, botones, Calculadora y TextoDocx (barra superior en una sola fila, panel de estilos refinado, hoja Carta con profundidad y barras discretas); marca oficial TaxPrep Local con insignia 1040; cifrado AES-256-GCM por perfil y respaldo .zip para Notas, TextoDocx, Sumador y Lista de Pendientes; guardado guiado en TextoDocx (Título -> PC/Bóveda -> Formato); Guía paso a paso (10 pasos) y búsqueda rápida en Guía y FAQs."
 MICROSOFT_STORE_URL = "https://apps.microsoft.com/detail/9P1TG0PH7JL8"
 APP_PUBLISHER = "Bastidas TaxPrep Local"
 APP_COPYRIGHT = "© 2026 Bastidas TaxPrep Local. All rights reserved."

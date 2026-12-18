@@ -3,7 +3,7 @@
   #include "version_defs.iss"
 #endif
 #ifndef MyAppName
-  #define MyAppName "TaxPrep 2026"
+  #define MyAppName "TaxPrep Local"
 #endif
 #ifndef MyAppVersion
   #define MyAppVersion "1.1.1"
@@ -27,7 +27,7 @@ VersionInfoProductVersion={#MyAppVersion}.0
 VersionInfoCompany={#MyAppPublisher}
 VersionInfoCopyright={#MyAppCopyright}
 VersionInfoProductName={#MyAppName}
-VersionInfoDescription=TaxPrep 2026 Windows 11 Installer
+VersionInfoDescription=TaxPrep Local Windows 11 Installer
 AppPublisher={#MyAppPublisher}
 DefaultDirName={autopf}\{#MyAppName}
 DefaultGroupName={#MyAppName}
@@ -142,7 +142,7 @@ begin
     ThemePage := CreateInputOptionPage(
       wpLicense,
       'Apariencia de la Aplicación',
-      'Elige el tema visual inicial de TaxPrep 2026.',
+      'Elige el tema visual inicial de TaxPrep Local.',
       'Puedes cambiarlo en cualquier momento dentro del menú de Ajustes (icono de engranaje) en la aplicación:',
       True,
       False
@@ -151,7 +151,7 @@ begin
     ThemePage := CreateInputOptionPage(
       wpLicense,
       'Application Appearance',
-      'Choose the initial visual theme for TaxPrep 2026.',
+      'Choose the initial visual theme for TaxPrep Local.',
       'You can switch themes anytime inside the Settings menu (gear icon) inside the app:',
       True,
       False

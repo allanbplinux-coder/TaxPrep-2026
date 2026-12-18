@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'none';" />
-  <title>TaxPrep 2026 — Federal Income Tax</title>
+  <title>TaxPrep Local — Federal Income Tax</title>
   <link rel="icon" type="image/png" href="logo.png" />
   <link rel="stylesheet" href="styles.css" />
 </head>
@@ -49,7 +49,7 @@
       <div class="login-brand">
         <img src="logo.png" alt="TaxPrep 1040" />
         <div>
-          <h2 style="margin:0" data-i18n="loginTitle">TaxPrep 2026 — Sign In</h2>
+          <h2 style="margin:0" data-i18n="loginTitle">TaxPrep Local — Sign In</h2>
           <p class="muted-sm" data-i18n="loginSub">Protected local access for sensitive tax &amp; SSN profiles.</p>
         </div>
       </div>
@@ -77,7 +77,7 @@
       <div class="brand">
         <img src="logo.png" alt="TaxPrep 1040" class="brand-logo" />
         <div>
-          <div class="brand-title">TaxPrep 2026 <span id="appVersionBadge" style="font-size:11px; color:#38bdf8; font-weight:600">v1.3.28</span> <span id="activeTaxYearBadge" style="font-size:10px; padding:1px 6px; border-radius:999px; background:#1e3a8a; color:#bae6fd; font-weight:600; vertical-align:middle">2026</span></div>
+          <div class="brand-title">TaxPrep Local <span id="appVersionBadge" class="brand-ver-badge">v1.3.29</span> <span id="activeTaxYearBadge" class="brand-form-badge">1040</span></div>
           <div class="brand-sub" data-i18n="appSubtitle">100% Local • IRS 1040</div>
         </div>
       </div>
@@ -86,7 +86,7 @@
         <label class="field-label-sm" data-i18n="activeProfile">Return Profile</label>
         <div class="profile-actions" style="margin-top:0; margin-bottom:8px">
           <button id="btnNewProfile" class="btn-ghost-sm tip-left" data-i18n="newBtn" data-tooltip-i18n="tipNewProfile">+ New Profile</button>
-          <button id="btnDeleteProfile" class="btn-ghost-sm danger-text tip-right" data-i18n="deleteBtn" data-tooltip-i18n="tipDeleteProfile">Delete</button>
+          <button id="btnDeleteProfile" class="btn-ghost-sm danger-text tip-right" data-tooltip-i18n="tipDeleteProfile"><span>🗑️</span><span data-i18n="deleteBtn">Delete</span></button>
         </div>
         <select id="profileSelect" class="select-dark"></select>
         <label class="field-label-sm" style="margin-top:10px" data-i18n="filingStatusLbl">Filing Status (Form 1040)</label>
@@ -819,8 +819,8 @@
                 <div class="card-head-row" style="margin-bottom:6px">
                   <strong data-i18n="tpSignLbl">Primary Taxpayer Signature</strong>
                   <div class="btn-row">
-                    <button type="button" class="btn-ghost-sm sign-today-btn" data-date-field="tp_signature_date" data-i18n="todayBtn">Today</button>
-                    <button type="button" class="btn-danger-sm sign-clear-btn" data-target="tp" data-i18n="clearBtn">Clear</button>
+                    <button type="button" class="btn-ghost-sm sign-today-btn" data-date-field="tp_signature_date">📅 <span data-i18n="todayBtn">Today</span></button>
+                    <button type="button" class="btn-danger-sm sign-clear-btn" data-target="tp">🗑️ <span data-i18n="clearBtn">Clear</span></button>
                   </div>
                 </div>
                 <canvas id="tpSignCanvas" class="sign-canvas" width="380" height="90"></canvas>
@@ -834,8 +834,8 @@
                 <div class="card-head-row" style="margin-bottom:6px">
                   <strong data-i18n="spSignLbl">Spouse Signature (If Joint / MFJ)</strong>
                   <div class="btn-row">
-                    <button type="button" class="btn-ghost-sm sign-today-btn" data-date-field="sp_signature_date" data-i18n="todayBtn">Today</button>
-                    <button type="button" class="btn-danger-sm sign-clear-btn" data-target="sp" data-i18n="clearBtn">Clear</button>
+                    <button type="button" class="btn-ghost-sm sign-today-btn" data-date-field="sp_signature_date">📅 <span data-i18n="todayBtn">Today</span></button>
+                    <button type="button" class="btn-danger-sm sign-clear-btn" data-target="sp">🗑️ <span data-i18n="clearBtn">Clear</span></button>
                   </div>
                 </div>
                 <canvas id="spSignCanvas" class="sign-canvas" width="380" height="90"></canvas>
@@ -883,7 +883,7 @@
                 <li data-i18n="ffStep1">Always enter through <strong>IRS.gov/freefile</strong> (never directly via commercial partner websites) to keep federal e-file $0.</li>
                 <li data-i18n="ffStep2">Pick <strong>Free File Guided Software</strong> (if your AGI qualifies) or <strong>Free File Fillable Forms</strong> (100% free at ANY AGI, line-by-line electronic 1040).</li>
                 <li data-i18n="ffStep3">Create/sign in on the IRS portal and add only the active forms listed above (Form 1040 + your active Schedules). Note: Fillable Forms covers federal IRS only, not state/PR returns.</li>
-                <li data-i18n="ffStep4">Use the <strong>📋 Copy</strong> buttons on each line below to copy clean numbers straight from TaxPrep 2026 into your browser (plus bank routing/account 35b–35d if receiving a refund).</li>
+                <li data-i18n="ffStep4">Use the <strong>📋 Copy</strong> buttons on each line below to copy clean numbers straight from TaxPrep Local into your browser (plus bank routing/account 35b–35d if receiving a refund).</li>
                 <li data-i18n="ffStep5">To sign electronically on the IRS portal, have your <strong>Prior-Year AGI</strong> (from your IRS Online Account) or your 6-digit <strong>IP PIN</strong> ready (click 🔐 Get / View IP PIN above if you need one).</li>
               </ol>
             </div>
@@ -929,7 +929,7 @@
             <div class="card">
               <div class="card-head-row">
                 <h2 data-i18n="w4Head">2026 Form W-4 Calculator</h2>
-                <button class="btn-secondary export-trigger" data-target="w4" data-i18n="dlW4Btn">Export W-4 PDF</button>
+                <button class="btn-secondary export-trigger" data-target="w4">📄 <span data-i18n="dlW4Btn">Export W-4 PDF</span></button>
               </div>
               <div class="form-grid cols-2">
                 <div class="field"><label data-i18n="w4Job1">Highest-Paying Job Annual Wages</label><input type="number" data-bind-num="w4_job1_annual_wages" /></div>
@@ -949,7 +949,7 @@
             <div class="card">
               <div class="card-head-row">
                 <h2 data-i18n="esHead">2026 Form 1040-ES & Payment Vouchers</h2>
-                <button class="btn-secondary export-trigger" data-target="1040es" data-i18n="dlEsBtn">Export 1040-ES PDF</button>
+                <button class="btn-secondary export-trigger" data-target="1040es">📄 <span data-i18n="dlEsBtn">Export 1040-ES PDF</span></button>
               </div>
               <div class="form-grid cols-2">
                 <div class="field"><label data-i18n="esPriorTax">2025 Prior Year Total Tax</label><input type="number" data-bind-num="es_prior_year_2025_tax" /></div>
@@ -967,7 +967,7 @@
             <div class="card">
               <div class="card-head-row">
                 <h2 data-i18n="f4868Head">Form 4868 — Filing Extension (Oct 15)</h2>
-                <button class="btn-secondary export-trigger" data-target="4868" data-i18n="dl4868Btn">Export 4868 PDF</button>
+                <button class="btn-secondary export-trigger" data-target="4868">📄 <span data-i18n="dl4868Btn">Export 4868 PDF</span></button>
               </div>
               <div class="form-grid cols-2">
                 <div class="field span-2">
@@ -985,7 +985,7 @@
             <div class="card">
               <div class="card-head-row">
                 <h2 data-i18n="f9465Head">Form 9465 — Installment Agreement (Monthly Plan)</h2>
-                <button class="btn-secondary export-trigger" data-target="9465" data-i18n="dl9465Btn">Export 9465 PDF</button>
+                <button class="btn-secondary export-trigger" data-target="9465">📄 <span data-i18n="dl9465Btn">Export 9465 PDF</span></button>
               </div>
               <div class="form-grid cols-2">
                 <div class="field"><label data-i18n="f9465FormsLbl">Form(s) Covered</label><input type="text" data-bind="f9465_forms_text" placeholder="Form 1040" /></div>
@@ -1017,7 +1017,7 @@
               <h1 data-i18n="exportTitle">Generate Official Filled 2026 IRS PDFs</h1>
               <p class="muted" data-i18n="exportDesc">Stamped directly onto the official 2026 IRS PDF templates using exact field coordinates. Choose the complete filing packet or any individual form.</p>
             </div>
-            <button id="btnOpenExports" class="btn-secondary" data-i18n="openFolderBtn">Open Exports Folder</button>
+            <button id="btnOpenExports" class="btn-secondary">📂 <span data-i18n="openFolderBtn">Open Exports Folder</span></button>
           </div>
 
           <!-- Pre-Export Readiness Checklist -->
@@ -1074,97 +1074,97 @@
             <div class="card export-item">
               <h3>Form 1040 (2026)</h3>
               <p class="muted-sm" data-i18n="f1040Desc">U.S. Individual Income Tax Return (Pages 1 & 2).</p>
-              <button class="btn-secondary export-trigger" data-target="1040" data-i18n="generatePdfBtn">Generate PDF</button>
+              <button class="btn-secondary export-trigger" data-target="1040">📄 <span data-i18n="generatePdfBtn">Generate PDF</span></button>
             </div>
             <div class="card export-item">
               <h3>Schedule A (Form 1040)</h3>
               <p class="muted-sm" data-i18n="saDesc">Itemized Deductions (Form 1098 Mortgage, SALT, Medical, Charity).</p>
-              <button class="btn-secondary export-trigger" data-target="schedule_a" data-i18n="generatePdfBtn">Generate PDF</button>
+              <button class="btn-secondary export-trigger" data-target="schedule_a">📄 <span data-i18n="generatePdfBtn">Generate PDF</span></button>
             </div>
             <div class="card export-item">
               <h3>Schedule B (Form 1040)</h3>
               <p class="muted-sm" data-i18n="sbDesc">Interest and Ordinary Dividends (Payer lines &amp; Part III Foreign Accounts).</p>
-              <button class="btn-secondary export-trigger" data-target="schedule_b" data-i18n="generatePdfBtn">Generate PDF</button>
+              <button class="btn-secondary export-trigger" data-target="schedule_b">📄 <span data-i18n="generatePdfBtn">Generate PDF</span></button>
             </div>
             <div class="card export-item">
               <h3>Schedule C (Form 1040)</h3>
               <p class="muted-sm" data-i18n="schcDesc">Profit or Loss From Business (1099-NEC/K &amp; Detailed Expenses).</p>
-              <button class="btn-secondary export-trigger" data-target="schedule_c" data-i18n="generatePdfBtn">Generate PDF</button>
+              <button class="btn-secondary export-trigger" data-target="schedule_c">📄 <span data-i18n="generatePdfBtn">Generate PDF</span></button>
             </div>
             <div class="card export-item">
               <h3>Schedule D (Form 1040)</h3>
               <p class="muted-sm" data-i18n="schdDesc">Capital Gains and Losses (Form 1099-B, Carryovers &amp; Net Gain/Loss).</p>
-              <button class="btn-secondary export-trigger" data-target="schedule_d" data-i18n="generatePdfBtn">Generate PDF</button>
+              <button class="btn-secondary export-trigger" data-target="schedule_d">📄 <span data-i18n="generatePdfBtn">Generate PDF</span></button>
             </div>
             <div class="card export-item">
               <h3>Form 8949 (2026 Draft)</h3>
               <p class="muted-sm" data-i18n="f8949Desc">Itemized 1099-B Stock/Crypto Sales &amp; Dispositions (Part I &amp; II — IRS Draft).</p>
-              <button class="btn-secondary export-trigger" data-target="8949" data-i18n="generatePdfBtn">Generate PDF</button>
+              <button class="btn-secondary export-trigger" data-target="8949">📄 <span data-i18n="generatePdfBtn">Generate PDF</span></button>
             </div>
             <div class="card export-item">
               <h3>Schedule SE (Form 1040)</h3>
               <p class="muted-sm" data-i18n="schseDesc">Self-Employment Tax (15.3% Social Security &amp; Medicare on Net Profit).</p>
-              <button class="btn-secondary export-trigger" data-target="schedule_se" data-i18n="generatePdfBtn">Generate PDF</button>
+              <button class="btn-secondary export-trigger" data-target="schedule_se">📄 <span data-i18n="generatePdfBtn">Generate PDF</span></button>
             </div>
             <div class="card export-item">
               <h3>Schedule EIC (Form 1040)</h3>
               <p class="muted-sm" data-i18n="seicDesc">Earned Income Credit Qualifying Child Information (up to 3 children).</p>
-              <button class="btn-secondary export-trigger" data-target="schedule_eic" data-i18n="generatePdfBtn">Generate PDF</button>
+              <button class="btn-secondary export-trigger" data-target="schedule_eic">📄 <span data-i18n="generatePdfBtn">Generate PDF</span></button>
             </div>
             <div class="card export-item">
               <h3>Schedule 8812 (Form 1040)</h3>
               <p class="muted-sm" data-i18n="s8812Desc">Child Tax Credit ($2,200), ODC ($500) &amp; Additional CTC ($1,700).</p>
-              <button class="btn-secondary export-trigger" data-target="schedule_8812" data-i18n="generatePdfBtn">Generate PDF</button>
+              <button class="btn-secondary export-trigger" data-target="schedule_8812">📄 <span data-i18n="generatePdfBtn">Generate PDF</span></button>
             </div>
             <div class="card export-item">
               <h3>Schedule 1 (Form 1040)</h3>
               <p class="muted-sm" data-i18n="s1Desc">Additional Income and Adjustments to Income.</p>
-              <button class="btn-secondary export-trigger" data-target="schedule_1" data-i18n="generatePdfBtn">Generate PDF</button>
+              <button class="btn-secondary export-trigger" data-target="schedule_1">📄 <span data-i18n="generatePdfBtn">Generate PDF</span></button>
             </div>
             <div class="card export-item">
               <h3>Schedule 1-A (Form 1040)</h3>
               <p class="muted-sm" data-i18n="s1aDesc">Tips, Overtime, Car Loan Interest & Seniors 65+ Deductions.</p>
-              <button class="btn-secondary export-trigger" data-target="schedule_1a" data-i18n="generatePdfBtn">Generate PDF</button>
+              <button class="btn-secondary export-trigger" data-target="schedule_1a">📄 <span data-i18n="generatePdfBtn">Generate PDF</span></button>
             </div>
             <div class="card export-item">
               <h3>Schedule 2 (Form 1040)</h3>
               <p class="muted-sm" data-i18n="s2Desc">Additional Taxes (SE Tax, NIIT, Addl Medicare, Early IRA).</p>
-              <button class="btn-secondary export-trigger" data-target="schedule_2" data-i18n="generatePdfBtn">Generate PDF</button>
+              <button class="btn-secondary export-trigger" data-target="schedule_2">📄 <span data-i18n="generatePdfBtn">Generate PDF</span></button>
             </div>
             <div class="card export-item">
               <h3>Schedule 3 (Form 1040)</h3>
               <p class="muted-sm" data-i18n="s3Desc">Additional Credits and Payments (FTC, Excess SS, etc.).</p>
-              <button class="btn-secondary export-trigger" data-target="schedule_3" data-i18n="generatePdfBtn">Generate PDF</button>
+              <button class="btn-secondary export-trigger" data-target="schedule_3">📄 <span data-i18n="generatePdfBtn">Generate PDF</span></button>
             </div>
             <div class="card export-item">
               <h3>Schedule 3-A (2026 Draft)</h3>
               <p class="muted-sm" data-i18n="s3aDesc">Federal Public Benefit Refundable Credit Check (Line 32b — IRS Draft).</p>
-              <button class="btn-secondary export-trigger" data-target="schedule_3a" data-i18n="generatePdfBtn">Generate PDF</button>
+              <button class="btn-secondary export-trigger" data-target="schedule_3a">📄 <span data-i18n="generatePdfBtn">Generate PDF</span></button>
             </div>
             <div class="card export-item">
               <h3>Form 8962 (2026)</h3>
               <p class="muted-sm" data-i18n="f8962Desc">Premium Tax Credit reconciliation from Form(s) 1095-A.</p>
-              <button class="btn-secondary export-trigger" data-target="8962" data-i18n="generatePdfBtn">Generate PDF</button>
+              <button class="btn-secondary export-trigger" data-target="8962">📄 <span data-i18n="generatePdfBtn">Generate PDF</span></button>
             </div>
             <div class="card export-item">
               <h3>Form W-4 (2026)</h3>
               <p class="muted-sm" data-i18n="w4Desc">Employee's Withholding Certificate filled for your employer.</p>
-              <button class="btn-secondary export-trigger" data-target="w4" data-i18n="generatePdfBtn">Generate PDF</button>
+              <button class="btn-secondary export-trigger" data-target="w4">📄 <span data-i18n="generatePdfBtn">Generate PDF</span></button>
             </div>
             <div class="card export-item">
               <h3>Form 1040-ES (2026)</h3>
               <p class="muted-sm" data-i18n="esDesc">2026 Estimated Tax Worksheet & Payment Vouchers 1–4.</p>
-              <button class="btn-secondary export-trigger" data-target="1040es" data-i18n="generatePdfBtn">Generate PDF</button>
+              <button class="btn-secondary export-trigger" data-target="1040es">📄 <span data-i18n="generatePdfBtn">Generate PDF</span></button>
             </div>
             <div class="card export-item">
               <h3>Form 4868 (Extension)</h3>
               <p class="muted-sm" data-i18n="f4868Desc">Automatic 6-month extension to file Form 1040 (until October 15).</p>
-              <button class="btn-secondary export-trigger" data-target="4868" data-i18n="generatePdfBtn">Generate PDF</button>
+              <button class="btn-secondary export-trigger" data-target="4868">📄 <span data-i18n="generatePdfBtn">Generate PDF</span></button>
             </div>
             <div class="card export-item">
               <h3>Form 9465 (Payment Plan)</h3>
               <p class="muted-sm" data-i18n="f9465Desc">Monthly IRS Installment Agreement Request prefilled from Form 1040.</p>
-              <button class="btn-secondary export-trigger" data-target="9465" data-i18n="generatePdfBtn">Generate PDF</button>
+              <button class="btn-secondary export-trigger" data-target="9465">📄 <span data-i18n="generatePdfBtn">Generate PDF</span></button>
             </div>
           </div>
         </section>
@@ -1236,10 +1236,13 @@
     <div class="modal modal-wide">
       <div class="modal-head">
         <div>
-          <h2 data-i18n="guideTitle" style="margin:0">How to Use TaxPrep 2026 Step-by-Step</h2>
+          <h2 data-i18n="guideTitle" style="margin:0">How to Use TaxPrep Local Step-by-Step</h2>
           <p class="muted-sm" data-i18n="guideSubtitle">Follow the left sidebar buttons from top to bottom to complete your 2026 return.</p>
         </div>
         <button id="btnCloseGuide" class="btn-ghost-sm" data-title-i18n="tipClose" title="Close" aria-label="Close">✕</button>
+      </div>
+      <div style="padding:10px 20px 0">
+        <input type="search" id="guideSearchInput" class="input-ctrl" style="width:100%" data-i18n-placeholder="guideSearchPlaceholder" placeholder="Filter steps (e.g. W-2, TextoDocx, encryption, 1040)..." />
       </div>
       <div id="guideBody" class="modal-body"></div>
       <div class="modal-foot">
@@ -1259,6 +1262,9 @@
         <button id="btnCloseFaq" class="btn-ghost-sm" data-title-i18n="tipClose" title="Close" aria-label="Close">✕</button>
       </div>
       <div class="modal-body">
+        <div style="margin-bottom:10px">
+          <input type="search" id="faqSearchInput" class="input-ctrl" style="width:100%" data-i18n-placeholder="faqSearchPlaceholder" placeholder="🔍 Search FAQs (e.g. tips, car, EIC, extension, 1095-A)..." />
+        </div>
         <div class="faq-filters" id="faqFilters">
           <button class="faq-pill active" data-status="all" data-i18n="faqAll">All (5 Statuses)</button>
           <button class="faq-pill" data-status="single">Single</button>
@@ -1359,8 +1365,8 @@
           <p data-i18n="irsPayHardshipBody">If paying on time would cause undue financial hardship (severe loss, not routine inconvenience), you may mail Form 1127 with full financial proof to request up to 6 months extra (interest still accrues). If you still cannot afford monthly payments, contact the IRS about Currently Not Collectible (CNC) status or an Offer in Compromise (Form 656).</p>
         </div>
 
-        <div class="pay-opt-card" style="background:#eff6ff; border-color:#93c5fd;">
-          <h4 style="color:#1e3a8a; margin-bottom:8px;" data-i18n="irsPayAppActionsLbl">Fill &amp; Download Official Forms Directly in This App</h4>
+        <div class="pay-opt-card pay-opt-action">
+          <h4 style="margin-bottom:8px;" data-i18n="irsPayAppActionsLbl">Fill &amp; Download Official Forms Directly in This App</h4>
           <div class="btn-row">
             <button type="button" id="btnModalExport9465" class="btn-primary" data-i18n="irsPayGen9465Btn">Generate Filled Form 9465 PDF</button>
             <button type="button" id="btnModalExport4868" class="btn-secondary" data-i18n="irsPayGen4868Btn">Generate Filled Form 4868 PDF</button>
@@ -1481,11 +1487,11 @@
         <div class="settings-section">
           <div class="card-head-row" style="margin-bottom:6px">
             <h3 style="margin:0" data-i18n="setVersionHead">Application Version &amp; Updates</h3>
-            <span id="settingsAppVersionPill" class="pill parsed mono">v1.3.28</span>
+            <span id="settingsAppVersionPill" class="pill parsed mono">v1.3.29</span>
           </div>
           <div class="muted-sm" style="margin-bottom:6px">
             <strong data-i18n="setReleaseDateLbl">Update Date:</strong>
-            <span id="settingsReleaseDate" class="mono">2026-12-16</span>
+            <span id="settingsReleaseDate" class="mono">2026-12-17</span>
           </div>
           <p id="settingsReleaseNotes" class="muted-sm" style="margin:0 0 10px 0; line-height:1.45"></p>
           <button type="button" id="btnCheckStoreUpdates" class="btn-secondary" data-i18n="checkStoreUpdatesBtn">🛒 Check Updates on Microsoft Store</button>
@@ -1740,12 +1746,9 @@
 
   <!-- Floating Non-Blocking TextoDocx Document Studio (White Paper + Side Rail + Single Format Strip) -->
   <div id="floatingTextoDocxWin" class="floating-tool-win floating-textodocx-win hidden" role="dialog" aria-label="TextoDocx Studio">
-    <!-- Top Window Bar (Clean: Brand, Document Title, Window Controls Only) -->
+    <!-- Top Window Bar (Minimal: Brand & Window Controls Only) -->
     <div id="floatingTextoDocxHeader" class="floating-tool-head tdx-head">
-      <div class="btn-row" style="gap:8px; flex-wrap:nowrap; min-width:0; flex:1">
-        <span class="floating-tool-title">📄 TextoDocx</span>
-        <input type="text" id="tdxDocTitle" class="tdx-head-title-input" data-i18n-placeholder="tdxTitlePlaceholder" data-title-i18n="tdxTipDocTitle" title="Document title / filename (optional)" placeholder="Untitled Document..." />
-      </div>
+      <span class="floating-tool-title">📄 TextoDocx</span>
       <div class="floating-tool-win-btns">
         <button type="button" id="btnTdxMinimize" class="btn-ghost-sm" data-title-i18n="tipMinimize" title="Minimize" aria-label="Minimize">―</button>
         <button type="button" id="btnTdxFullscreen" class="btn-ghost-sm" data-title-i18n="tipMaximize" title="Maximize / Full Screen" aria-label="Full Screen">⛶</button>
@@ -1819,10 +1822,25 @@
       </div>
     </div>
 
-    <!-- Guided 2-Step Save Popover (Step 1: PC vs Vault -> Step 2: .DOCX vs .PDF for PC) -->
+    <!-- Guided Save Popover (Step 0: File Title -> Step 1: PC vs Vault -> Step 2: .DOCX vs .PDF for PC) -->
     <div id="tdxSavePopover" class="tdx-save-popover hidden" role="dialog" aria-label="Save Document">
-      <div id="tdxSaveStep1">
+      <div id="tdxSaveStep0">
         <div class="tdx-save-head">
+          <strong data-i18n="tdxSaveTitleStepHead">📝 Document Name</strong>
+          <button type="button" id="btnTdxSaveClose0" class="btn-ghost-sm" data-title-i18n="tipClose" title="Close" aria-label="Close">✕</button>
+        </div>
+        <div class="tdx-save-title-form">
+          <label for="tdxSaveTitleInput" class="muted-sm" style="font-size:12px" data-i18n="tdxSaveTitlePrompt">Enter a title for the file (or leave blank for default name):</label>
+          <input type="text" id="tdxSaveTitleInput" class="input-ctrl" style="width:100%; padding:8px 10px; font-size:13px" data-i18n-placeholder="tdxSaveTitlePlaceholder" placeholder="TextoDocx_Document" />
+          <div class="btn-row" style="justify-content:flex-end; margin-top:4px">
+            <button type="button" id="btnTdxSaveTitleContinue" class="btn-primary" style="padding:6px 14px; font-size:12.5px" data-i18n="tdxSaveContinueBtn">Continue →</button>
+          </div>
+        </div>
+      </div>
+
+      <div id="tdxSaveStep1" class="hidden">
+        <div class="tdx-save-head">
+          <button type="button" id="btnTdxSaveBackToTitle" class="btn-ghost-sm" style="padding:2px 7px; font-size:11.5px" data-i18n="tdxSaveBackBtn">← Back</button>
           <strong data-i18n="tdxSaveDialogTitle">💾 Save Document</strong>
           <button type="button" id="btnTdxSaveClose" class="btn-ghost-sm" data-title-i18n="tipClose" title="Close" aria-label="Close">✕</button>
         </div>
@@ -1926,7 +1944,6 @@
 
         <div class="tdx-page-scaler" id="tdxPageScaler">
           <div class="tdx-page tdx-is-blank" id="tdxCanvas" data-spacing="normal">
-            <input type="text" id="tdxPageTitle" class="tdx-page-title-input hidden" data-i18n-placeholder="tdxTitlePlaceholder" placeholder="Document Title (optional)..." />
             <div id="tdxBlocks" class="tdx-blocks"></div>
           </div>
         </div>

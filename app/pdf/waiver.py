@@ -173,7 +173,7 @@ def _build_english_html(
     <div class="header">
       <div class="eyebrow">Bilingual Document — Page 1 of 2 (English) &nbsp;|&nbsp; Documento Bilingüe (Español en Pág. 2)</div>
       <h1>ACKNOWLEDGMENT OF UNPAID TECHNICAL ASSISTANCE, TAXPAYER RESPONSIBILITY &amp; RELEASE OF LIABILITY</h1>
-      <p class="subtitle">For Use with IRS Form 1040 (Tax Year {tax_year}) — Prepared Using TaxPrep {tax_year} Desktop Software</p>
+      <p class="subtitle">For Use with IRS Form 1040 (Tax Year {tax_year}) — Prepared Using TaxPrep Local Desktop Software</p>
     </div>
 
     <div class="meta-box">
@@ -198,7 +198,7 @@ def _build_english_html(
       <div class="clause-title">2. Strictly Unpaid Software &amp; Data-Entry Assistance Only (IRC &sect; 7701(a)(36))</div>
       <p class="clause-body">
         Any assistance provided by the Assistant consists solely of voluntary, unpaid, free-of-charge technical software
-        navigation and clerical data entry into TaxPrep {tax_year}. Neither the Assistant nor any related party has charged,
+        navigation and clerical data entry into TaxPrep Local. Neither the Assistant nor any related party has charged,
         requested, or accepted any fee, payment, gift, or compensation whatsoever. Under federal tax law, preparing a return
         for compensation requires an active PTIN and Paid Preparer signature.
       </p>
@@ -258,7 +258,7 @@ def _build_english_html(
     </div>
 
     <div class="footer-note">
-      TaxPrep {tax_year} &mdash; Bilingual Unpaid Assistance &amp; Liability Waiver &mdash; Retain a signed copy for your personal records (do not attach to IRS Form 1040).
+      TaxPrep Local &mdash; Bilingual Unpaid Assistance &amp; Liability Waiver &mdash; Retain a signed copy for your personal records (do not attach to IRS Form 1040).
     </div>
     """
 
@@ -299,7 +299,7 @@ def _build_spanish_html(
     <div class="header">
       <div class="eyebrow">Documento Bilingüe — Página 2 de 2 (Español) &nbsp;|&nbsp; Bilingual Document (English on Page 1)</div>
       <h1>ACUSE DE ASISTENCIA TÉCNICA GRATUITA, RESPONSABILIDAD DEL CONTRIBUYENTE Y EXENCIÓN DE RESPONSABILIDAD</h1>
-      <p class="subtitle">Para uso con el Formulario IRS 1040 (Año Fiscal {tax_year}) — Generado con el Software TaxPrep {tax_year}</p>
+      <p class="subtitle">Para uso con el Formulario IRS 1040 (Año Fiscal {tax_year}) — Generado con el Software TaxPrep Local</p>
     </div>
 
     <div class="meta-box">
@@ -324,7 +324,7 @@ def _build_spanish_html(
       <div class="clause-title">2. Asistencia Técnica Estrictamente Gratuita de Uso de Software (IRC &sect; 7701(a)(36))</div>
       <p class="clause-body">
         El apoyo prestado consiste exclusivamente en asistencia técnica gratuita, voluntaria y sin costo alguno para operar el
-        programa informático TaxPrep {tax_year} e ingresar datos proporcionados por el Contribuyente. Ni el Asistente ni ningún
+        programa informático TaxPrep Local e ingresar datos proporcionados por el Contribuyente. Ni el Asistente ni ningún
         tercero ha cobrado, solicitado o recibido tarifa, pago, propina ni compensación alguna. Conforme a la ley federal, quien
         prepare declaraciones por compensación debe contar con un PTIN activo y firmar como Preparador Pagado.
       </p>
@@ -383,7 +383,7 @@ def _build_spanish_html(
     </div>
 
     <div class="footer-note">
-      TaxPrep {tax_year} &mdash; Exención Bilingüe de Asistencia Gratuita &mdash; Conserve una copia firmada para su archivo personal (no adjuntar al IRS Form 1040).
+      TaxPrep Local &mdash; Exención Bilingüe de Asistencia Gratuita &mdash; Conserve una copia firmada para su archivo personal (no adjuntar al IRS Form 1040).
     </div>
     """
 

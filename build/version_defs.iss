@@ -1,9 +1,9 @@
 ﻿; Auto-generated from app/config.py
 #ifndef MyAppName
-  #define MyAppName "TaxPrep 2026"
+  #define MyAppName "TaxPrep Local"
 #endif
 #ifndef MyAppVersion
-  #define MyAppVersion "1.3.28"
+  #define MyAppVersion "1.3.29"
 #endif
 #ifndef MyAppPublisher
   #define MyAppPublisher "Bastidas TaxPrep Local"
