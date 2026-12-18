@@ -15,7 +15,7 @@ Write-Host "Generating version & copyright metadata for v$Version..."
 if ($LASTEXITCODE -ne 0) { throw "gen_version_info.py failed with exit code $LASTEXITCODE" }
 Write-Host "Building TaxPrep 2026 v$Version..."
 
-& .\.venv\Scripts\pyinstaller.exe --noconfirm --clean build\TaxPrep2026.spec
+& .\.venv\Scripts\python.exe -m PyInstaller --noconfirm --clean build\TaxPrep2026.spec
 if ($LASTEXITCODE -ne 0) { throw "PyInstaller failed with exit code $LASTEXITCODE" }
 
 $IsccCandidates = @(

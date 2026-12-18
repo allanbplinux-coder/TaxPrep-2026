@@ -1917,7 +1917,9 @@
       btn.onclick = () => {
         document.getElementById("guideModal").classList.add("hidden");
         const dest = btn.dataset.jumpTab;
-        if (dest === "settings") {
+        if (dest === "new_profile") {
+          setTimeout(() => document.getElementById("btnNewProfile")?.click(), 0);
+        } else if (dest === "settings") {
           openSettingsModal();
         } else if (dest === "tools") {
           setTimeout(() => document.getElementById("btnOpenTools")?.click(), 0);
@@ -2532,6 +2534,49 @@
       deleteToolStateEncrypted("notes", getNotesStorageKey());
       showToast(t("toolsNotesClearedMsg"));
     });
+    const notesResizeHandle = document.getElementById("notesResizeHandle");
+    if (notesResizeHandle && floatingNotesWin) {
+      let resizing = false;
+      let startX = 0;
+      let startY = 0;
+      let startW = 0;
+      let startH = 0;
+      notesResizeHandle.addEventListener("pointerdown", (e) => {
+        if (floatingNotesWin.classList.contains("minimized")) return;
+        e.preventDefault();
+        e.stopPropagation();
+        bringToolToFront(floatingNotesWin);
+        const rect = floatingNotesWin.getBoundingClientRect();
+        floatingNotesWin.style.left = `${rect.left}px`;
+        floatingNotesWin.style.top = `${rect.top}px`;
+        floatingNotesWin.style.right = "auto";
+        floatingNotesWin.style.bottom = "auto";
+        resizing = true;
+        startX = e.clientX;
+        startY = e.clientY;
+        startW = rect.width;
+        startH = rect.height;
+        notesResizeHandle.setPointerCapture?.(e.pointerId);
+      });
+      notesResizeHandle.addEventListener("pointermove", (e) => {
+        if (!resizing) return;
+        const maxW = Math.round(window.innerWidth * 0.92);
+        const maxH = Math.round(window.innerHeight * 0.85);
+        const nextW = Math.max(300, Math.min(maxW, Math.round(startW + (e.clientX - startX))));
+        const nextH = Math.max(270, Math.min(maxH, Math.round(startH + (e.clientY - startY))));
+        floatingNotesWin.style.width = `${nextW}px`;
+        floatingNotesWin.style.height = `${nextH}px`;
+      });
+      const stopResize = (e) => {
+        if (!resizing) return;
+        resizing = false;
+        if (e && notesResizeHandle.hasPointerCapture?.(e.pointerId)) {
+          notesResizeHandle.releasePointerCapture(e.pointerId);
+        }
+      };
+      notesResizeHandle.addEventListener("pointerup", stopResize);
+      notesResizeHandle.addEventListener("pointercancel", stopResize);
+    }
     let calcPointerInside = false;
     floatingCalcWin?.addEventListener("mouseenter", () => { calcPointerInside = true; });
     floatingCalcWin?.addEventListener("mouseleave", () => { calcPointerInside = false; });
@@ -2717,13 +2762,38 @@
     const toolsValType = document.getElementById("toolsValType");
     const toolsValInput = document.getElementById("toolsValInput");
     const toolsValResult = document.getElementById("toolsValResult");
+    const valTypeDropdown = document.getElementById("valTypeDropdown");
+    const valTypeTrigger = document.getElementById("valTypeTrigger");
+    const valTypeTriggerLbl = document.getElementById("valTypeTriggerLbl");
+    const valTypeMenu = document.getElementById("valTypeMenu");
     makeToolDraggable(floatingValidatorWin, document.getElementById("floatingValidatorHeader"));
+    const closeValTypeMenu = () => {
+      valTypeMenu?.classList.add("hidden");
+      valTypeDropdown?.classList.remove("open");
+      valTypeTrigger?.setAttribute("aria-expanded", "false");
+    };
+    const setValTypeChoice = (val) => {
+      if (toolsValType) toolsValType.value = val;
+      const optBtn = valTypeMenu?.querySelector(`.val-select-opt[data-val="${val}"]`);
+      const i18nKey = optBtn?.dataset.valI18n || "toolsValOptRouting";
+      if (valTypeTriggerLbl) {
+        valTypeTriggerLbl.dataset.i18n = i18nKey;
+        valTypeTriggerLbl.textContent = t(i18nKey);
+      }
+      valTypeMenu?.querySelectorAll(".val-select-opt").forEach((btn) => {
+        const isSel = btn.dataset.val === val;
+        btn.classList.toggle("active", isSel);
+        btn.setAttribute("aria-selected", isSel ? "true" : "false");
+      });
+      closeValTypeMenu();
+      runFormatCheck();
+    };
     const runFormatCheck = () => {
       if (!toolsValResult) return;
       const kind = toolsValType?.value || "routing";
       const digits = (toolsValInput?.value || "").replace(/\D/g, "");
       if (!digits) {
-        toolsValResult.className = "alert-box alert-note";
+        toolsValResult.className = "alert-box alert-note val-result-box";
         toolsValResult.textContent = t("toolsValHint");
         return;
       }
@@ -2748,23 +2818,55 @@
         }
       }
       const label = kind.toUpperCase();
-      toolsValResult.className = `alert-box ${valid ? "chk-ok" : "alert-owe"}`;
+      toolsValResult.className = `alert-box val-result-box ${valid ? "chk-ok" : "alert-owe"}`;
       toolsValResult.textContent = (valid ? t("toolsValValid") : t("toolsValInvalid")).replace("{kind}", label);
     };
+    valTypeTrigger?.addEventListener("click", (e) => {
+      e.stopPropagation();
+      const willOpen = valTypeMenu?.classList.contains("hidden");
+      if (willOpen) {
+        valTypeMenu?.classList.remove("hidden");
+        valTypeDropdown?.classList.add("open");
+        valTypeTrigger.setAttribute("aria-expanded", "true");
+      } else {
+        closeValTypeMenu();
+      }
+    });
+    valTypeMenu?.addEventListener("click", (e) => {
+      const btn = e.target.closest(".val-select-opt");
+      if (!btn) return;
+      setValTypeChoice(btn.dataset.val || "routing");
+      toolsValInput?.focus();
+    });
+    document.addEventListener("click", (e) => {
+      if (valTypeDropdown && !valTypeDropdown.contains(e.target)) closeValTypeMenu();
+    });
+    document.addEventListener("keydown", (e) => {
+      if (e.key === "Escape") closeValTypeMenu();
+    });
     document.getElementById("btnMenuOpenValidator")?.addEventListener("click", () => {
       closeToolsMenu();
+      closeValTypeMenu();
       runFormatCheck();
       floatingValidatorWin?.classList.remove("hidden", "minimized");
       bringToolToFront(floatingValidatorWin);
       toolsValInput?.focus();
     });
-    document.getElementById("btnValMinimize")?.addEventListener("click", () => floatingValidatorWin?.classList.toggle("minimized"));
-    document.getElementById("btnValClose")?.addEventListener("click", () => floatingValidatorWin?.classList.add("hidden"));
+    document.getElementById("btnValMinimize")?.addEventListener("click", () => {
+      closeValTypeMenu();
+      floatingValidatorWin?.classList.toggle("minimized");
+    });
+    document.getElementById("btnValClose")?.addEventListener("click", () => {
+      closeValTypeMenu();
+      floatingValidatorWin?.classList.add("hidden");
+    });
     toolsValType?.addEventListener("change", runFormatCheck);
     toolsValInput?.addEventListener("input", runFormatCheck);
     document.getElementById("btnValClear")?.addEventListener("click", () => {
+      closeValTypeMenu();
       if (toolsValInput) toolsValInput.value = "";
       runFormatCheck();
+      toolsValInput?.focus();
     });
 
     // 6) Missing Docs Checklist (Per-Profile, 100% Local)
@@ -2782,6 +2884,12 @@
       "IRS IP PIN",
       "Bank Routing & Account #",
     ];
+    const getPendingItemDisplay = (key) => {
+      if (state.lang === "es" && key === "Bank Routing & Account #") {
+        return "Ruta y cuenta bancaria";
+      }
+      return key;
+    };
     const getPendingKey = () => `taxprep_pending_${state.activeReturnId || "default"}`;
     let pendingState = { checked: [], custom: [] };
     const savePendingLocal = () => {
@@ -2791,9 +2899,10 @@
       if (!pendingToolList) return;
       const allItems = [...DEFAULT_PENDING_ITEMS, ...(pendingState.custom || [])];
       pendingToolList.innerHTML = allItems
-        .map((label) => {
-          const isChk = (pendingState.checked || []).includes(label);
-          return `<label class="pending-tool-item"><span><input type="checkbox" data-pend-item="${escHtml(label)}" ${isChk ? "checked" : ""} /> ${escHtml(label)}</span></label>`;
+        .map((key) => {
+          const isChk = (pendingState.checked || []).includes(key);
+          const displayLabel = getPendingItemDisplay(key);
+          return `<label class="pending-tool-item${isChk ? " is-checked" : ""}"><input type="checkbox" data-pend-item="${escHtml(key)}" ${isChk ? "checked" : ""} /><span>${escHtml(displayLabel)}</span></label>`;
         })
         .join("");
     };
@@ -2813,6 +2922,7 @@
       if (cb.checked) set.add(lbl);
       else set.delete(lbl);
       pendingState.checked = Array.from(set);
+      cb.closest(".pending-tool-item")?.classList.toggle("is-checked", cb.checked);
       savePendingLocal();
     });
     const addCustomPending = () => {
@@ -2842,7 +2952,7 @@
         showToast(t("toolsPendingNoneMsg"));
         return;
       }
-      const txt = list.map((item) => `- ${item}`).join("\n");
+      const txt = list.map((item) => `- ${getPendingItemDisplay(item)}`).join("\n");
       await copyTextReliable(txt);
       showToast(t("toolsPendingCopiedMsg"));
     });
@@ -4213,13 +4323,78 @@
       state.input.filing_status = e.target.value;
       await saveImmediate();
     };
-    const closeNewProfileModal = () => document.getElementById("newProfileModal").classList.add("hidden");
+    const customModalDropdowns = [];
+    const bindCustomModalSelect = (wrapId, selectId) => {
+      const wrap = document.getElementById(wrapId);
+      const sel = document.getElementById(selectId);
+      if (!wrap || !sel) return null;
+      const trigger = wrap.querySelector(".val-select-trigger");
+      const labelEl = wrap.querySelector(".val-select-label");
+      const menu = wrap.querySelector(".val-select-menu");
+      const close = () => {
+        menu?.classList.add("hidden");
+        wrap.classList.remove("open");
+        trigger?.setAttribute("aria-expanded", "false");
+      };
+      const sync = () => {
+        if (!menu || !labelEl) return;
+        const opts = Array.from(sel.options || []);
+        const curVal = sel.value || (opts[0] ? opts[0].value : "");
+        const activeOpt = opts.find((o) => o.value === curVal) || opts[0];
+        if (activeOpt) labelEl.textContent = activeOpt.textContent;
+        menu.innerHTML = opts
+          .map((o) => {
+            const isSel = o.value === curVal;
+            return `<button type="button" class="val-select-opt${isSel ? " active" : ""}" role="option" aria-selected="${isSel ? "true" : "false"}" data-val="${escHtml(o.value)}"><span>${escHtml(o.textContent)}</span><span class="val-opt-check" aria-hidden="true">✓</span></button>`;
+          })
+          .join("");
+      };
+      trigger?.addEventListener("click", (e) => {
+        e.stopPropagation();
+        const willOpen = menu?.classList.contains("hidden");
+        customModalDropdowns.forEach((d) => d.close());
+        if (willOpen) {
+          sync();
+          menu?.classList.remove("hidden");
+          wrap.classList.add("open");
+          trigger.setAttribute("aria-expanded", "true");
+        }
+      });
+      menu?.addEventListener("click", (e) => {
+        const btn = e.target.closest(".val-select-opt");
+        if (!btn) return;
+        sel.value = btn.dataset.val || "";
+        sync();
+        close();
+      });
+      const ctrl = { wrap, close, sync };
+      customModalDropdowns.push(ctrl);
+      return ctrl;
+    };
+    const npYearDropdown = bindCustomModalSelect("newProfileTaxYearWrap", "newProfileTaxYearSelect");
+    const npFsDropdown = bindCustomModalSelect("newProfileFsWrap", "newProfileFsSelect");
+    document.addEventListener("click", (e) => {
+      customModalDropdowns.forEach((d) => {
+        if (!d.wrap.contains(e.target)) d.close();
+      });
+    });
+    document.addEventListener("keydown", (e) => {
+      if (e.key === "Escape") customModalDropdowns.forEach((d) => d.close());
+    });
+
+    const closeNewProfileModal = () => {
+      customModalDropdowns.forEach((d) => d.close());
+      document.getElementById("newProfileModal").classList.add("hidden");
+    };
     document.getElementById("btnNewProfile").onclick = () => {
       const yr = (state.input && state.input.tax_year) || 2026;
       document.getElementById("newProfileNameInput").value = state.lang === "es" ? `Declaración ${yr}` : `${yr} Return`;
       const yrSel = document.getElementById("newProfileTaxYearSelect");
       if (yrSel) yrSel.value = String(yr);
       document.getElementById("newProfileFsSelect").value = (state.input && state.input.filing_status) || "single";
+      npYearDropdown?.sync();
+      npFsDropdown?.sync();
+      customModalDropdowns.forEach((d) => d.close());
       document.getElementById("newProfileModal").classList.remove("hidden");
     };
     document.getElementById("btnCloseNewProfile").onclick = closeNewProfileModal;

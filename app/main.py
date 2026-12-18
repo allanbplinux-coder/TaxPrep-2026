@@ -1507,7 +1507,9 @@ def launch_desktop_app(headless_check: bool = False) -> int:
     api = TaxPrepApi()
     boot = api.bootstrap()
     if headless_check:
-        print(f"OK headless bootstrap: {boot['app_name']} v{boot['app_version']}, returns={len(boot['returns'])}")
+        ret_count = len(boot.get("returns", []))
+        locked_tag = ", locked=True" if boot.get("auth_required") else ""
+        print(f"OK headless bootstrap: {boot['app_name']} v{boot['app_version']}, returns={ret_count}{locked_tag}")
         return 0
 
     ico_path = UI_DIR / "taxprep_2026.ico"

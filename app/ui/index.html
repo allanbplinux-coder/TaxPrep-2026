@@ -77,7 +77,7 @@
       <div class="brand">
         <img src="logo.png" alt="TaxPrep 1040" class="brand-logo" />
         <div>
-          <div class="brand-title">TaxPrep Local <span id="appVersionBadge" class="brand-ver-badge">v1.3.29</span> <span id="activeTaxYearBadge" class="brand-form-badge">1040</span></div>
+          <div class="brand-title">TaxPrep Local <span id="appVersionBadge" class="brand-ver-badge">v1.3.30</span> <span id="activeTaxYearBadge" class="brand-form-badge">1040</span></div>
           <div class="brand-sub" data-i18n="appSubtitle">100% Local • IRS 1040</div>
         </div>
       </div>
@@ -140,10 +140,6 @@
             <span>📖</span>
             <span data-i18n="btnGuideLabel">How to Use Step-by-Step</span>
           </button>
-          <button id="btnOpenFaq" class="sidebar-help-btn">
-            <span>❓</span>
-            <span data-i18n="btnFaqLabel">Common 1040 FAQs</span>
-          </button>
         </div>
         <div class="offline-pill">
           <span class="dot-green"></span>
@@ -189,20 +185,46 @@
         </div>
 
         <div class="topbar-actions">
-          <button type="button" id="btnLockApp" class="icon-action-btn hidden tip-right" data-tooltip-i18n="tipLockApp" aria-label="Lock Application">🔒</button>
+          <button type="button" id="btnLockApp" class="icon-action-btn hidden tip-right" data-tooltip-i18n="tipLockApp" aria-label="Lock Application">
+            <svg class="icon-action-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <rect x="4" y="10.8" width="16" height="9.7" rx="2.4"></rect>
+              <path d="M7.8 10.8V7.6a4.2 4.2 0 0 1 8.4 0v3.2"></path>
+              <circle cx="12" cy="15.6" r="1.1" fill="currentColor" stroke="none"></circle>
+            </svg>
+          </button>
+          <button type="button" id="btnOpenFaq" class="icon-action-btn tip-right" data-tooltip-i18n="tipOpenFaq" aria-label="Common 1040 FAQs">
+            <svg class="icon-action-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <circle cx="12" cy="12" r="9.25"></circle>
+              <path d="M9.4 9.3a2.7 2.7 0 0 1 5.2.9c0 1.8-2.6 2.3-2.6 3.9"></path>
+              <circle cx="12" cy="17.2" r="0.8" fill="currentColor" stroke="none"></circle>
+            </svg>
+          </button>
           <div class="tools-menu-wrap">
-            <button type="button" id="btnOpenTools" class="icon-action-btn tip-right" data-tooltip-i18n="tipOpenTools" aria-label="Tools: Calculator &amp; Notes" aria-haspopup="true" aria-expanded="false">🧰</button>
+            <button type="button" id="btnOpenTools" class="icon-action-btn tip-right" data-tooltip-i18n="tipOpenTools" aria-label="Tools: Calculator &amp; Notes" aria-haspopup="true" aria-expanded="false">
+              <svg class="icon-action-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <rect x="3" y="7.5" width="18" height="12.5" rx="2.2"></rect>
+                <path d="M8.5 7.5V5.6A1.6 1.6 0 0 1 10.1 4h3.8a1.6 1.6 0 0 1 1.6 1.6v1.9"></path>
+                <path d="M3 12.2h18"></path>
+                <path d="M10.5 12.2v1.8h3v-1.8"></path>
+              </svg>
+            </button>
             <div id="toolsMenu" class="tools-dropdown hidden" role="menu" aria-label="Tools">
-              <button type="button" id="btnMenuOpenCalc" class="tools-dropdown-item" role="menuitem" data-i18n="toolsMenuCalc">🧮 Basic Calculator</button>
-              <button type="button" id="btnMenuOpenNotes" class="tools-dropdown-item" role="menuitem" data-i18n="toolsMenuNotes">📝 Quick Notes</button>
-              <button type="button" id="btnMenuOpenAdder" class="tools-dropdown-item" role="menuitem" data-i18n="toolsMenuAdder">🧾 Amount / Mileage Adder</button>
-              <button type="button" id="btnMenuOpenDates" class="tools-dropdown-item" role="menuitem" data-i18n="toolsMenuDates">📅 Days &amp; Months Calculator</button>
-              <button type="button" id="btnMenuOpenValidator" class="tools-dropdown-item" role="menuitem" data-i18n="toolsMenuValidator">🏦 Routing / SSN / EIN Check</button>
-              <button type="button" id="btnMenuOpenPending" class="tools-dropdown-item" role="menuitem" data-i18n="toolsMenuPending">✅ Missing Docs Checklist</button>
-              <button type="button" id="btnMenuOpenTextoDocx" class="tools-dropdown-item" role="menuitem" data-i18n="toolsMenuTextoDocx">📄 TextoDocx (Editor)</button>
+              <button type="button" id="btnMenuOpenCalc" class="tools-dropdown-item" role="menuitem"><span class="tools-menu-icon" aria-hidden="true">🧮</span><span data-i18n="toolsMenuCalc">Basic Calculator</span></button>
+              <button type="button" id="btnMenuOpenNotes" class="tools-dropdown-item" role="menuitem"><span class="tools-menu-icon" aria-hidden="true">📝</span><span data-i18n="toolsMenuNotes">Quick Notes</span></button>
+              <button type="button" id="btnMenuOpenAdder" class="tools-dropdown-item" role="menuitem"><span class="tools-menu-icon" aria-hidden="true">🧾</span><span data-i18n="toolsMenuAdder">Amount / Mileage Adder</span></button>
+              <button type="button" id="btnMenuOpenDates" class="tools-dropdown-item" role="menuitem"><span class="tools-menu-icon" aria-hidden="true">📅</span><span data-i18n="toolsMenuDates">Days &amp; Months Calculator</span></button>
+              <button type="button" id="btnMenuOpenValidator" class="tools-dropdown-item" role="menuitem"><span class="tools-menu-icon" aria-hidden="true">🏦</span><span data-i18n="toolsMenuValidator">Routing / SSN / EIN Check</span></button>
+              <button type="button" id="btnMenuOpenPending" class="tools-dropdown-item" role="menuitem"><span class="tools-menu-icon" aria-hidden="true">✅</span><span data-i18n="toolsMenuPending">Missing Docs Checklist</span></button>
+              <div class="tools-menu-sep" role="separator"></div>
+              <button type="button" id="btnMenuOpenTextoDocx" class="tools-dropdown-item" role="menuitem"><span class="tools-menu-icon" aria-hidden="true">📄</span><span data-i18n="toolsMenuTextoDocx">TextoDocx (Editor)</span></button>
             </div>
           </div>
-          <button type="button" id="btnOpenSettings" class="icon-action-btn tip-right" data-tooltip-i18n="tipOpenSettings" aria-label="Application Settings">⚙️</button>
+          <button type="button" id="btnOpenSettings" class="icon-action-btn tip-right" data-tooltip-i18n="tipOpenSettings" aria-label="Application Settings">
+            <svg class="icon-action-svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <circle cx="12" cy="12" r="3"></circle>
+              <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.01a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51h.01a1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.01a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"></path>
+            </svg>
+          </button>
         </div>
       </header>
 
@@ -1174,36 +1196,59 @@
 
   <!-- Modal for Creating a New Return Profile -->
   <div id="newProfileModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="newProfileModalTitle">
-    <div class="modal" style="width:440px">
+    <div class="modal new-profile-modal">
       <div class="modal-head">
-        <h2 id="newProfileModalTitle" data-i18n="newProfileTitle">New Tax Return Profile</h2>
+        <h2 id="newProfileModalTitle" style="margin:0" data-i18n="newProfileTitle">New Tax Return Profile</h2>
         <button id="btnCloseNewProfile" class="btn-ghost-sm" data-title-i18n="tipClose" title="Close" aria-label="Close">✕</button>
       </div>
       <div class="modal-body">
-        <div class="form-grid" style="grid-template-columns:1fr">
+        <div class="form-grid new-profile-form">
           <div class="field">
-            <label data-i18n="profileNameLbl">Profile Name</label>
+            <label for="newProfileNameInput" data-i18n="profileNameLbl">Profile Name</label>
             <input type="text" id="newProfileNameInput" value="2026 Return" />
           </div>
           <div class="field">
-            <label data-i18n="taxYearLbl">Tax Year (IRS Rules)</label>
-            <select id="newProfileTaxYearSelect">
-              <option value="2026">2026</option>
-              <option value="2027">2027 (Provisional)</option>
-            </select>
+            <label for="newProfileTaxYearTrigger" data-i18n="taxYearLbl">Tax Year (IRS Rules)</label>
+            <div id="newProfileTaxYearWrap" class="val-select-wrap modal-custom-select">
+              <select id="newProfileTaxYearSelect" class="hidden" aria-hidden="true" tabindex="-1">
+                <option value="2026">2026</option>
+                <option value="2027">2027 (Provisional)</option>
+              </select>
+              <button type="button" id="newProfileTaxYearTrigger" class="val-select-trigger modal-custom-trigger" aria-haspopup="listbox" aria-expanded="false">
+                <span class="val-select-label">2026</span>
+                <svg class="val-select-chevron" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M5.5 7.5 10 12l4.5-4.5"></path>
+                </svg>
+              </button>
+              <div class="val-select-menu hidden" role="listbox" aria-label="Tax Year"></div>
+            </div>
           </div>
           <div class="field">
-            <label data-i18n="filingStatusLbl">Filing Status (Form 1040)</label>
-            <select id="newProfileFsSelect">
-              <option value="single" data-i18n="fsSingle">Single</option>
-              <option value="mfj" data-i18n="fsMfj">Married Filing Jointly (MFJ)</option>
-              <option value="mfs" data-i18n="fsMfs">Married Filing Separately (MFS)</option>
-              <option value="hoh" data-i18n="fsHoh">Head of Household (HOH)</option>
-              <option value="qss" data-i18n="fsQss">Qualifying Surviving Spouse (QSS)</option>
-            </select>
+            <label for="newProfileFsTrigger" data-i18n="filingStatusLbl">Filing Status (Form 1040)</label>
+            <div id="newProfileFsWrap" class="val-select-wrap modal-custom-select">
+              <select id="newProfileFsSelect" class="hidden" aria-hidden="true" tabindex="-1">
+                <option value="single" data-i18n="fsSingle">Single</option>
+                <option value="mfj" data-i18n="fsMfj">Married Filing Jointly (MFJ)</option>
+                <option value="mfs" data-i18n="fsMfs">Married Filing Separately (MFS)</option>
+                <option value="hoh" data-i18n="fsHoh">Head of Household (HOH)</option>
+                <option value="qss" data-i18n="fsQss">Qualifying Surviving Spouse (QSS)</option>
+              </select>
+              <button type="button" id="newProfileFsTrigger" class="val-select-trigger modal-custom-trigger" aria-haspopup="listbox" aria-expanded="false">
+                <span class="val-select-label" data-i18n="fsSingle">Single</span>
+                <svg class="val-select-chevron" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M5.5 7.5 10 12l4.5-4.5"></path>
+                </svg>
+              </button>
+              <div class="val-select-menu hidden" role="listbox" aria-label="Filing Status"></div>
+            </div>
           </div>
-          <div class="alert-box alert-note" style="margin-top:4px; font-size:12px; line-height:1.42" data-i18n="newProfileEncNote">
-            🔒 Your privacy is protected: all data in this profile (SSN, personal info, income, and Vault PDFs) is saved 100% locally on your PC with automatic AES-256 encryption — nothing is ever sent online.
+          <div class="alert-box alert-note privacy-callout">
+            <svg class="privacy-callout-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <rect x="4" y="10.8" width="16" height="9.7" rx="2.4"></rect>
+              <path d="M7.8 10.8V7.6a4.2 4.2 0 0 1 8.4 0v3.2"></path>
+              <circle cx="12" cy="15.6" r="1.1" fill="currentColor" stroke="none"></circle>
+            </svg>
+            <span data-i18n="newProfileEncNote">Your privacy is protected: all data in this profile (SSN, personal info, income, and Vault PDFs) is saved 100% locally on your PC with automatic AES-256 encryption — nothing is ever sent online.</span>
           </div>
         </div>
       </div>
@@ -1403,17 +1448,17 @@
       <div class="modal-body" style="overflow-y:auto;">
         <!-- Appearance & Language -->
         <div class="settings-section">
-          <div class="two-col" style="gap:14px">
-            <div>
+          <div class="settings-prefs-grid">
+            <div class="settings-pref-col">
               <h3 data-i18n="setThemeHead">Appearance</h3>
-              <div class="seg-group">
+              <div class="seg-group seg-group-full">
                 <button type="button" id="btnSetThemeLight" class="seg-btn active" data-i18n="themeLightOpt">☀️ Light</button>
                 <button type="button" id="btnSetThemeDark" class="seg-btn" data-i18n="themeDarkOpt">🌙 Dark</button>
               </div>
             </div>
-            <div>
+            <div class="settings-pref-col">
               <h3 data-i18n="setLangHead">Language</h3>
-              <div class="seg-group">
+              <div class="seg-group seg-group-full">
                 <button type="button" id="btnSetLangEn" class="seg-btn active">English (EN)</button>
                 <button type="button" id="btnSetLangEs" class="seg-btn">Español (ES)</button>
               </div>
@@ -1476,10 +1521,24 @@
         <!-- Portable Full-App Backup & Restore (.zip) -->
         <div class="settings-section">
           <h3 data-i18n="setBackupHead">Full Application Backup &amp; Restore (.zip)</h3>
-          <p class="muted-sm" style="margin:0 0 10px 0" data-i18n="setBackupDesc">Saves or restores ALL tax return profiles, settings, and Vault files in one portable .zip file.</p>
+          <p class="muted-sm" style="margin:0 0 11px 0; line-height:1.5" data-i18n="setBackupDesc">Saves or restores ALL tax return profiles, settings, and Vault files in one portable .zip file.</p>
           <div class="btn-row">
-            <button type="button" id="btnExportBackup" class="btn-secondary tip-up" data-i18n="exportBackupBtn" data-tooltip-i18n="tipExportBackup">💾 Export Backup (.zip)</button>
-            <button type="button" id="btnImportBackup" class="btn-secondary tip-up" data-i18n="importBackupBtn" data-tooltip-i18n="tipImportBackup">📥 Restore Backup</button>
+            <button type="button" id="btnExportBackup" class="btn-secondary tip-up" data-tooltip-i18n="tipExportBackup">
+              <svg class="btn-svg-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+                <polyline points="7 10 12 15 17 10"></polyline>
+                <line x1="12" y1="15" x2="12" y2="3"></line>
+              </svg>
+              <span data-i18n="exportBackupBtn">Export Backup (.zip)</span>
+            </button>
+            <button type="button" id="btnImportBackup" class="btn-secondary tip-up" data-tooltip-i18n="tipImportBackup">
+              <svg class="btn-svg-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+                <polyline points="17 8 12 3 7 8"></polyline>
+                <line x1="12" y1="3" x2="12" y2="15"></line>
+              </svg>
+              <span data-i18n="importBackupBtn">Restore Backup</span>
+            </button>
           </div>
         </div>
 
@@ -1487,14 +1546,21 @@
         <div class="settings-section">
           <div class="card-head-row" style="margin-bottom:6px">
             <h3 style="margin:0" data-i18n="setVersionHead">Application Version &amp; Updates</h3>
-            <span id="settingsAppVersionPill" class="pill parsed mono">v1.3.29</span>
+            <span id="settingsAppVersionPill" class="pill parsed mono">v1.3.30</span>
           </div>
-          <div class="muted-sm" style="margin-bottom:6px">
+          <div class="settings-version-meta">
             <strong data-i18n="setReleaseDateLbl">Update Date:</strong>
-            <span id="settingsReleaseDate" class="mono">2026-12-17</span>
+            <span id="settingsReleaseDate" class="mono">2026-12-18</span>
           </div>
-          <p id="settingsReleaseNotes" class="muted-sm" style="margin:0 0 10px 0; line-height:1.45"></p>
-          <button type="button" id="btnCheckStoreUpdates" class="btn-secondary" data-i18n="checkStoreUpdatesBtn">🛒 Check Updates on Microsoft Store</button>
+          <p id="settingsReleaseNotes" class="settings-release-notes"></p>
+          <button type="button" id="btnCheckStoreUpdates" class="btn-secondary">
+            <svg class="btn-svg-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M6 2 3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4z"></path>
+              <line x1="3" y1="6" x2="21" y2="6"></line>
+              <path d="M16 10a4 4 0 0 1-8 0"></path>
+            </svg>
+            <span data-i18n="checkStoreUpdatesBtn">Check Updates on Microsoft Store</span>
+          </button>
         </div>
 
         <!-- Terms & Conditions -->
@@ -1608,7 +1674,7 @@
     </div>
   </div>
 
-  <!-- Floating Non-Blocking Quick Notes Window (Per-Profile + Save to Vault) -->
+  <!-- Floating Non-Blocking Quick Notes Window (Per-Profile) -->
   <div id="floatingNotesWin" class="floating-tool-win floating-notes-win hidden" role="dialog" aria-label="Quick Notes">
     <div id="floatingNotesHeader" class="floating-tool-head">
       <span class="floating-tool-title" data-i18n="toolsNotesTitle">📝 Quick Notes</span>
@@ -1621,13 +1687,14 @@
       <input type="text" id="toolsNotesTitle" class="input-ctrl tools-notes-title" data-i18n-placeholder="toolsNotesTitlePlaceholder" placeholder="Note title (optional)..." />
       <textarea id="toolsNotesArea" class="tools-notes-area" data-i18n-placeholder="toolsNotesPlaceholder" placeholder="Write amounts, reminders, or tax notes here..."></textarea>
       <div class="floating-notes-foot">
-        <span id="toolsNotesStatus" class="muted-sm" data-i18n="toolsNotesSavedHint">Saved locally</span>
-        <div class="btn-row" style="gap:6px">
-          <button type="button" id="btnNotesClear" class="btn-secondary" style="padding:5px 10px; font-size:12px" data-i18n="toolsNotesClearBtn">Clear</button>
-          <button type="button" id="btnNotesCopy" class="btn-primary" style="padding:5px 10px; font-size:12px" data-i18n="toolsNotesCopyBtn">📋 Copy</button>
+        <span id="toolsNotesStatus" class="notes-status-badge" data-i18n="toolsNotesSavedHint">Saved locally</span>
+        <div class="btn-row notes-foot-actions">
+          <button type="button" id="btnNotesClear" class="btn-secondary notes-foot-btn">🗑️ <span data-i18n="toolsNotesClearBtn">Clear</span></button>
+          <button type="button" id="btnNotesCopy" class="btn-primary notes-foot-btn" data-i18n="toolsNotesCopyBtn">📋 Copy</button>
         </div>
       </div>
     </div>
+    <div id="notesResizeHandle" class="notes-resize-handle" aria-hidden="true"></div>
   </div>
 
   <!-- Floating Non-Blocking Amount / Mileage Adder Window (Per-Profile + Save to Vault) -->
@@ -1641,28 +1708,29 @@
     </div>
     <div class="floating-tool-body">
       <div class="adder-input-row">
-        <input type="text" id="adderDescInput" class="input-ctrl" style="flex:1; padding:6px 8px; font-size:12.5px" data-i18n-placeholder="toolsAdderDescPlaceholder" placeholder="Description (optional)..." />
-        <input type="number" step="0.01" id="adderAmountInput" class="input-ctrl mono" style="width:98px; padding:6px 8px; font-size:12.5px" placeholder="0.00" />
-        <button type="button" id="btnAdderAdd" class="btn-primary" style="padding:6px 11px; font-size:12.5px">+</button>
+        <input type="text" id="adderDescInput" class="input-ctrl adder-desc-input" data-i18n-placeholder="toolsAdderDescPlaceholder" placeholder="Description (optional)..." />
+        <input type="number" step="0.01" id="adderAmountInput" class="input-ctrl mono adder-num-input" placeholder="0.00" />
+        <button type="button" id="btnAdderAdd" class="btn-primary adder-add-btn" aria-label="Add">+</button>
       </div>
       <div class="adder-mileage-bar">
-        <label class="chk-inline" style="font-size:12px; gap:5px">
+        <label class="adder-mileage-label">
           <input type="checkbox" id="adderMileageChk" />
           <span data-i18n="toolsAdderMileageLbl">Multiply by rate:</span>
         </label>
-        <input type="number" step="0.001" id="adderRateInput" class="input-ctrl mono" style="width:74px; padding:3px 6px; font-size:12px" value="0.70" />
+        <div class="adder-rate-group">
+          <span class="adder-rate-prefix">×</span>
+          <input type="number" step="0.001" id="adderRateInput" class="input-ctrl mono adder-rate-input" value="0.70" aria-label="Rate" />
+        </div>
       </div>
       <div id="adderList" class="adder-list"></div>
       <div class="adder-total-bar">
-        <span data-i18n="toolsAdderTotalLbl">Total:</span>
-        <strong id="adderTotalVal" class="mono" style="font-size:16px">$0.00</strong>
+        <span class="adder-total-label" data-i18n="toolsAdderTotalLbl">Total:</span>
+        <strong id="adderTotalVal" class="mono adder-total-val">$0.00</strong>
       </div>
-      <div class="floating-notes-foot">
-        <button type="button" id="btnAdderClear" class="btn-secondary" style="padding:5px 10px; font-size:12px" data-i18n="toolsNotesClearBtn">Clear</button>
-        <div class="btn-row" style="gap:6px">
-          <button type="button" id="btnAdderCopy" class="btn-secondary" style="padding:5px 10px; font-size:12px" data-i18n="toolsAdderCopyBtn">📋 Copy Total</button>
-          <button type="button" id="btnAdderSaveVault" class="btn-primary" style="padding:5px 11px; font-size:12px" data-i18n="toolsNotesSaveVaultBtn">💾 Save to Vault</button>
-        </div>
+      <div class="adder-footer-actions">
+        <button type="button" id="btnAdderClear" class="btn-secondary adder-foot-btn">🗑️ <span data-i18n="toolsNotesClearBtn">Clear</span></button>
+        <button type="button" id="btnAdderCopy" class="btn-secondary adder-foot-btn" data-i18n="toolsAdderCopyBtn">📋 Copy Total</button>
+        <button type="button" id="btnAdderSaveVault" class="btn-primary adder-foot-btn" data-i18n="toolsNotesSaveVaultBtn">💾 Save to Vault</button>
       </div>
     </div>
   </div>
@@ -1678,22 +1746,34 @@
     </div>
     <div class="floating-tool-body">
       <div class="dates-grid">
-        <div>
-          <label class="field-label-sm" data-i18n="toolsDatesStartLbl">Start Date</label>
-          <input type="date" id="toolsDateStart" class="input-ctrl" value="2026-01-01" />
+        <div class="dates-field">
+          <div class="dates-field-head">
+            <label for="toolsDateStart" class="field-label-sm" data-i18n="toolsDatesStartLbl">Start Date</label>
+            <span class="dates-fmt-hint mono" data-i18n="toolsDatesFmtHint">MM/DD/YYYY</span>
+          </div>
+          <input type="date" id="toolsDateStart" class="input-ctrl dates-input mono" value="2026-01-01" />
         </div>
-        <div>
-          <label class="field-label-sm" data-i18n="toolsDatesEndLbl">End Date</label>
-          <input type="date" id="toolsDateEnd" class="input-ctrl" value="2026-12-31" />
+        <div class="dates-field">
+          <div class="dates-field-head">
+            <label for="toolsDateEnd" class="field-label-sm" data-i18n="toolsDatesEndLbl">End Date</label>
+            <span class="dates-fmt-hint mono" data-i18n="toolsDatesFmtHint">MM/DD/YYYY</span>
+          </div>
+          <input type="date" id="toolsDateEnd" class="input-ctrl dates-input mono" value="2026-12-31" />
         </div>
       </div>
       <div class="dates-result-box">
-        <div class="dates-stat"><span data-i18n="toolsDatesDaysLbl">Days (inclusive):</span> <strong id="toolsDatesDaysVal" class="mono">365</strong></div>
-        <div class="dates-stat"><span data-i18n="toolsDatesMonthsLbl">Approx. full months:</span> <strong id="toolsDatesMonthsVal" class="mono">12</strong></div>
-        <div id="toolsDatesHalfYearBadge" class="pill parsed" style="margin-top:6px; text-align:center"></div>
+        <div class="dates-stat dates-stat-primary">
+          <span class="dates-stat-label" data-i18n="toolsDatesDaysLbl">Days (inclusive):</span>
+          <strong id="toolsDatesDaysVal" class="mono dates-stat-val dates-stat-val-days">365</strong>
+        </div>
+        <div class="dates-stat">
+          <span class="dates-stat-label" data-i18n="toolsDatesMonthsLbl">Approx. full months:</span>
+          <strong id="toolsDatesMonthsVal" class="mono dates-stat-val">12</strong>
+        </div>
+        <div id="toolsDatesHalfYearBadge" class="pill parsed"></div>
       </div>
-      <div class="btn-row" style="justify-content:flex-end">
-        <button type="button" id="btnDatesCopyDays" class="btn-secondary" style="padding:5px 11px; font-size:12px" data-i18n="toolsDatesCopyBtn">📋 Copy Days</button>
+      <div class="dates-footer">
+        <button type="button" id="btnDatesCopyDays" class="btn-secondary dates-copy-btn" data-i18n="toolsDatesCopyBtn">📋 Copy Days</button>
       </div>
     </div>
   </div>
@@ -1708,16 +1788,42 @@
       </div>
     </div>
     <div class="floating-tool-body">
-      <select id="toolsValType" class="input-ctrl" style="font-size:12.5px">
-        <option value="routing" data-i18n="toolsValOptRouting">Bank Routing # (ABA 9 digits)</option>
-        <option value="ssn" data-i18n="toolsValOptSsn">SSN (9 digits)</option>
-        <option value="itin" data-i18n="toolsValOptItin">ITIN (9 digits)</option>
-        <option value="ein" data-i18n="toolsValOptEin">EIN (9 digits)</option>
-      </select>
-      <input type="text" id="toolsValInput" class="input-ctrl mono" autocomplete="off" data-i18n-placeholder="toolsValPlaceholder" placeholder="Enter 9-digit number..." />
-      <div id="toolsValResult" class="alert-box alert-note" style="margin:0; font-size:12.5px" data-i18n="toolsValHint">Checks format locally in memory only (never saved).</div>
-      <div class="btn-row" style="justify-content:flex-end">
-        <button type="button" id="btnValClear" class="btn-secondary" style="padding:5px 11px; font-size:12px" data-i18n="toolsNotesClearBtn">Clear</button>
+      <div id="valTypeDropdown" class="val-select-wrap">
+        <select id="toolsValType" class="hidden" aria-hidden="true" tabindex="-1">
+          <option value="routing" data-i18n="toolsValOptRouting">Bank Routing # (ABA 9 digits)</option>
+          <option value="ssn" data-i18n="toolsValOptSsn">SSN (9 digits)</option>
+          <option value="itin" data-i18n="toolsValOptItin">ITIN (9 digits)</option>
+          <option value="ein" data-i18n="toolsValOptEin">EIN (9 digits)</option>
+        </select>
+        <button type="button" id="valTypeTrigger" class="val-select-trigger" aria-haspopup="listbox" aria-expanded="false">
+          <span id="valTypeTriggerLbl" class="val-select-label" data-i18n="toolsValOptRouting">Bank Routing # (ABA 9 digits)</span>
+          <svg class="val-select-chevron" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M5.5 7.5 10 12l4.5-4.5"></path>
+          </svg>
+        </button>
+        <div id="valTypeMenu" class="val-select-menu hidden" role="listbox" aria-label="Identifier Type">
+          <button type="button" class="val-select-opt active" role="option" aria-selected="true" data-val="routing" data-val-i18n="toolsValOptRouting">
+            <span data-i18n="toolsValOptRouting">Bank Routing # (ABA 9 digits)</span>
+            <span class="val-opt-check" aria-hidden="true">✓</span>
+          </button>
+          <button type="button" class="val-select-opt" role="option" aria-selected="false" data-val="ssn" data-val-i18n="toolsValOptSsn">
+            <span data-i18n="toolsValOptSsn">SSN (9 digits)</span>
+            <span class="val-opt-check" aria-hidden="true">✓</span>
+          </button>
+          <button type="button" class="val-select-opt" role="option" aria-selected="false" data-val="itin" data-val-i18n="toolsValOptItin">
+            <span data-i18n="toolsValOptItin">ITIN (9 digits)</span>
+            <span class="val-opt-check" aria-hidden="true">✓</span>
+          </button>
+          <button type="button" class="val-select-opt" role="option" aria-selected="false" data-val="ein" data-val-i18n="toolsValOptEin">
+            <span data-i18n="toolsValOptEin">EIN (9 digits)</span>
+            <span class="val-opt-check" aria-hidden="true">✓</span>
+          </button>
+        </div>
+      </div>
+      <input type="text" id="toolsValInput" class="input-ctrl mono val-input" autocomplete="off" data-i18n-placeholder="toolsValPlaceholder" placeholder="Enter 9-digit number..." />
+      <div id="toolsValResult" class="alert-box alert-note val-result-box" data-i18n="toolsValHint">Checks format locally in memory only (never saved).</div>
+      <div class="val-footer">
+        <button type="button" id="btnValClear" class="btn-secondary val-clear-btn">🗑️ <span data-i18n="toolsNotesClearBtn">Clear</span></button>
       </div>
     </div>
   </div>
@@ -1734,12 +1840,12 @@
     <div class="floating-tool-body">
       <div id="pendingToolList" class="pending-tool-list"></div>
       <div class="adder-input-row">
-        <input type="text" id="pendingCustomInput" class="input-ctrl" style="flex:1; padding:6px 8px; font-size:12.5px" data-i18n-placeholder="toolsPendingCustomPlaceholder" placeholder="Add custom pending item..." />
-        <button type="button" id="btnPendingAddCustom" class="btn-primary" style="padding:6px 11px; font-size:12.5px">+</button>
+        <input type="text" id="pendingCustomInput" class="input-ctrl adder-desc-input" data-i18n-placeholder="toolsPendingCustomPlaceholder" placeholder="Add custom pending item..." />
+        <button type="button" id="btnPendingAddCustom" class="btn-primary adder-add-btn" aria-label="Add">+</button>
       </div>
-      <div class="floating-notes-foot">
-        <button type="button" id="btnPendingClear" class="btn-secondary" style="padding:5px 10px; font-size:12px" data-i18n="toolsNotesClearBtn">Clear</button>
-        <button type="button" id="btnPendingCopy" class="btn-primary" style="padding:5px 11px; font-size:12px" data-i18n="toolsPendingCopyBtn">📋 Copy Missing List</button>
+      <div class="pending-footer">
+        <button type="button" id="btnPendingClear" class="btn-secondary pending-foot-btn">🗑️ <span data-i18n="toolsNotesClearBtn">Clear</span></button>
+        <button type="button" id="btnPendingCopy" class="btn-primary pending-foot-btn pending-copy-btn" data-i18n="toolsPendingCopyBtn">📋 Copy Missing List</button>
       </div>
     </div>
   </div>

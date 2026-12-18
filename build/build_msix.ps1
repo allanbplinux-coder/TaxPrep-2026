@@ -38,7 +38,7 @@ if (Test-Path $IdentityJson) {
 if (-not $SkipPyInstaller) {
     & $PythonExe (Join-Path $BuildDir "gen_version_info.py")
     if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-    & (Join-Path $RootDir ".venv\Scripts\pyinstaller.exe") --noconfirm --clean (Join-Path $BuildDir "TaxPrep2026.spec")
+    & $PythonExe -m PyInstaller --noconfirm --clean (Join-Path $BuildDir "TaxPrep2026.spec")
     if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 }
 

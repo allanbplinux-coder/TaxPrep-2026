@@ -6,10 +6,10 @@ import sys
 from pathlib import Path
 
 APP_NAME = "TaxPrep Local"
-APP_VERSION = "1.3.29"
-APP_RELEASE_DATE = "2026-12-17"
-APP_RELEASE_NOTES_EN = "Full Light & Dark UI modernization across every screen, form, modal, Calculator, and TextoDocx (single-row compact toolbar, refined style rail, elevated US Letter sheet, unified buttons & discreet scrollbars); official TaxPrep Local branding with 1040 badge; AES-256-GCM encrypted per-profile storage & .zip backup for Notes, TextoDocx, Adder & Checklist; guided 3-step TextoDocx Save (Document Name -> PC/Vault -> Format); updated 10-step Guide + quick search in Guide & FAQs."
-APP_RELEASE_NOTES_ES = "Modernización visual completa en modo claro y oscuro para todas las pantallas, formularios, botones, Calculadora y TextoDocx (barra superior en una sola fila, panel de estilos refinado, hoja Carta con profundidad y barras discretas); marca oficial TaxPrep Local con insignia 1040; cifrado AES-256-GCM por perfil y respaldo .zip para Notas, TextoDocx, Sumador y Lista de Pendientes; guardado guiado en TextoDocx (Título -> PC/Bóveda -> Formato); Guía paso a paso (10 pasos) y búsqueda rápida en Guía y FAQs."
+APP_VERSION = "1.3.30"
+APP_RELEASE_DATE = "2026-12-18"
+APP_RELEASE_NOTES_EN = "Symmetrical single-row top bar with 4 geometric SVG buttons (Lock, 1040 FAQs, Tools & Settings); single-line Tools dropdown; full Light & Dark polish for Amount/Mileage Adder, Days & Months, Format Validator (custom dropdown), Missing Docs, and Quick Notes (custom corner resize handle); fixed duplicate password eye in WebView2, ultra-thin 5px scrollbars without arrows, refined Settings & New Profile modals with custom dropdowns, and updated 11-step Guide starting with Create Profile."
+APP_RELEASE_NOTES_ES = "Barra superior simétrica en una sola línea con 4 iconos SVG geométricos (Candado, FAQs 1040, Herramientas y Ajustes); menú de Herramientas en una sola línea; acabado moderno en modo claro y oscuro para Sumadora, Días y Meses, Validador (desplegable propio), Documentos Pendientes y Bloc de Notas (redimensión discreta en esquina); corrección de ojo duplicado en contraseñas, scrollbars finos de 5px sin flechas, modales Ajustes y Nuevo Perfil refinados y Guía de 11 pasos iniciando en Crear Perfil."
 MICROSOFT_STORE_URL = "https://apps.microsoft.com/detail/9P1TG0PH7JL8"
 APP_PUBLISHER = "Bastidas TaxPrep Local"
 APP_COPYRIGHT = "© 2026 Bastidas TaxPrep Local. All rights reserved."

@@ -3,6 +3,21 @@ window.HELP_CONTENT = {
   guideSteps: [
     {
       step: 1,
+      tab: "new_profile",
+      icon: "🆕",
+      en: {
+        title: "Create or Select a Return Profile",
+        whatToEnter: "Before attaching PDFs or entering data, click '+ New Profile' in the top-left sidebar (or pick an existing one from the dropdown). Set a clear Profile Name, choose the Tax Year (2026 Official or 2027 Provisional), and select your Filing Status (Single, MFJ, MFS, HOH, or QSS). If you ever remove a profile with '🗑️ Delete', it asks confirmation first.",
+        autoDoes: "Creates a completely isolated, AES-256-GCM encrypted workspace for that taxpayer — keeping Form 1040 data, Vault PDFs, Quick Notes, TextoDocx drafts, Amount Adder, and Missing Docs strictly separated per profile so switching people never mixes documents. Deleting a profile wipes its Vault folder and compacts SQLite (VACUUM) leaving zero trace.",
+      },
+      es: {
+        title: "Crear o Seleccionar Perfil de Declaración",
+        whatToEnter: "Antes de adjuntar PDFs o entrar datos, pulsa '+ Nuevo perfil' en la esquina superior izquierda (o elige uno existente en el desplegable). Escribe el Nombre del perfil, elige el Año Fiscal (2026 Oficial o 2027 Provisional) y selecciona el Estado Civil (Single, MFJ, MFS, HOH o QSS). Si luego usas '🗑️ Eliminar', pedirá confirmación antes de borrar.",
+        autoDoes: "Crea un espacio 100% aislado y cifrado automáticamente con AES-256-GCM para esa persona: sus datos del 1040, PDFs en Bóveda, Notas Rápidas, borradores de TextoDocx, Sumador y Lista de Pendientes quedan separados por perfil sin mezclarse nunca. Al eliminar un perfil, se borra su carpeta y se compacta SQLite (VACUUM) sin dejar rastro.",
+      },
+    },
+    {
+      step: 2,
       tab: "vault",
       icon: "📁",
       en: {
@@ -17,22 +32,22 @@ window.HELP_CONTENT = {
       },
     },
     {
-      step: 2,
+      step: 3,
       tab: "personal",
       icon: "👤",
       en: {
-        title: "Tax Year, Encrypted Profiles, SSN Privacy & Dependents",
-        whatToEnter: "Choose Tax Year (2026 Official or 2027 Provisional), Filing Status (or use '+ New Profile' / 'Delete' above the sidebar profile list), names (including optional Maternal Second Last Name), SSN, Date of Birth, phone, mailing address, and dependents (including citizenship/SSN status and months lived in the U.S.).",
-        autoDoes: "All personal data and SSNs are encrypted automatically with AES-256-GCM. SSNs start hidden with an individual 👁️ toggle, Spouse fields auto-hide for Single/HOH/QSS, deleting a profile requires confirmation and purges its Vault + runs SQLite VACUUM, and dependent rules feed Schedule 8812 (CTC $2,200 / ODC $500) and Schedule EIC.",
+        title: "Personal Information, SSN Privacy & Dependents",
+        whatToEnter: "Confirm your Tax Year, Filing Status, and IRS Rounding Mode, then enter names (including optional Maternal Second Last Name), SSN, Date of Birth, occupation, phone, mailing address, and dependents (including citizenship/SSN status and months lived in the U.S.).",
+        autoDoes: "All personal data and SSNs are encrypted automatically with AES-256-GCM. SSNs start hidden with an individual 👁️ toggle, Spouse fields auto-hide for Single/HOH/QSS, and dependent rules feed Schedule 8812 (CTC $2,200 / ODC $500) and Schedule EIC.",
       },
       es: {
-        title: "Año Fiscal, Perfiles Cifrados, Privacidad SSN y Dependientes",
-        whatToEnter: "Selecciona Año Fiscal (2026 Oficial o 2027 Provisional), Estado Civil (o crea perfiles con '+ Nuevo perfil' / 'Eliminar' en la barra lateral), nombre, Apellido Paterno y Materno opcional, SSN, fecha de nacimiento, teléfono, dirección y dependientes (incluyendo ciudadanía/SSN y meses vividos en EE. UU.).",
-        autoDoes: "Todos los datos personales y SSN se cifran automáticamente con AES-256-GCM. Los SSN inician ocultos con ojo 👁️ individual, el cónyuge se oculta en Single/HOH/QSS, eliminar un perfil pide confirmación y borra su carpeta + compacta SQLite (VACUUM), y evalúa dependientes para Schedule 8812 (CTC $2,200 / ODC $500) y Schedule EIC.",
+        title: "Datos Personales, Privacidad SSN y Dependientes",
+        whatToEnter: "Confirma Año Fiscal, Estado Civil y Redondeo IRS; luego ingresa nombre, Apellido Paterno y Materno opcional, SSN, fecha de nacimiento, ocupación, teléfono, dirección postal y dependientes (incluyendo ciudadanía/SSN y meses vividos en EE. UU.).",
+        autoDoes: "Todos los datos personales y SSN se cifran automáticamente con AES-256-GCM. Los SSN inician ocultos con ojo 👁️ individual, el cónyuge se oculta automáticamente en Single/HOH/QSS y las reglas de dependientes alimentan Schedule 8812 (CTC $2,200 / ODC $500) y Schedule EIC.",
       },
     },
     {
-      step: 3,
+      step: 4,
       tab: "income",
       icon: "💵",
       en: {
@@ -47,7 +62,7 @@ window.HELP_CONTENT = {
       },
     },
     {
-      step: 4,
+      step: 5,
       tab: "sch1_1a",
       icon: "✨",
       en: {
@@ -62,7 +77,7 @@ window.HELP_CONTENT = {
       },
     },
     {
-      step: 5,
+      step: 6,
       tab: "deductions",
       icon: "🧾",
       en: {
@@ -77,7 +92,7 @@ window.HELP_CONTENT = {
       },
     },
     {
-      step: 6,
+      step: 7,
       tab: "inspector",
       icon: "📊",
       en: {
@@ -92,7 +107,7 @@ window.HELP_CONTENT = {
       },
     },
     {
-      step: 7,
+      step: 8,
       tab: "w4_es",
       icon: "🗓️",
       en: {
@@ -107,7 +122,7 @@ window.HELP_CONTENT = {
       },
     },
     {
-      step: 8,
+      step: 9,
       tab: "export",
       icon: "🖨️",
       en: {
@@ -122,33 +137,33 @@ window.HELP_CONTENT = {
       },
     },
     {
-      step: 9,
+      step: 10,
       tab: "tools",
       icon: "🧰",
       en: {
         title: "Built-In Floating Tools & TextoDocx Document Studio (100% Offline)",
         whatToEnter: "Click '🧰 Tools' in the top bar to open one or several independent movable windows while working on your return: Calculator (with operation history), Per-Profile Notes, Amount & Mileage Adder, Days & Deadlines Calculator, SSN/EIN/ITIN/Routing Validator, Missing Docs Checklist, and TextoDocx (clean US Letter 8.5\" × 11\" document studio).",
-        autoDoes: "All 7 tools run 100% offline, switch language automatically with Settings, isolate notes/drafts per profile, and support right-click Copy/Cut/Paste. In TextoDocx, write on a clean Word-like sheet with offline ES/EN spelling corrections, drag-and-drop blocks (⋮⋮), S/M/L images, tables, and click '💾 Save' (or Ctrl+S) to export .DOCX / .PDF to your PC or save an encrypted PDF straight to your Vault.",
+        autoDoes: "All 7 tools run 100% offline, switch language automatically with Settings, store Notes/TextoDocx/Adder/Checklist AES-256-GCM encrypted per profile in SQLite (included in .zip backups), and support right-click Copy/Cut/Paste. In TextoDocx, write on a clean Word-like sheet with offline ES/EN spelling corrections, drag-and-drop blocks (⋮⋮), S/M/L images, tables, and click '💾 Save' (or Ctrl+S) to name the file and export .DOCX / .PDF to PC or save an encrypted PDF straight to your Vault.",
       },
       es: {
         title: "Herramientas Flotantes Integradas y Editor TextoDocx (100% Offline)",
         whatToEnter: "Pulsa '🧰 Herramientas' en la barra superior para abrir una o varias ventanas flotantes simultáneas mientras trabajas: Calculadora (con historial), Bloc de Notas por perfil, Sumadora de Montos/Millas, Fechas y Plazos, Validador SSN/EIN/ITIN/Routing, Documentos Pendientes y TextoDocx (hoja Carta 8.5\" × 11\" limpia).",
-        autoDoes: "Las 7 herramientas funcionan 100% sin internet, cambian de idioma junto con Ajustes, separan notas/borradores por perfil y admiten clic derecho Copiar/Cortar/Pegar. En TextoDocx escribes en una hoja limpia estilo Word con corrector ES/EN offline, arrastrar bloques (⋮⋮), imágenes P/M/G, tablas y botón '💾 Guardar' (o Ctrl+S) para guardar en PC (.docx/.pdf) o directo en tu Bóveda cifrada (PDF).",
+        autoDoes: "Las 7 herramientas funcionan 100% sin internet, cambian de idioma junto con Ajustes, guardan Notas/TextoDocx/Sumadora/Pendientes cifrados con AES-256-GCM por perfil en SQLite (incluidos en respaldos .zip) y admiten clic derecho Copiar/Cortar/Pegar. En TextoDocx escribes en una hoja limpia estilo Word con corrector ES/EN offline, arrastrar bloques (⋮⋮), imágenes P/M/G, tablas y botón '💾 Guardar' (o Ctrl+S) guiado en 3 pasos (Nombre → PC .docx/.pdf o Bóveda PDF cifrado).",
       },
     },
     {
-      step: 10,
+      step: 11,
       tab: "settings",
       icon: "⚙️",
       en: {
         title: "Settings (⚙️): AES-256 Encryption, Password Lock (🔒), Backup (.zip) & Updates",
         whatToEnter: "Click the ⚙️ Gear icon at the top-right to switch Light/Dark Mode or Language (EN/ES — updates TaxPrep and all 7 tools instantly), verify your Local AES-256-GCM Encryption status, configure local Username & Password lock, export/restore a Portable Backup (.zip), check version/release notes with the Microsoft Store button, or read the bilingual Terms & Conditions.",
-        autoDoes: "Protects profiles & Vault files at rest with AES-256-GCM + Windows DPAPI (auto-migrating older profiles), stores optional login passwords with PBKDF2-SHA256, re-encrypts restored .zip backups automatically, and permanently wipes deleted profiles + compacts SQLite (VACUUM) leaving zero trace.",
+        autoDoes: "Protects profiles, tools data & Vault files at rest with AES-256-GCM + Windows DPAPI (auto-migrating older profiles), stores optional login passwords with PBKDF2-SHA256, re-encrypts restored .zip backups automatically, and permanently wipes deleted profiles + compacts SQLite (VACUUM) leaving zero trace.",
       },
       es: {
         title: "Ajustes (⚙️): Cifrado AES-256, Contraseña (🔒), Respaldo (.zip) y Actualizaciones",
         whatToEnter: "Pulsa ⚙️ arriba a la derecha para cambiar Modo Claro/Oscuro o Idioma (ES/EN — sincroniza TaxPrep y las 7 herramientas al instante), verificar el estado del Cifrado Local AES-256-GCM, activar Usuario y Contraseña, Exportar/Restaurar Respaldo (.zip), revisar versión/novedades en Microsoft Store o consultar los Términos y Condiciones bilingües.",
-        autoDoes: "Protege perfiles y archivos de la Bóveda en disco con AES-256-GCM + Windows DPAPI (migrando perfiles anteriores automáticamente), guarda contraseñas con PBKDF2-SHA256, vuelve a cifrar los respaldos .zip al restaurarlos y borra sin rastro (VACUUM) al eliminar un perfil.",
+        autoDoes: "Protege perfiles, herramientas y archivos de la Bóveda en disco con AES-256-GCM + Windows DPAPI (migrando perfiles anteriores automáticamente), guarda contraseñas con PBKDF2-SHA256, vuelve a cifrar los respaldos .zip al restaurarlos y borra sin rastro (VACUUM) al eliminar un perfil.",
       },
     },
   ],
