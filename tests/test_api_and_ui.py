@@ -157,7 +157,7 @@ def test_api_multi_year_bootstrap_and_create_return(tmp_path: Path, monkeypatch)
     api = TaxPrepApi(db=db)
 
     boot = api.bootstrap()
-    assert boot["app_version"] == "1.3.32"
+    assert boot["app_version"] == "1.3.33"
     assert boot["app_release_date"] == "2026-12-20"
     assert boot["store_url"] == "https://apps.microsoft.com/detail/9P1TG0PH7JL8"
     assert boot["app_release_notes_en"]
@@ -1279,8 +1279,18 @@ def test_vault_auto_detect_cover_page_and_other_retag(tmp_path: Path, monkeypatc
     # 3. UI verification: #attachHintSelect removed, auto-detect default, and inline re-tag wired
     html = (UI_DIR / "index.html").read_text(encoding="utf-8")
     app_js = (UI_DIR / "app.js").read_text(encoding="utf-8")
+    styles_css = (UI_DIR / "styles.css").read_text(encoding="utf-8")
     assert 'id="attachHintSelect"' not in html
     assert "attachHintSelect" not in app_js
     assert "vault-retag-sel" in app_js
     assert "update_document_type" in app_js
+    # Topbar tooltips must stack above #btnAttachRefPdf & workspace banners (below modals at z-index 100)
+    assert ".topbar-actions .icon-action-btn {\n  z-index: 40;\n}" in styles_css
+    assert "[data-tooltip]:hover,\n[data-tooltip]:focus-visible {\n  z-index: 90;\n}" in styles_css
+    # Audit polish guards: ghost tooltip hidden when tools menu open, SSN/ITIN validator mask, 2026 mileage rate, ES dates
+    assert "body.tools-menu-open .topbar-actions [data-tooltip]::after" in styles_css
+    assert 'id="btnValPeek"' in html
+    assert "syncValPrivacyMask" in app_js
+    assert "localizeIrsDate" in app_js
+    assert 'value="0.725"' in html
     db.close()

@@ -77,7 +77,7 @@
       <div class="brand">
         <img src="logo.png" alt="TaxPrep 1040" class="brand-logo" />
         <div>
-          <div class="brand-title">TaxPrep Local <span id="appVersionBadge" class="brand-ver-badge">v1.3.32</span> <span id="activeTaxYearBadge" class="brand-form-badge">1040</span></div>
+          <div class="brand-title">TaxPrep Local <span id="appVersionBadge" class="brand-ver-badge">v1.3.33</span> <span id="activeTaxYearBadge" class="brand-form-badge">1040</span></div>
           <div class="brand-sub" data-i18n="appSubtitle">100% Local • IRS 1040</div>
         </div>
       </div>
@@ -306,7 +306,7 @@
                   <option value="false" data-i18n="roundCents">Exact Cents</option>
                 </select>
               </div>
-              <div class="field check-stack">
+              <div class="field check-row span-full" style="margin:4px 0 0">
                 <label><input type="checkbox" data-bind-check="main_home_in_us_over_half_2026" /> <span data-i18n="mainHomeUs">Main home in U.S. &gt; 1/2 of 2026</span></label>
                 <label><input type="checkbox" data-bind-check="digital_assets_yes" /> <span data-i18n="digitalAssets">Digital Assets (Crypto) Yes</span></label>
               </div>
@@ -710,7 +710,7 @@
                 <h2 data-i18n="stdItemHead">Standard vs. Itemized Deductions & 2026 Charity (Line 12f)</h2>
                 <span id="dedComparisonBadge" class="pill">—</span>
               </div>
-              <div class="check-row">
+              <div class="check-row" style="margin-bottom:12px">
                 <label><input type="checkbox" data-bind-check="sch_a_auto_optimize" /> <span data-i18n="autoCompareDed">Auto-pick higher deduction (Standard vs. Schedule A)</span></label>
                 <label><input type="checkbox" data-bind-check="use_itemized_deductions" /> <span data-i18n="useItemized">Force Itemized Deductions (Schedule A)</span></label>
               </div>
@@ -955,7 +955,7 @@
                 <div class="field"><label data-i18n="esPriorTax">2025 Prior Year Total Tax</label><input type="number" data-bind-num="es_prior_year_2025_tax" /></div>
                 <div class="field"><label data-i18n="esPriorAgi">2025 Prior Year AGI (110% if &gt;$150k)</label><input type="number" data-bind-num="es_prior_year_2025_agi" /></div>
                 <div class="field"><label data-i18n="esOverpay">2025 Overpayment Applied to 2026</label><input type="number" data-bind-num="es_2025_overpayment_applied" /></div>
-                <div class="field check-stack">
+                <div class="field check-stack check-align-input">
                   <label><input type="checkbox" data-bind-check="es_farming_or_fishing" /> <span data-i18n="esFarm">Qualified Farmer / Fisherman (66⅔%)</span></label>
                 </div>
               </div>
@@ -1525,7 +1525,7 @@
         <div class="settings-section">
           <div class="card-head-row" style="margin-bottom:6px">
             <h3 style="margin:0" data-i18n="setVersionHead">Application Version &amp; Updates</h3>
-            <span id="settingsAppVersionPill" class="pill parsed mono">v1.3.32</span>
+            <span id="settingsAppVersionPill" class="pill parsed mono">v1.3.33</span>
           </div>
           <div class="settings-version-meta">
             <strong data-i18n="setReleaseDateLbl">Update Date:</strong>
@@ -1698,7 +1698,7 @@
         </label>
         <div class="adder-rate-group">
           <span class="adder-rate-prefix">×</span>
-          <input type="number" step="0.001" id="adderRateInput" class="input-ctrl mono adder-rate-input" value="0.70" aria-label="Rate" />
+          <input type="number" step="0.001" id="adderRateInput" class="input-ctrl mono adder-rate-input" value="0.725" data-title-i18n="tipAdderRate2026" title="IRS 2026 business mileage: $0.725/mi (Jan–Jun) · $0.76/mi (Jul–Dec)" aria-label="Rate" />
         </div>
       </div>
       <div id="adderList" class="adder-list"></div>
@@ -1799,7 +1799,10 @@
           </button>
         </div>
       </div>
-      <input type="text" id="toolsValInput" class="input-ctrl mono val-input" autocomplete="off" data-i18n-placeholder="toolsValPlaceholder" placeholder="Enter 9-digit number..." />
+      <div class="ssn-input-wrap val-input-wrap">
+        <input type="text" id="toolsValInput" class="input-ctrl mono val-input" autocomplete="off" data-i18n-placeholder="toolsValPlaceholder" placeholder="Enter 9-digit number..." />
+        <button type="button" id="btnValPeek" class="ssn-eye-btn hidden" title="Show/Hide SSN/ITIN" aria-label="Show/Hide SSN/ITIN">👁️</button>
+      </div>
       <div id="toolsValResult" class="alert-box alert-note val-result-box" data-i18n="toolsValHint">Checks format locally in memory only (never saved).</div>
       <div class="val-footer">
         <button type="button" id="btnValClear" class="btn-secondary val-clear-btn">🗑️ <span data-i18n="toolsNotesClearBtn">Clear</span></button>

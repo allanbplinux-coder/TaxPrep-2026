@@ -574,6 +574,18 @@ body {
   gap: 16px;
   margin-bottom: 18px;
 }
+.section-head > div:first-child {
+  min-width: 0;
+}
+.section-head > button,
+.section-head .btn-row button {
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+#tab-inspector .section-head .btn-row {
+  justify-content: flex-end;
+  flex-shrink: 0;
+}
 .section-head h1 { margin: 0 0 4px; font-size: 20px; }
 .muted { color: var(--muted); margin: 0; font-size: 13px; max-width: 780px; }
 .muted-sm { color: var(--muted); margin: 2px 0 0; font-size: 12px; }
@@ -599,6 +611,19 @@ body {
   gap: 12px;
   margin-bottom: 12px;
 }
+.card-head-row > div:first-child,
+.card-head-row > h2:first-child {
+  min-width: 0;
+}
+.card-head-row .btn-row {
+  flex-shrink: 0;
+  flex-wrap: nowrap;
+}
+.card-head-row > button,
+.card-head-row .btn-row button {
+  white-space: nowrap;
+  flex-shrink: 0;
+}
 
 .two-col {
   display: grid;
@@ -612,12 +637,18 @@ body {
 .form-grid {
   display: grid;
   gap: 10px 12px;
-  align-items: start;
+  align-items: end;
 }
 .cols-2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .cols-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .cols-4 { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 .span-2 { grid-column: span 2; }
+.span-full { grid-column: 1 / -1; }
+.check-align-input {
+  align-self: end;
+  min-height: 36px;
+  justify-content: center;
+}
 
 .field:not(.check-stack) {
   display: flex;
@@ -807,7 +838,7 @@ input[type="checkbox"] {
 
 .card-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(320px, 410px));
+  grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
   gap: 16px;
 }
 .vault-empty-state {
@@ -962,6 +993,13 @@ input[type="checkbox"] {
   color: var(--text-secondary);
   box-shadow: var(--kpi-shadow);
 }
+#inspectorSubtabs {
+  gap: 6px;
+}
+#inspectorSubtabs .subtab {
+  padding: 6px 10px;
+  font-size: 12px;
+}
 .subtab:hover:not(.active) {
   background: var(--btn-sec-hover);
   border-color: var(--border-strong);
@@ -994,12 +1032,16 @@ input[type="checkbox"] {
   color: var(--text);
   font-variant-numeric: tabular-nums;
 }
-.ledger-table tbody tr:hover:not(.total-row) {
+.ledger-table tbody tr:hover {
   background: var(--table-row-hover);
 }
 .ledger-table tr.total-row {
-  background: var(--surface-subtle);
+  background: transparent;
   font-weight: 700;
+}
+.ledger-table tr.total-row td {
+  border-top: 1px solid var(--border-strong);
+  border-bottom: 1px solid var(--border-strong);
 }
 .ledger-table input {
   background: var(--input-bg);
@@ -2019,13 +2061,16 @@ html[data-theme="dark"] .pay-opt-action {
 html[data-theme="dark"] .pay-opt-action h4 {
   color: #93c5fd;
 }
-html[data-theme="dark"] .ledger-table th,
-html[data-theme="dark"] .ledger-table tr.total-row {
+html[data-theme="dark"] .ledger-table th {
   background: var(--surface-subtle);
   border-bottom-color: var(--border);
 }
 html[data-theme="dark"] .ledger-table td {
   border-bottom-color: var(--border);
+}
+html[data-theme="dark"] .ledger-table tr.total-row td {
+  border-top-color: var(--border-strong);
+  border-bottom-color: var(--border-strong);
 }
 html[data-theme="dark"] .big-badge {
   background: var(--primary-soft);
@@ -2322,6 +2367,22 @@ html[data-theme="dark"] .login-card {
 /* Instant Floating Tooltip Cards (Light & Dark Adaptive) */
 [data-tooltip] {
   position: relative;
+}
+[data-tooltip]:hover,
+[data-tooltip]:focus-visible {
+  z-index: 90;
+}
+.topbar-actions .icon-action-btn {
+  z-index: 40;
+}
+.topbar-actions .icon-action-btn:hover,
+.topbar-actions .icon-action-btn:focus-visible {
+  z-index: 90;
+}
+#btnOpenTools[aria-expanded="true"]::after,
+body.tools-menu-open .topbar-actions [data-tooltip]::after {
+  opacity: 0 !important;
+  visibility: hidden !important;
 }
 [data-tooltip]::after {
   content: attr(data-tooltip);
@@ -3871,6 +3932,9 @@ html[data-theme="dark"] .val-select-menu {
   letter-spacing: 0.04em;
   font-variant-numeric: tabular-nums;
 }
+.val-input-wrap.val-masked .val-input {
+  padding-right: 36px !important;
+}
 .val-input:focus,
 .val-input:focus-visible {
   outline: none;
@@ -4011,7 +4075,8 @@ html[data-theme="dark"] .adder-row {
 .floating-textodocx-win {
   top: 42px;
   left: 56px;
-  width: 960px;
+  width: 984px;
+  max-width: calc(100vw - 24px);
   height: 620px;
   min-width: 660px;
   min-height: 420px;
@@ -4177,11 +4242,11 @@ html[data-theme="dark"] .tdx-recents-popover {
 .tdx-toolbar {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 5px;
   flex-wrap: nowrap;
   overflow-x: auto;
   scrollbar-width: none;
-  padding: 7px 11px;
+  padding: 7px 10px;
   background: var(--tdx-toolbar);
   border-bottom: 1px solid var(--border);
 }

@@ -137,8 +137,10 @@
       "floatingValidatorWin",
       "floatingPendingWin",
       "floatingTextoDocxWin",
+      "floatingAiWin",
     ].forEach((id) => document.getElementById(id)?.classList.add("hidden"));
     document.getElementById("btnOpenTools")?.setAttribute("aria-expanded", "false");
+    document.body.classList.remove("tools-menu-open");
   }
 
   function clearProfileToolsStorage(returnId) {
@@ -1308,7 +1310,7 @@
         ["2a / 2b", L(`Tax-exempt (${fmtMoney(c.line_2a_tax_exempt_interest)}) / Taxable Interest`, `Interés Exento (${fmtMoney(c.line_2a_tax_exempt_interest)}) / Interés Tributable`), c.line_2b_taxable_interest],
         ["3a / 3b", L(`Qualified (${fmtMoney(c.line_3a_qualified_dividends)}) / Ordinary Dividends`, `Div. Calificados (${fmtMoney(c.line_3a_qualified_dividends)}) / Div. Ordinarios`), c.line_3b_ordinary_dividends],
         ["4b / 5b", L("Taxable IRA & Pension Distributions", "Distribuciones Tributables de IRA y Pensiones"), c.line_4b_ira_taxable + c.line_5b_pension_taxable],
-        ["6a / 6b", L(`Social Security Benefits (${fmtMoney(c.line_6a_ss_gross)}) -> Taxable`, `Beneficios Seguro Social (${fmtMoney(c.line_6a_ss_gross)}) -> Tributable`), c.line_6b_ss_taxable],
+        ["6a / 6b", L(`Social Security Benefits (${fmtMoney(c.line_6a_ss_gross)}) → Taxable`, `Beneficios Seguro Social (${fmtMoney(c.line_6a_ss_gross)}) → Tributable`), c.line_6b_ss_taxable],
         ["7a", L("Capital gain or (loss) (Schedule D / 1099-B)", "Ganancia o (pérdida) de capital (Schedule D / 1099-B)"), c.line_7a_cap_gain_or_loss],
         ["8", L("Additional income from Schedule 1, line 10", "Ingresos adicionales del Schedule 1, línea 10"), c.line_8_additional_income],
         ["9", L("Total Income", "Ingreso Total"), c.line_9_total_income, true],
@@ -1338,7 +1340,7 @@
         ["37", L("Amount You Owe", "Saldo Pendiente a Pagar"), c.line_37_amount_owed, true],
       ],
       scha: [
-        ["1 / 4", L(`Medical Expenses (${fmtMoney(sa.line_1_medical_expenses || 0)}) -> Deductible (>7.5% AGI)`, `Gastos Médicos (${fmtMoney(sa.line_1_medical_expenses || 0)}) -> Deducible (>7.5% AGI)`), sa.line_4_deductible_medical || 0],
+        ["1 / 4", L(`Medical Expenses (${fmtMoney(sa.line_1_medical_expenses || 0)}) → Deductible (>7.5% AGI)`, `Gastos Médicos (${fmtMoney(sa.line_1_medical_expenses || 0)}) → Deducible (>7.5% AGI)`), sa.line_4_deductible_medical || 0],
         ["5a", L("State & Local Income or General Sales Taxes", "Impuestos Estatales/Locales sobre Ingreso o Ventas"), sa.line_5a_state_local_tax || 0],
         ["5b / 5c", L("Real Estate Taxes (incl. 1098 Box 10) + Personal Property", "Impuestos Propiedad Inmueble (incl. 1098) + Prop. Personal"), (sa.line_5b_real_estate_tax || 0) + (sa.line_5c_personal_property_tax || 0)],
         ["5e", L(`Allowable SALT Deduction (Cap ${fmtMoney(sa.salt_effective_cap || 40400)})`, `Deducción SALT Permitida (Tope ${fmtMoney(sa.salt_effective_cap || 40400)})`), sa.line_5e_salt_limited || 0],
@@ -1349,7 +1351,7 @@
         ["10", L("Total Interest You Paid (8e + 9)", "Total Intereses Pagados (8e + 9)"), sa.line_10_total_interest || 0, true],
         ["13 / 15", L(`Charity After 0.5% AGI Floor (${fmtMoney(sa.line_13_charity_after_floor || 0)}) + Carryover`, `Donativos tras Piso 0.5% AGI (${fmtMoney(sa.line_13_charity_after_floor || 0)}) + Arrastre`), sa.line_15_total_charity || 0],
         ["16 / 17z", L("Casualty Losses + Other Itemized Deductions", "Pérdidas por Desastre + Otras Deducciones Detalladas"), (sa.line_16_casualty_loss || 0) + (sa.line_17z_other_total || 0)],
-        ["18", L("Total Itemized Deductions -> 1040 Line 12e (if itemizing)", "Total Deducciones Detalladas -> 1040 Línea 12e"), sa.line_18_total_itemized || 0, true],
+        ["18", L("Total Itemized Deductions → 1040 Line 12e (if itemizing)", "Total Deducciones Detalladas → 1040 Línea 12e"), sa.line_18_total_itemized || 0, true],
       ],
       schc: [
         ["1 / 7", L("Gross Receipts / Sales (1099-NEC/K + Direct)", "Ingresos Brutos del Negocio (1099-NEC/K + Directos)"), sc.line_1_gross_receipts || 0, true],
@@ -1362,7 +1364,7 @@
         ["28", L("Total Business Expenses", "Total Gastos del Negocio"), sc.line_28_total_expenses || 0, true],
         ["29", L("Tentative Profit or (Loss) (Line 7 minus Line 28)", "Ganancia o Pérdida Tentativa (Línea 7 menos 28)"), sc.line_29_tentative_profit || 0],
         ["30", L("Business Use of Home (Form 8829)", "Deducción Oficina en Casa (Form 8829)"), sc.line_30_home_office || 0],
-        ["31", L("Net Profit or (Loss) -> Sch 1 Line 3 & Sch SE", "Ganancia Neta o (Pérdida) -> Sch 1 Lín. 3 y Sch SE"), sc.line_31_net_profit_or_loss || 0, true],
+        ["31", L("Net Profit or (Loss) → Sch 1 Line 3 & Sch SE", "Ganancia Neta o (Pérdida) → Sch 1 Lín. 3 y Sch SE"), sc.line_31_net_profit_or_loss || 0, true],
       ],
       schd: [
         ["1a / 2", L("Short-Term Reported Proceeds / Basis", "Corto Plazo Reportado: Venta vs. Costo Base"), (sd.st_reported_proceeds || 0) - (sd.st_reported_basis || 0)],
@@ -1372,7 +1374,7 @@
         ["14", L("Long-Term Loss Carryover from Prior Year", "Pérdida Largo Plazo Arrastrada Año Anterior"), -(sd.line_14_lt_carryover || 0)],
         ["15", L("Net Long-Term Capital Gain or (Loss)", "Ganancia o Pérdida Neta Largo Plazo"), sd.line_15_net_lt || 0, true],
         ["16", L("Combined Net Gain or (Loss) (Line 7 + Line 15)", "Resultado Combinado Corto + Largo Plazo"), sd.line_16_combined || 0],
-        ["21", L("Allowable Net Gain or Loss ($3,000 limit) -> 1040 L.7a", "Monto Permitido al Form 1040 Lín. 7a (límite -$3,000)"), sd.line_21_allowable_to_1040 || 0, true],
+        ["21", L("Allowable Net Gain or Loss ($3,000 limit) → 1040 L.7a", "Monto Permitido al Form 1040 Lín. 7a (límite -$3,000)"), sd.line_21_allowable_to_1040 || 0, true],
       ],
       schse: [
         ["2", L("Net Profit from Schedule C / 1099-NEC", "Ganancia Neta de Schedule C / 1099-NEC"), sse.line_2_net_profit || 0],
@@ -1380,8 +1382,8 @@
         ["7 / 8a", L(`SS Wage Base (${fmtMoney(sse.line_7_ss_wage_base || 0)}) minus W-2 SS Wages`, `Tope Salarial SS (${fmtMoney(sse.line_7_ss_wage_base || 0)}) menos W-2`), sse.line_9_remaining_ss_base || 0],
         ["10", L("Social Security Tax (12.4% up to remaining base)", "Impuesto Seguro Social (12.4% hasta el tope)"), sse.line_10_ss_tax || 0],
         ["11", L("Medicare Tax (2.9% of all SE earnings)", "Impuesto Medicare (2.9% sobre total SE)"), sse.line_11_medicare_tax || 0],
-        ["12", L("Total Self-Employment Tax -> Schedule 2 Line 4", "Impuesto Total Cuenta Propia -> Schedule 2 Línea 4"), sse.line_12_total_se_tax || 0, true],
-        ["13", L("Deductible Part (50%) -> Schedule 1 Line 15", "Parte Deducible (50%) -> Schedule 1 Línea 15"), sse.line_13_half_deduction || 0, true],
+        ["12", L("Total Self-Employment Tax → Schedule 2 Line 4", "Impuesto Total Cuenta Propia → Schedule 2 Línea 4"), sse.line_12_total_se_tax || 0, true],
+        ["13", L("Deductible Part (50%) → Schedule 1 Line 15", "Parte Deducible (50%) → Schedule 1 Línea 15"), sse.line_13_half_deduction || 0, true],
       ],
       sch1: [
         ["1", L("Taxable refunds of state/local income taxes", "Reembolsos tributables de impuestos estatales/locales"), s1.line_1_taxable_refunds],
@@ -1390,14 +1392,14 @@
         ["7", L("Unemployment compensation", "Compensación por desempleo"), s1.line_7_unemployment],
         ["8s", L("Nontaxable Medicaid waiver payments excluded", "Pagos exentos por exención Medicaid"), s1.line_8s_medicaid_nontaxable],
         ["9", L("Total Other Income", "Total Otros Ingresos"), s1.line_9_total_other_income],
-        ["10", L("Total Additional Income -> Form 1040 Line 8", "Total Ingresos Adicionales -> Form 1040 Línea 8"), s1.line_10_additional_income, true],
+        ["10", L("Total Additional Income → Form 1040 Line 8", "Total Ingresos Adicionales → Form 1040 Línea 8"), s1.line_10_additional_income, true],
         ["11", L("Educator expenses", "Gastos de educador"), s1.line_11_educator_expenses],
         ["13", L("Health savings account (HSA) deduction", "Deducción Cuenta de Ahorro Médico (HSA)"), s1.line_13_hsa_8889],
         ["15", L("Deductible part of self-employment tax (50%)", "Parte deducible impuesto trabajo por cuenta propia (50%)"), s1.line_15_se_tax_deduction],
         ["16 / 17", L("SEP/SIMPLE + Self-employed health insurance", "SEP/SIMPLE + Seguro médico cuenta propia"), s1.line_16_se_retirement + s1.line_17_se_health_insurance],
         ["20", L("Traditional IRA deduction", "Deducción IRA Tradicional"), s1.line_20_ira_deduction],
         ["21", L("Student loan interest deduction", "Deducción intereses préstamo estudiantil"), s1.line_21_student_loan_interest],
-        ["26", L("Total Adjustments to Income -> Form 1040 Line 10", "Total Ajustes al Ingreso -> Form 1040 Línea 10"), s1.line_26_total_adjustments, true],
+        ["26", L("Total Adjustments to Income → Form 1040 Line 10", "Total Ajustes al Ingreso → Form 1040 Línea 10"), s1.line_26_total_adjustments, true],
       ],
       sch1a: [
         ["1", L("Form 1040 Line 11b (AGI)", "Form 1040 Línea 11b (AGI)"), s1a.line_1_agi],
@@ -1409,36 +1411,36 @@
         ["29", L("Qualifying U.S. Car Loan Interest", "Intereses Préstamo Auto Ensamblado en EE.UU."), s1a.line_29_total_car_interest],
         ["36", L("Part IV: Car Loan Interest Deduction", "Parte IV: Deducción Intereses de Auto"), s1a.line_36_car_interest_deduction, true],
         ["42a / 42b", L("Seniors 65+ Bonus (Taxpayer + Spouse)", "Bono Adultos Mayores 65+ (Contribuyente + Cónyuge)"), s1a.line_43_senior_deduction],
-        ["44", L("Part VI: Total Additional Deductions -> 1040 Line 13a", "Parte VI: Total Deducciones Adicionales -> 1040 Lín. 13a"), s1a.line_44_total_additional_deductions, true],
+        ["44", L("Part VI: Total Additional Deductions → 1040 Line 13a", "Parte VI: Total Deducciones Adicionales → 1040 Lín. 13a"), s1a.line_44_total_additional_deductions, true],
       ],
       sch2: [
         ["1a", L("Excess advance premium tax credit repayment", "Reembolso exceso Crédito Prima Salud adelantado (8962)"), s2.line_1a_excess_aptc],
         ["2", L("Alternative minimum tax (Form 6251)", "Impuesto Mínimo Alternativo AMT (Form 6251)"), s2.line_2_amt],
-        ["3", L("Part I Total -> Form 1040 Line 17", "Total Parte I -> Form 1040 Línea 17"), s2.line_3_to_1040_line17, true],
+        ["3", L("Part I Total → Form 1040 Line 17", "Total Parte I → Form 1040 Línea 17"), s2.line_3_to_1040_line17, true],
         ["4", L("Self-employment tax (Schedule SE)", "Impuesto trabajo por cuenta propia (Schedule SE)"), s2.line_4_se_tax],
         ["5", L("Additional tax on IRAs / early distributions (10%)", "Impuesto adicional retiros anticipados IRA/401k (10%)"), s2.line_5_early_ira_tax],
         ["6", L("Net investment income tax (Form 8960)", "Impuesto sobre ingresos netos de inversión NIIT (8960)"), s2.line_6_niit],
         ["11 / 17b", L("Additional Medicare Tax (Form 8959)", "Impuesto Medicare Adicional (Form 8959)"), s2.line_11_addl_medicare_se + s2.line_17b_addl_medicare_wages],
-        ["21", L("Part II Total -> Form 1040 Line 23", "Total Parte II -> Form 1040 Línea 23"), s2.line_21_to_1040_line23, true],
+        ["21", L("Part II Total → Form 1040 Line 23", "Total Parte II → Form 1040 Línea 23"), s2.line_21_to_1040_line23, true],
       ],
       sch3: [
         ["1", L("Foreign tax credit", "Crédito por impuestos pagados en el extranjero"), s3.line_1_foreign_tax_credit],
         ["2 / 3 / 4", L("Child Care + Education + Saver's Credits", "Cuido Hijos + Educación + Crédito Ahorrador"), s3.line_2_child_dep_care + s3.line_3_education_nonref + s3.line_4_savers_credit],
-        ["8", L("Part I Total Nonrefundable Credits -> 1040 Line 20", "Total Parte I Créditos No Reembolsables -> 1040 Lín. 20"), s3.line_8_to_1040_line20, true],
+        ["8", L("Part I Total Nonrefundable Credits → 1040 Line 20", "Total Parte I Créditos No Reembolsables → 1040 Lín. 20"), s3.line_8_to_1040_line20, true],
         ["9", L("Net premium tax credit (Form 8962)", "Crédito neto Prima de Salud (Form 8962)"), s3.line_9_net_ptc],
         ["10", L("Extension payment (Form 4868)", "Pago con prórroga (Form 4868)"), s3.line_10_extension_payment],
         ["11", L("Excess Social Security tax withheld", "Exceso de Seguro Social retenido (2+ empleos)"), s3.line_11_excess_ss_withheld],
-        ["15", L("Part II Total Other Payments -> 1040 Line 31", "Total Parte II Otros Pagos -> 1040 Línea 31"), s3.line_15_to_1040_line31, true],
+        ["15", L("Part II Total Other Payments → 1040 Line 31", "Total Parte II Otros Pagos → 1040 Línea 31"), s3.line_15_to_1040_line31, true],
       ],
       f8962: [
         ["1", L("Tax Family Size", "Tamaño del Grupo Familiar Tributario"), f8.line_1_family_size || 1],
         ["2a / 3", L(`Household Income (MAGI) — ${f8.line_5_fpl_pct || 0}% of FPL`, `Ingreso Familiar (MAGI) — ${f8.line_5_fpl_pct || 0}% del FPL`), f8.line_3_household_income || 0],
         ["4", L(`Federal Poverty Line (${f8.fpl_table_used || "48_states"})`, `Nivel Federal de Pobreza (${f8.fpl_table_used || "48_states"})`), f8.line_4_fpl_amount || 0],
-        ["8a / 8b", L(`Annual Contribution (${f8.line_7_applicable_figure ? (f8.line_7_applicable_figure * 100).toFixed(2) + "%" : "0%"}) -> Monthly ${fmtMoney(f8.line_8b_monthly_contribution || 0)}`, `Contribución Anual (${f8.line_7_applicable_figure ? (f8.line_7_applicable_figure * 100).toFixed(2) + "%" : "0%"}) -> Mensual ${fmtMoney(f8.line_8b_monthly_contribution || 0)}`), f8.line_8a_annual_contribution || 0],
+        ["8a / 8b", L(`Annual Contribution (${f8.line_7_applicable_figure ? (f8.line_7_applicable_figure * 100).toFixed(2) + "%" : "0%"}) → Monthly ${fmtMoney(f8.line_8b_monthly_contribution || 0)}`, `Contribución Anual (${f8.line_7_applicable_figure ? (f8.line_7_applicable_figure * 100).toFixed(2) + "%" : "0%"}) → Mensual ${fmtMoney(f8.line_8b_monthly_contribution || 0)}`), f8.line_8a_annual_contribution || 0],
         ["24", L("Total Premium Tax Credit (PTC)", "Crédito Total Prima de Salud (PTC)"), f8.line_24_total_ptc || 0, true],
         ["25", L("Total Advance Payment of PTC (APTC from 1095-A Col C)", "Total Adelantos Recibidos (APTC de 1095-A Col C)"), f8.line_25_total_aptc || 0],
-        ["26", L("Net PTC -> Schedule 3 Line 9", "Crédito Neto a Favor -> Schedule 3 Línea 9"), f8.line_26_net_ptc_to_sch3_9 || 0, true],
-        ["27", L(`Excess APTC Repayment (no cap in ${yr}) -> Schedule 2 Line 1a`, `Devolución Exceso APTC (sin tope en ${yr}) -> Schedule 2 Línea 1a`), f8.line_27_excess_aptc_to_sch2_1a || 0, true],
+        ["26", L("Net PTC → Schedule 3 Line 9", "Crédito Neto a Favor → Schedule 3 Línea 9"), f8.line_26_net_ptc_to_sch3_9 || 0, true],
+        ["27", L(`Excess APTC Repayment (no cap in ${yr}) → Schedule 2 Line 1a`, `Devolución Exceso APTC (sin tope en ${yr}) → Schedule 2 Línea 1a`), f8.line_27_excess_aptc_to_sch2_1a || 0, true],
       ],
     };
 
@@ -1535,6 +1537,28 @@
     const yr = getTaxYear();
     const esLang = state.lang === "es";
     const L = (enTxt, esTxt) => (esLang ? esTxt : enTxt);
+    const localizeIrsDate = (raw) => {
+      const txt = String(raw || "");
+      if (!esLang || !txt) return txt;
+      const months = {
+        January: "ene",
+        February: "feb",
+        March: "mar",
+        April: "abr",
+        May: "may",
+        June: "jun",
+        July: "jul",
+        August: "ago",
+        September: "sep",
+        October: "oct",
+        November: "nov",
+        December: "dic",
+      };
+      return txt.replace(
+        /\b(January|February|March|April|May|June|July|August|September|October|November|December)\s+(\d{1,2}),\s*(\d{4})\b/g,
+        (_, m, d, y) => `${d} ${months[m] || m} ${y}`
+      );
+    };
     if (w4) {
       document.getElementById("w4ResultsBox").innerHTML = `
         <div class="kv-row"><span>${L("Step 2(b) Annual Multiple Jobs Tax", "Paso 2(b) Impuesto Anual Múltiples Empleos")}</span><strong class="mono">${fmtMoney(w4.step2_worksheet_line2c || w4.step2_worksheet_line1)}</strong></div>
@@ -1546,7 +1570,7 @@
     }
     if (es) {
       const vRows = (es.vouchers || [])
-        .map((v) => `<div class="kv-row"><span>${v.label} (${v.due_date})</span><strong class="mono">${fmtMoney(v.amount_to_pay)}</strong></div>`)
+        .map((v) => `<div class="kv-row"><span>${v.label} (${localizeIrsDate(v.due_date)})</span><strong class="mono">${fmtMoney(v.amount_to_pay)}</strong></div>`)
         .join("");
       document.getElementById("esVouchersBox").innerHTML = `
         <div class="kv-row"><span>${L(`Line 11c Total Estimated ${yr} Tax`, `Línea 11c Impuesto Total Estimado ${yr}`)}</span><strong class="mono">${fmtMoney(es.line_11c_total_estimated_tax)}</strong></div>
@@ -1562,9 +1586,9 @@
         ? `
           <div class="kv-row"><span>Línea 4 Impuesto Total Estimado</span><strong class="mono">${fmtMoney(f48.line_4_total_tax)}</strong></div>
           <div class="kv-row"><span>Línea 5 Pagos y Retenciones Totales</span><strong class="mono">${fmtMoney(f48.line_5_total_payments)}</strong></div>
-          <div class="kv-row"><span>Línea 6 Saldo Pendiente (Vence ${f48.filing_deadline})</span><strong class="mono">${fmtMoney(f48.line_6_balance_due)}</strong></div>
+          <div class="kv-row"><span>Línea 6 Saldo Pendiente (Vence ${localizeIrsDate(f48.filing_deadline)})</span><strong class="mono">${fmtMoney(f48.line_6_balance_due)}</strong></div>
           <div class="kv-row"><span>Línea 7 Monto Pagado con Prórroga</span><strong class="mono" style="color:var(--primary)">${fmtMoney(f48.line_7_amount_paying)}</strong></div>
-          <div class="kv-row"><span>Nueva Fecha Límite para Declarar</span><strong>${f48.extended_due_date}</strong></div>
+          <div class="kv-row"><span>Nueva Fecha Límite para Declarar</span><strong>${localizeIrsDate(f48.extended_due_date)}</strong></div>
         `
         : `
           <div class="kv-row"><span>Line 4 Estimated Total Tax</span><strong class="mono">${fmtMoney(f48.line_4_total_tax)}</strong></div>
@@ -2374,6 +2398,7 @@
     const closeToolsMenu = () => {
       toolsMenu?.classList.add("hidden");
       btnOpenTools?.setAttribute("aria-expanded", "false");
+      document.body.classList.remove("tools-menu-open");
     };
     btnOpenTools?.addEventListener("click", (e) => {
       e.stopPropagation();
@@ -2381,6 +2406,7 @@
       if (willOpen) {
         toolsMenu.classList.remove("hidden");
         btnOpenTools.setAttribute("aria-expanded", "true");
+        document.body.classList.add("tools-menu-open");
       } else {
         closeToolsMenu();
       }
@@ -2704,7 +2730,7 @@
       const rawNum = parseFloat((adderAmountInput && adderAmountInput.value) || "");
       if (!Number.isFinite(rawNum) || rawNum === 0) return;
       const useRate = Boolean(adderMileageChk && adderMileageChk.checked);
-      const rate = parseFloat((adderRateInput && adderRateInput.value) || "0.70") || 0.70;
+      const rate = parseFloat((adderRateInput && adderRateInput.value) || "0.725") || 0.725;
       const finalAmt = Math.round((useRate ? rawNum * rate : rawNum) * 100) / 100;
       const baseDesc = (adderDescInput && adderDescInput.value.trim()) || "";
       const desc = useRate ? `${baseDesc || "Miles"} (${rawNum} × $${rate})` : baseDesc;
@@ -2823,12 +2849,28 @@
     const floatingValidatorWin = document.getElementById("floatingValidatorWin");
     const toolsValType = document.getElementById("toolsValType");
     const toolsValInput = document.getElementById("toolsValInput");
+    const btnValPeek = document.getElementById("btnValPeek");
+    const valInputWrap = toolsValInput?.closest(".val-input-wrap");
     const toolsValResult = document.getElementById("toolsValResult");
     const valTypeDropdown = document.getElementById("valTypeDropdown");
     const valTypeTrigger = document.getElementById("valTypeTrigger");
     const valTypeTriggerLbl = document.getElementById("valTypeTriggerLbl");
     const valTypeMenu = document.getElementById("valTypeMenu");
+    let valSensitiveVisible = false;
     makeToolDraggable(floatingValidatorWin, document.getElementById("floatingValidatorHeader"));
+    const isSensitiveValKind = (k) => k === "ssn" || k === "itin";
+    const syncValPrivacyMask = (resetHidden = false) => {
+      if (!toolsValInput) return;
+      const sensitive = isSensitiveValKind(toolsValType?.value || "routing");
+      if (!sensitive || resetHidden) valSensitiveVisible = false;
+      toolsValInput.type = sensitive && !valSensitiveVisible ? "password" : "text";
+      valInputWrap?.classList.toggle("val-masked", sensitive);
+      if (btnValPeek) {
+        btnValPeek.classList.toggle("hidden", !sensitive);
+        btnValPeek.textContent = valSensitiveVisible ? "🙈" : "👁️";
+        btnValPeek.setAttribute("aria-pressed", valSensitiveVisible ? "true" : "false");
+      }
+    };
     const closeValTypeMenu = () => {
       valTypeMenu?.classList.add("hidden");
       valTypeDropdown?.classList.remove("open");
@@ -2847,6 +2889,7 @@
         btn.classList.toggle("active", isSel);
         btn.setAttribute("aria-selected", isSel ? "true" : "false");
       });
+      syncValPrivacyMask(true);
       closeValTypeMenu();
       runFormatCheck();
     };
@@ -2909,6 +2952,7 @@
     document.getElementById("btnMenuOpenValidator")?.addEventListener("click", () => {
       closeToolsMenu();
       closeValTypeMenu();
+      syncValPrivacyMask(true);
       runFormatCheck();
       floatingValidatorWin?.classList.remove("hidden", "minimized");
       bringToolToFront(floatingValidatorWin);
@@ -2920,13 +2964,26 @@
     });
     document.getElementById("btnValClose")?.addEventListener("click", () => {
       closeValTypeMenu();
+      if (toolsValInput) toolsValInput.value = "";
+      syncValPrivacyMask(true);
+      runFormatCheck();
       floatingValidatorWin?.classList.add("hidden");
     });
-    toolsValType?.addEventListener("change", runFormatCheck);
+    btnValPeek?.addEventListener("click", () => {
+      if (!isSensitiveValKind(toolsValType?.value || "routing")) return;
+      valSensitiveVisible = !valSensitiveVisible;
+      syncValPrivacyMask(false);
+      toolsValInput?.focus();
+    });
+    toolsValType?.addEventListener("change", () => {
+      syncValPrivacyMask(true);
+      runFormatCheck();
+    });
     toolsValInput?.addEventListener("input", runFormatCheck);
     document.getElementById("btnValClear")?.addEventListener("click", () => {
       closeValTypeMenu();
       if (toolsValInput) toolsValInput.value = "";
+      syncValPrivacyMask(true);
       runFormatCheck();
       toolsValInput?.focus();
     });
@@ -3506,8 +3563,11 @@
       const allTxt = (tdxDoc.blocks || []).map(getBlockPlainText).join(" ").trim();
       const words = allTxt ? allTxt.split(/\s+/).filter(Boolean).length : 0;
       const bCount = (tdxDoc.blocks || []).length;
-      if (tdxWordCountEl) tdxWordCountEl.textContent = `${words} ${t("tdxWordsLbl")}`;
-      if (tdxBlockCountEl) tdxBlockCountEl.textContent = `${bCount} ${t("tdxBlocksLbl")}`;
+      const isEs = state.lang === "es";
+      const wordLbl = isEs ? (words === 1 ? "palabra" : "palabras") : (words === 1 ? "word" : "words");
+      const blockLbl = isEs ? (bCount === 1 ? "bloque" : "bloques") : (bCount === 1 ? "block" : "blocks");
+      if (tdxWordCountEl) tdxWordCountEl.textContent = `${words} ${wordLbl}`;
+      if (tdxBlockCountEl) tdxBlockCountEl.textContent = `${bCount} ${blockLbl}`;
       syncTdxBlankPageState();
     };
 

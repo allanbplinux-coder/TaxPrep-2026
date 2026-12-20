@@ -22,12 +22,12 @@ window.HELP_CONTENT = {
       icon: "📁",
       en: {
         title: "Encrypted Documents Vault & Reference PDF Viewer",
-        whatToEnter: "Click '+ Attach PDF' to store your W-2, 1098 (Mortgage), 1098-VLI (Vehicle Loan), 1095-A/B/C (Health), 1099-INT/DIV/R/NEC/MISC/K/G/SA/DA, 1098-E/T, W-2G, 1099-B, or SSA-1099 PDFs locally (saved quietly in Vault without auto-opening), then click 'Next Step →'.",
+        whatToEnter: "Click '+ Attach PDF' to store your W-2, 1098 (Mortgage), 1098-VLI (Vehicle Loan), 1095-A/B/C (Health), 1099-INT/DIV/R/NEC/MISC/K/G/SA/DA, 1098-E/T, W-2G, 1099-B, or SSA-1099 PDFs locally—all 20 supported IRS forms are auto-detected automatically (even when selecting multiple files or PDFs with cover letters), and any OTHER scan can be re-tagged right on its card.",
         autoDoes: "Encrypts every stored PDF on disk with AES-256-GCM (Windows DPAPI) strictly isolated per profile. Clicking '👁️ View PDF' decrypts strictly in RAM and opens Side-by-Side with Highlight/Select active by default (plus Hand mode, Floating, Resizable, Fullscreen ⛶, Save to PC, and safe delete confirmation).",
       },
       es: {
         title: "Bóveda Cifrada de Documentos y Visor PDF",
-        whatToEnter: "Pulsa '+ Adjuntar PDF' para guardar tus PDFs de W-2, 1098, 1098-VLI, 1095-A/B/C, 1099-INT/DIV/R/NEC/MISC/K/G/SA/DA, 1098-E/T, W-2G, 1099-B o SSA-1099 (se guardan en la Bóveda sin abrirse solos) y avanza con 'Siguiente Paso →'.",
+        whatToEnter: "Pulsa '+ Adjuntar PDF' para guardar tus PDFs de W-2, 1098, 1098-VLI, 1095-A/B/C, 1099-INT/DIV/R/NEC/MISC/K/G/SA/DA, 1098-E/T, W-2G, 1099-B o SSA-1099: las 20 formas compatibles se autodetectan automáticamente (incluso al seleccionar varios archivos o con carta de portada), y cualquier archivo OTHER puede reclasificarse directo en su tarjeta.",
         autoDoes: "Cifra cada PDF en disco automáticamente con AES-256-GCM (Windows DPAPI) separado por perfil. Al pulsar '👁️ Ver PDF', se descifra solo en memoria RAM y se abre Lado a Lado con Sombrear activo por defecto (o cambia a manita, Flotante, redimensionable, Pantalla Completa ⛶, Guardar en PC y confirmación antes de quitar).",
       },
     },
@@ -141,14 +141,14 @@ window.HELP_CONTENT = {
       tab: "tools",
       icon: "🧰",
       en: {
-        title: "Built-In Floating Tools & TextoDocx Document Studio (100% Offline)",
-        whatToEnter: "Click '🧰 Tools' in the top bar to open one or several independent movable windows while working on your return: Calculator (with operation history), Per-Profile Notes, Amount & Mileage Adder, Days & Deadlines Calculator, SSN/EIN/ITIN/Routing Validator, Missing Docs Checklist, and TextoDocx (clean US Letter 8.5\" × 11\" document studio).",
-        autoDoes: "All 7 tools run 100% offline, switch language automatically with Settings, store Notes/TextoDocx/Adder/Checklist AES-256-GCM encrypted per profile in SQLite (included in .zip backups), and support right-click Copy/Cut/Paste. In TextoDocx, write on a clean Word-like sheet with offline ES/EN spelling corrections, drag-and-drop blocks (⋮⋮), S/M/L images, tables, and click '💾 Save' (or Ctrl+S) to name the file and export .DOCX / .PDF to PC or save an encrypted PDF straight to your Vault.",
+        title: "Built-In Floating Tools, TextoDocx & TaxPrep AI Assistant (100% Offline)",
+        whatToEnter: "Click '🧰 Tools' in the top bar to open one or several independent movable windows while working on your return: Calculator (with operation history), Per-Profile Notes, Amount & Mileage Adder (2026 IRS mileage rates), Days & Deadlines Calculator, SSN/EIN/ITIN/Routing Validator (with password masking for SSN/ITIN), Missing Docs Checklist, TextoDocx (US Letter 8.5\" × 11\" studio), and ✨ TaxPrep AI Assistant (also accessible from FAQs).",
+        autoDoes: "All 8 tools run 100% offline, switch language automatically with Settings, store Notes/TextoDocx/Adder/Checklist AES-256-GCM encrypted per profile in SQLite (included in .zip backups), and support right-click Copy/Cut/Paste. TaxPrep AI answers Form 1040 & IRS tax-law questions and explains your open return's calculations live in RAM without ever showing or saving SSNs.",
       },
       es: {
-        title: "Herramientas Flotantes Integradas y Editor TextoDocx (100% Offline)",
-        whatToEnter: "Pulsa '🧰 Herramientas' en la barra superior para abrir una o varias ventanas flotantes simultáneas mientras trabajas: Calculadora (con historial), Bloc de Notas por perfil, Sumadora de Montos/Millas, Fechas y Plazos, Validador SSN/EIN/ITIN/Routing, Documentos Pendientes y TextoDocx (hoja Carta 8.5\" × 11\" limpia).",
-        autoDoes: "Las 7 herramientas funcionan 100% sin internet, cambian de idioma junto con Ajustes, guardan Notas/TextoDocx/Sumadora/Pendientes cifrados con AES-256-GCM por perfil en SQLite (incluidos en respaldos .zip) y admiten clic derecho Copiar/Cortar/Pegar. En TextoDocx escribes en una hoja limpia estilo Word con corrector ES/EN offline, arrastrar bloques (⋮⋮), imágenes P/M/G, tablas y botón '💾 Guardar' (o Ctrl+S) guiado en 3 pasos (Nombre → PC .docx/.pdf o Bóveda PDF cifrado).",
+        title: "Herramientas Flotantes, TextoDocx y Asistente IA TaxPrep (100% Offline)",
+        whatToEnter: "Pulsa '🧰 Herramientas' en la barra superior para abrir una o varias ventanas flotantes simultáneas: Calculadora (con historial), Bloc de Notas por perfil, Sumadora de Montos/Millas (tarifa IRS 2026), Fechas y Plazos, Validador SSN/EIN/ITIN/Routing (con protección oculta para SSN/ITIN), Documentos Pendientes, TextoDocx (hoja Carta 8.5\" × 11\") y ✨ Asistente IA TaxPrep (también accesible desde Preguntas Frecuentes).",
+        autoDoes: "Las 8 herramientas funcionan 100% sin internet, cambian de idioma junto con Ajustes, guardan Notas/TextoDocx/Sumadora/Pendientes cifrados con AES-256-GCM por perfil en SQLite y admiten clic derecho Copiar/Cortar/Pegar. TaxPrep IA responde dudas oficiales del IRS/Form 1040 y explica en vivo los cálculos de tu perfil en RAM sin mostrar ni guardar SSN.",
       },
     },
     {
@@ -157,12 +157,12 @@ window.HELP_CONTENT = {
       icon: "⚙️",
       en: {
         title: "Settings (⚙️): AES-256 Encryption, Password Lock (🔒), Backup (.zip) & Updates",
-        whatToEnter: "Click the ⚙️ Gear icon at the top-right to switch Light/Dark Mode or Language (EN/ES — updates TaxPrep and all 7 tools instantly), verify your Local AES-256-GCM Encryption status, configure local Username & Password lock, export/restore a Portable Backup (.zip), check version/release notes with the Microsoft Store button, or read the bilingual Terms & Conditions.",
+        whatToEnter: "Click the ⚙️ Gear icon at the top-right to switch Light/Dark Mode or Language (EN/ES — updates TaxPrep and all 8 tools instantly), verify your Local AES-256-GCM Encryption status, configure local Username & Password lock, export/restore a Portable Backup (.zip), check version/release notes with the Microsoft Store button, or read the bilingual Terms & Conditions.",
         autoDoes: "Protects profiles, tools data & Vault files at rest with AES-256-GCM + Windows DPAPI (auto-migrating older profiles), stores optional login passwords with PBKDF2-SHA256, re-encrypts restored .zip backups automatically, and permanently wipes deleted profiles + compacts SQLite (VACUUM) leaving zero trace.",
       },
       es: {
         title: "Ajustes (⚙️): Cifrado AES-256, Contraseña (🔒), Respaldo (.zip) y Actualizaciones",
-        whatToEnter: "Pulsa ⚙️ arriba a la derecha para cambiar Modo Claro/Oscuro o Idioma (ES/EN — sincroniza TaxPrep y las 7 herramientas al instante), verificar el estado del Cifrado Local AES-256-GCM, activar Usuario y Contraseña, Exportar/Restaurar Respaldo (.zip), revisar versión/novedades en Microsoft Store o consultar los Términos y Condiciones bilingües.",
+        whatToEnter: "Pulsa ⚙️ arriba a la derecha para cambiar Modo Claro/Oscuro o Idioma (ES/EN — sincroniza TaxPrep y las 8 herramientas al instante), verificar el estado del Cifrado Local AES-256-GCM, activar Usuario y Contraseña, Exportar/Restaurar Respaldo (.zip), revisar versión/novedades en Microsoft Store o consultar los Términos y Condiciones bilingües.",
         autoDoes: "Protege perfiles, herramientas y archivos de la Bóveda en disco con AES-256-GCM + Windows DPAPI (migrando perfiles anteriores automáticamente), guarda contraseñas con PBKDF2-SHA256, vuelve a cifrar los respaldos .zip al restaurarlos y borra sin rastro (VACUUM) al eliminar un perfil.",
       },
     },

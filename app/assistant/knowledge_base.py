@@ -890,8 +890,8 @@ KNOWLEDGE_ENTRIES: list[dict[str, Any]] = [
         "category": "app_help",
         "title_en": "TextoDocx Editor & Floating Tools Suite (All Isolated Per Profile)",
         "title_es": "Editor TextoDocx y Suite de Herramientas Flotantes (Aisladas por Perfil)",
-        "summary_en": "The Tools menu includes TextoDocx (offline WYSIWYG Letter editor with ES/EN spellcheck and .docx/.pdf export) plus 6 floating tools: Calculator, Amount/Mileage Adder, Days & Months, Routing/SSN/EIN Validator, Missing Docs Checklist, and Quick Notes.",
-        "summary_es": "El menú de Herramientas incluye TextoDocx (editor Carta WYSIWYG offline con corrector ES/EN y export .docx/.pdf) además de 6 herramientas flotantes: Calculadora, Sumadora de Montos/Millas, Días y Meses, Validador Ruta/SSN/EIN, Documentos Pendientes y Bloc de Notas.",
+        "summary_en": "The Tools menu includes TextoDocx (offline WYSIWYG Letter editor with ES/EN spellcheck and .docx/.pdf export), TaxPrep AI Assistant, plus 6 floating tools: Calculator, Amount/Mileage Adder (2026 IRS rates), Days & Months, Routing/SSN/ITIN/EIN Validator, Missing Docs Checklist, and Quick Notes.",
+        "summary_es": "El menú de Herramientas incluye TextoDocx (editor Carta WYSIWYG offline con corrector ES/EN y export .docx/.pdf), el Asistente IA TaxPrep y 6 herramientas flotantes: Calculadora, Sumadora de Montos/Millas (tarifas IRS 2026), Días y Meses, Validador Ruta/SSN/ITIN/EIN, Documentos Pendientes y Bloc de Notas.",
         "details_en": [
             "TextoDocx: Supports Open .docx, Recent Documents, left/center/right wrapped images with corner drag-to-resize, offline ES/EN spellchecking with red zigzag hover-to-correct, integrated PDF viewer, and saving directly to PC or your profile's encrypted Vault.",
             "Profile isolation: Quick Notes, Amount/Mileage Adder, Missing Docs Checklist, and TextoDocx automatically switch when you change active taxpayer profiles and stay encrypted in SQLite.",

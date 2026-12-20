@@ -6,10 +6,10 @@ import sys
 from pathlib import Path
 
 APP_NAME = "TaxPrep Local"
-APP_VERSION = "1.3.32"
+APP_VERSION = "1.3.33"
 APP_RELEASE_DATE = "2026-12-20"
-APP_RELEASE_NOTES_EN = "New 100% offline TaxPrep AI Assistant (floating resizable chat in Tools & shortcut inside Form 1040 FAQs) powered by a local SQLite FTS5 engine with 39 cited IRS Form 1040 & related federal/state-bridge legal topics, live RAM-only profile diagnostics (zero SSN exposure), 3-level smart query recovery, and a once-per-session scope notice; streamlined Document Vault with automatic 2-page PDF form detection (removed manual form-type dropdown) and quick inline re-tagging for scanned OTHER PDFs."
-APP_RELEASE_NOTES_ES = "Nuevo Asistente IA Local de TaxPrep 100 % offline (chat flotante redimensionable en Herramientas y acceso directo en Preguntas Frecuentes 1040) con motor local SQLite FTS5, 39 temas citados del IRS y leyes federales/estatales conexas, diagnóstico en vivo en memoria RAM sin exponer SSN, recuperación inteligente en 3 niveles y aviso de alcance 1 vez por sesión; Bóveda de Documentos simplificada con autodetección automática en páginas 1–2 (sin desplegable manual) y re-etiquetado rápido en tarjeta para escaneos OTHER."
+APP_RELEASE_NOTES_EN = "UI, privacy & accuracy polish across all screens: password masking with show/hide toggle for SSN & ITIN in the Format Validator (auto-clears on close), fixed topbar tooltip stacking and hidden ghost tooltips while Tools menu is open, crisp accounting borders on Form 1040 subtotal rows in Dark Mode, Spanish localization of 1040-ES/4868 dates, updated 2026 IRS business mileage rate ($0.725/mi Jan–Jun · $0.76/mi Jul–Dec) in the Adder, uniform form-grid/button/Vault/TextoDocx alignment, plus the 100% offline TaxPrep AI Assistant and streamlined 2-page Vault auto-detection."
+APP_RELEASE_NOTES_ES = "Pulido visual, de privacidad y precisión en todas las pantallas: ocultamiento tipo contraseña con botón de ojito para SSN e ITIN en el Validador (borra al cerrar), corrección de capas en tooltips de la barra superior y eliminación de tooltips detrás del menú Herramientas, filas de subtotal en Resumen 1040 limpias en Modo Oscuro, fechas de Vouchers 1040-ES y 4868 traducidas al español, tarifa oficial de millaje IRS 2026 ($0.725/mi Ene–Jun · $0.76/mi Jul–Dic) en la Sumadora, alineación uniforme en formularios, Bóveda y TextoDocx, además del Asistente IA TaxPrep 100% offline y autodetección de 20 formas en Bóveda."
 MICROSOFT_STORE_URL = "https://apps.microsoft.com/detail/9P1TG0PH7JL8"
 APP_PUBLISHER = "Bastidas TaxPrep Local"
 APP_COPYRIGHT = "© 2026 Bastidas TaxPrep Local. All rights reserved."
