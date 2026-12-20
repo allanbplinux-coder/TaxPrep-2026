@@ -374,6 +374,11 @@ class TaxDatabase:
             conn.execute("DELETE FROM documents WHERE id = ?;", (doc_id,))
         return doc
 
+    def update_document_type(self, doc_id: str, doc_type: str) -> Optional[dict[str, Any]]:
+        with self._connect() as conn:
+            conn.execute("UPDATE documents SET doc_type = ? WHERE id = ?;", (doc_type, doc_id))
+        return self.get_document(doc_id)
+
     # --- Encrypted Per-Profile Tools State (Notes, TextoDocx, Adder, Pending Docs) ---
     def get_profile_tools(self, return_id: str) -> dict[str, Any]:
         with self._connect() as conn:

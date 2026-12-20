@@ -811,10 +811,23 @@
           <button class="btn-danger-sm btn-del-doc">🗑️ ${t("removeBtn")}</button>
         `;
 
+      const isOtherDoc = doc.doc_type === "OTHER";
+      const retagTypes = [
+        "W-2", "W-2G", "1099-INT", "1099-DIV", "1099-R", "1099-NEC", "1099-MISC",
+        "1099-K", "1099-B", "1099-DA", "1099-G", "1099-SA", "SSA-1099",
+        "1098", "1098-E", "1098-T", "1098-VLI", "1095-A", "1095-B", "1095-C",
+      ];
+      const docTypePillHtml = isOtherDoc
+        ? `<select class="vault-retag-sel" aria-label="${escHtml(t("vaultRetagPlaceholder"))}">
+            <option value="OTHER" selected>${escHtml(t("vaultRetagPlaceholder"))}</option>
+            ${retagTypes.map((ft) => `<option value="${ft}">${ft}</option>`).join("")}
+          </select>`
+        : `<span class="pill">${escHtml(doc.doc_type)}</span>`;
+
       card.innerHTML = `
         <div>
           <div class="vault-card-head">
-            <span class="pill">${escHtml(doc.doc_type)}</span>
+            ${docTypePillHtml}
             ${statusBadgeHtml}
           </div>
           <div class="vault-card-title">${escHtml(doc.original_filename)}</div>
@@ -825,6 +838,25 @@
           ${actionBtnsHtml}
         </div>
       `;
+      const retagSel = card.querySelector(".vault-retag-sel");
+      if (retagSel) {
+        retagSel.onchange = async () => {
+          const newType = retagSel.value;
+          if (!newType || newType === "OTHER") return;
+          try {
+            const res = await window.pywebview.api.update_document_type(state.activeReturnId, doc.id, newType);
+            if (res && Array.isArray(res.documents)) {
+              state.documents = res.documents;
+              syncFloatingPdfDocSelect();
+              renderVault();
+              renderReadinessChecklist();
+              showToast(`${t("vaultRetaggedMsg")} (${newType})`);
+            }
+          } catch (err) {
+            showToast(String(err?.message || err || "Error"));
+          }
+        };
+      }
       card.querySelector(".btn-view-float").onclick = () => openFloatingPdfViewer(doc.id, { docked: true });
       const savePcBtn = card.querySelector(".btn-save-pc");
       if (savePcBtn) savePcBtn.onclick = () => saveDocumentToPc(doc.id);
@@ -1849,6 +1881,9 @@
     if (!document.getElementById("faqModal").classList.contains("hidden")) {
       renderFaqModal();
     }
+    if (typeof window.refreshLocalAiNotice === "function") {
+      window.refreshLocalAiNotice();
+    }
   }
 
   function switchTab(tabName) {
@@ -2104,6 +2139,12 @@
     };
     document.getElementById("btnCloseFaq").onclick = closeFaq;
     document.getElementById("btnDoneFaq").onclick = closeFaq;
+    document.getElementById("btnFaqOpenAi")?.addEventListener("click", () => {
+      closeFaq();
+      if (typeof window.openLocalAiAssistant === "function") {
+        window.openLocalAiAssistant();
+      }
+    });
 
     document.getElementById("faqFilters").addEventListener("click", (e) => {
       const pill = e.target.closest(".faq-pill");
@@ -2988,7 +3029,327 @@
         : { checked: [], custom: [] };
       renderPendingTool();
       if (typeof window.syncTextoDocxForProfile === "function") window.syncTextoDocxForProfile();
+      if (typeof window.refreshLocalAiNotice === "function") window.refreshLocalAiNotice();
     };
+
+    // 6b) Local Offline IRS AI Assistant (Floating, Draggable, Resizable, RAM-Only Chat)
+    const floatingAiWin = document.getElementById("floatingAiWin");
+    const aiChatThread = document.getElementById("aiChatThread");
+    const aiComposerForm = document.getElementById("aiComposerForm");
+    const aiPromptInput = document.getElementById("aiPromptInput");
+    const aiOfflinePill = document.getElementById("aiOfflinePill");
+    const aiNoticeModal = document.getElementById("aiNoticeModal");
+    const aiNoticeYearPill = document.getElementById("aiNoticeYearPill");
+    const aiResizeHandle = document.getElementById("aiResizeHandle");
+    let aiChatHistory = [];
+    let aiBusy = false;
+    let aiNoticeAcceptedThisSession = false;
+    let aiPendingOpenAfterNotice = false;
+
+    const updateAiYearDisplays = (meta) => {
+      const yr = meta?.tax_year || (state.input && state.input.tax_year) || 2026;
+      const isProv = Boolean(meta?.is_provisional);
+      const isEs = (state.lang || "en").startsWith("es");
+      if (aiOfflinePill) {
+        const offlineTxt = isEs ? "100 % Offline" : "100% Offline";
+        aiOfflinePill.textContent = `${offlineTxt} • IRS ${yr}${isProv ? (isEs ? " (Prov.)" : " (Prov.)") : ""}`;
+      }
+      if (aiNoticeYearPill) {
+        aiNoticeYearPill.textContent = meta?.notice || (
+          isEs
+            ? `Reglas Federales del IRS cargadas: Año Fiscal ${yr}${isProv ? " (Provisional)" : ""}.`
+            : `Loaded IRS Federal Rules: Tax Year ${yr}${isProv ? " (Provisional)" : ""}.`
+        );
+      }
+    };
+
+    const formatAiRichText = (rawText) => {
+      const escaped = escHtml(String(rawText || ""));
+      return escaped
+        .replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>")
+        .replace(/\*([^*]+)\*/g, "<em>$1</em>")
+        .replace(/`([^`]+)`/g, "<code>$1</code>");
+    };
+
+    const scrollAiToBottom = () => {
+      if (aiChatThread) aiChatThread.scrollTop = aiChatThread.scrollHeight;
+    };
+
+    const buildAiChipsHtml = (chips) => {
+      if (!Array.isArray(chips) || !chips.length) return "";
+      const items = chips
+        .slice(0, 4)
+        .map((q) => `<button type="button" class="ai-chip" data-ai-query="${escHtml(q)}">${escHtml(q)}</button>`)
+        .join("");
+      return `<div class="ai-chips-wrap">${items}</div>`;
+    };
+
+    const renderAiWelcome = (suggestions) => {
+      if (!aiChatThread) return;
+      aiChatThread.innerHTML = "";
+      const row = document.createElement("div");
+      row.className = "ai-msg-row is-bot";
+      row.innerHTML = `
+        <div class="ai-bubble ai-bubble-bot">
+          <div class="ai-bot-head">
+            <span class="ai-bot-title">${escHtml(t("toolsAiWelcomeTitle"))}</span>
+          </div>
+          <p class="ai-bot-summary">${escHtml(t("toolsAiWelcomeMsg"))}</p>
+          ${buildAiChipsHtml(suggestions)}
+        </div>
+      `;
+      aiChatThread.appendChild(row);
+      scrollAiToBottom();
+    };
+
+    const appendAiUserBubble = (text) => {
+      if (!aiChatThread) return;
+      const row = document.createElement("div");
+      row.className = "ai-msg-row is-user";
+      row.innerHTML = `<div class="ai-bubble ai-bubble-user">${escHtml(text)}</div>`;
+      aiChatThread.appendChild(row);
+      scrollAiToBottom();
+    };
+
+    const appendAiBotBubble = (res) => {
+      if (!aiChatThread) return;
+      const row = document.createElement("div");
+      row.className = "ai-msg-row is-bot";
+      const bullets = Array.isArray(res.bullets) && res.bullets.length
+        ? `<ul class="ai-bot-bullets">${res.bullets.map((b) => `<li>${formatAiRichText(b)}</li>`).join("")}</ul>`
+        : "";
+      const liveBadge = res.live_diagnostic
+        ? `<span class="ai-live-badge">${escHtml(t("toolsAiLiveBadge"))}</span>`
+        : "";
+      let actionBtnHtml = "";
+      if (res.action && res.action.label) {
+        const aType = res.action.tab ? "tab" : res.action.modal ? "modal" : res.action.tool ? "tool" : "";
+        const aVal = res.action.tab || res.action.modal || res.action.tool || "";
+        if (aType && aVal) {
+          actionBtnHtml = `<button type="button" class="ai-action-btn" data-ai-act-type="${escHtml(aType)}" data-ai-act-val="${escHtml(aVal)}">${escHtml(res.action.label)} →</button>`;
+        }
+      }
+      const relatedHtml = res.related_title && res.related_query
+        ? `<div class="ai-related-row">${escHtml(t("toolsAiRelatedLbl"))} <button type="button" class="ai-related-link" data-ai-query="${escHtml(res.related_query)}">${escHtml(res.related_title)}</button></div>`
+        : "";
+      const sourceHtml = res.source || actionBtnHtml
+        ? `<div class="ai-meta-foot"><span class="ai-source-txt"><strong>${escHtml(t("toolsAiSourceLbl"))}</strong> ${escHtml(res.source || "")}</span>${actionBtnHtml}</div>`
+        : "";
+      row.innerHTML = `
+        <div class="ai-bubble ai-bubble-bot">
+          <div class="ai-bot-head">
+            <span class="ai-bot-title">${escHtml(res.title || t("toolsAiTitle"))}</span>
+            ${liveBadge}
+          </div>
+          <p class="ai-bot-summary">${formatAiRichText(res.summary || "")}</p>
+          ${bullets}
+          ${sourceHtml}
+          ${relatedHtml}
+          ${buildAiChipsHtml(res.followups)}
+        </div>
+      `;
+      aiChatThread.appendChild(row);
+      scrollAiToBottom();
+    };
+
+    const syncAiBootstrap = async (forceWelcomeIfEmpty = false) => {
+      try {
+        const res = await window.pywebview.api.get_assistant_bootstrap(
+          state.activeReturnId || "",
+          state.lang || "en",
+          state.activeTab || "vault"
+        );
+        updateAiYearDisplays(res?.meta);
+        if (forceWelcomeIfEmpty && aiChatHistory.length === 0) {
+          renderAiWelcome(res?.suggestions || []);
+        }
+      } catch (_err) {
+        updateAiYearDisplays(null);
+        if (forceWelcomeIfEmpty && aiChatHistory.length === 0) {
+          renderAiWelcome([]);
+        }
+      }
+    };
+
+    const revealAiWindow = async () => {
+      if (!floatingAiWin) return;
+      floatingAiWin.classList.remove("hidden", "minimized");
+      bringToolToFront(floatingAiWin);
+      clampFloatingToolPosition(floatingAiWin);
+      await syncAiBootstrap(true);
+      aiPromptInput?.focus();
+    };
+
+    const openAiNoticeModal = async (pendingOpen = false) => {
+      aiPendingOpenAfterNotice = pendingOpen;
+      await syncAiBootstrap(false);
+      aiNoticeModal?.classList.remove("hidden");
+    };
+
+    const closeAiNoticeModal = () => {
+      aiPendingOpenAfterNotice = false;
+      aiNoticeModal?.classList.add("hidden");
+    };
+
+    const sendAiQuestion = async (rawQuestion) => {
+      const q = String(rawQuestion || "").trim();
+      if (!q || aiBusy) return;
+      aiBusy = true;
+      if (aiPromptInput) aiPromptInput.value = "";
+      appendAiUserBubble(q);
+
+      const thinkingRow = document.createElement("div");
+      thinkingRow.className = "ai-msg-row is-bot";
+      thinkingRow.innerHTML = `<div class="ai-bubble ai-bubble-bot muted-sm">${escHtml(t("toolsAiThinking"))}</div>`;
+      aiChatThread?.appendChild(thinkingRow);
+      scrollAiToBottom();
+
+      try {
+        const res = await window.pywebview.api.ask_local_assistant(
+          state.activeReturnId || "",
+          q,
+          state.lang || "en",
+          aiChatHistory.slice(-6)
+        );
+        thinkingRow.remove();
+        updateAiYearDisplays(res?.meta);
+        aiChatHistory.push({ role: "user", text: q });
+        aiChatHistory.push({ role: "assistant", topic_id: res?.topic_id || "" });
+        if (aiChatHistory.length > 24) aiChatHistory = aiChatHistory.slice(-24);
+        appendAiBotBubble(res || {});
+      } catch (err) {
+        thinkingRow.remove();
+        appendAiBotBubble({
+          title: t("toolsAiTitle"),
+          summary: String(err?.message || err || "Error"),
+          bullets: [],
+          source: "TaxPrep Local",
+        });
+      } finally {
+        aiBusy = false;
+        aiPromptInput?.focus();
+      }
+    };
+
+    window.refreshLocalAiNotice = () => {
+      if (
+        (floatingAiWin && !floatingAiWin.classList.contains("hidden")) ||
+        (aiNoticeModal && !aiNoticeModal.classList.contains("hidden"))
+      ) {
+        syncAiBootstrap(aiChatHistory.length === 0);
+      }
+    };
+
+    window.openLocalAiAssistant = async () => {
+      if (!floatingAiWin) return;
+      if (!aiNoticeAcceptedThisSession && aiNoticeModal) {
+        await openAiNoticeModal(true);
+        return;
+      }
+      await revealAiWindow();
+    };
+
+    document.getElementById("btnAiNoticeInfo")?.addEventListener("click", () => {
+      openAiNoticeModal(false);
+    });
+    document.getElementById("btnAiNoticeClose")?.addEventListener("click", closeAiNoticeModal);
+    document.getElementById("btnAiNoticeAccept")?.addEventListener("click", async () => {
+      const shouldOpen = aiPendingOpenAfterNotice;
+      aiNoticeAcceptedThisSession = true;
+      aiPendingOpenAfterNotice = false;
+      aiNoticeModal?.classList.add("hidden");
+      if (shouldOpen || (floatingAiWin && floatingAiWin.classList.contains("hidden"))) {
+        await revealAiWindow();
+      } else {
+        aiPromptInput?.focus();
+      }
+    });
+    aiNoticeModal?.addEventListener("click", (e) => {
+      if (e.target.id === "aiNoticeModal") closeAiNoticeModal();
+    });
+
+    makeToolDraggable(floatingAiWin, document.getElementById("floatingAiHeader"));
+
+    if (aiResizeHandle && floatingAiWin) {
+      let resizingAi = false;
+      let sX = 0;
+      let sY = 0;
+      let sW = 0;
+      let sH = 0;
+      aiResizeHandle.addEventListener("pointerdown", (e) => {
+        if (floatingAiWin.classList.contains("minimized")) return;
+        e.preventDefault();
+        e.stopPropagation();
+        bringToolToFront(floatingAiWin);
+        const rect = floatingAiWin.getBoundingClientRect();
+        floatingAiWin.style.left = `${rect.left}px`;
+        floatingAiWin.style.top = `${rect.top}px`;
+        floatingAiWin.style.right = "auto";
+        floatingAiWin.style.bottom = "auto";
+        resizingAi = true;
+        sX = e.clientX;
+        sY = e.clientY;
+        sW = rect.width;
+        sH = rect.height;
+        aiResizeHandle.setPointerCapture?.(e.pointerId);
+      });
+      aiResizeHandle.addEventListener("pointermove", (e) => {
+        if (!resizingAi) return;
+        const maxW = Math.round(window.innerWidth * 0.92);
+        const maxH = Math.round(window.innerHeight * 0.86);
+        const nextW = Math.max(340, Math.min(maxW, Math.round(sW + (e.clientX - sX))));
+        const nextH = Math.max(360, Math.min(maxH, Math.round(sH + (e.clientY - sY))));
+        floatingAiWin.style.width = `${nextW}px`;
+        floatingAiWin.style.height = `${nextH}px`;
+      });
+      const stopAiResize = (e) => {
+        if (!resizingAi) return;
+        resizingAi = false;
+        aiResizeHandle.releasePointerCapture?.(e.pointerId);
+      };
+      aiResizeHandle.addEventListener("pointerup", stopAiResize);
+      aiResizeHandle.addEventListener("pointercancel", stopAiResize);
+    }
+
+    document.getElementById("btnMenuOpenAi")?.addEventListener("click", () => {
+      closeToolsMenu();
+      window.openLocalAiAssistant();
+    });
+    document.getElementById("btnAiMinimize")?.addEventListener("click", () => {
+      floatingAiWin?.classList.toggle("minimized");
+    });
+    document.getElementById("btnAiClose")?.addEventListener("click", () => {
+      floatingAiWin?.classList.add("hidden");
+    });
+    document.getElementById("btnAiClear")?.addEventListener("click", async () => {
+      aiChatHistory = [];
+      await syncAiBootstrap(true);
+      showToast(t("toolsAiClearedMsg"));
+      aiPromptInput?.focus();
+    });
+    aiComposerForm?.addEventListener("submit", (e) => {
+      e.preventDefault();
+      sendAiQuestion(aiPromptInput?.value || "");
+    });
+    aiChatThread?.addEventListener("click", (e) => {
+      const chip = e.target.closest("[data-ai-query]");
+      if (chip) {
+        sendAiQuestion(chip.dataset.aiQuery || "");
+        return;
+      }
+      const actBtn = e.target.closest("[data-ai-act-type]");
+      if (actBtn) {
+        const aType = actBtn.dataset.aiActType;
+        const aVal = actBtn.dataset.aiActVal;
+        if (aType === "tab" && aVal) {
+          switchTab(aVal);
+        } else if (aType === "modal" && aVal === "settings") {
+          openSettingsModal();
+        } else if (aType === "tool" && aVal === "textodocx") {
+          document.getElementById("btnMenuOpenTextoDocx")?.click();
+        }
+      }
+    });
 
     // 7) TextoDocx — Upgraded Structured Document Studio (Per-Profile, Offline ES/EN Hunspell Zigzag, Side-Text Images, Open .docx, Recents, PDF Viewer + Vault)
     const floatingTextoDocxWin = document.getElementById("floatingTextoDocxWin");
@@ -5541,8 +5902,7 @@
     const btnAttachRefPdf = document.getElementById("btnAttachRefPdf");
     if (btnAttachRefPdf) {
       btnAttachRefPdf.onclick = async () => {
-        const hint = document.getElementById("attachHintSelect").value;
-        const res = await window.pywebview.api.pick_and_attach_document(state.activeReturnId, hint, "reference");
+        const res = await window.pywebview.api.pick_and_attach_document(state.activeReturnId, "AUTO", "reference");
         if (!res || res.cancelled) return;
         state.documents = res.documents || [];
         renderVault();

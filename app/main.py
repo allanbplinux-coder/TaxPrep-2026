@@ -40,7 +40,7 @@ from app.config import (
     get_exports_dir,
     get_vault_dir,
 )
-from app.documents.parser import classify_pdf_type_fast, parse_tax_document
+from app.documents.parser import SUPPORTED_DOC_TYPES, classify_pdf_type_fast, parse_tax_document
 from app.documents.vault import (
     _safe_filename,
     delete_vault_file,
@@ -71,6 +71,7 @@ from app.engine.models import (
     VehicleLoanEntry,
     W2Entry,
 )
+from app.assistant import ask_tax_assistant, get_assistant_meta, get_assistant_suggestions
 from app.pdf.filler import FormKind, generate_all_packet_pdf, generate_form_pdf
 from app.pdf.pdf_utils import render_pdf_page_png_and_boxes
 from app.pdf.textodocx_export import (
@@ -863,6 +864,20 @@ class TaxPrepApi:
             delete_vault_file(doc["stored_path"])
         return {"documents": self.db.list_documents(return_id)}
 
+    def update_document_type(self, return_id: str, doc_id: str, doc_type: str) -> dict[str, Any]:
+        """Allow manual re-tagging of an uploaded Vault PDF (e.g., scanned image detected as OTHER)."""
+        self._require_unlocked()
+        doc = self.db.get_document(doc_id)
+        if not doc or doc.get("return_id") != return_id:
+            raise KeyError("Document not found")
+        if doc.get("doc_type") in ("FORM-1040", "TEXTODOCX", "NOTE"):
+            raise ValueError("Generated Vault documents cannot be re-tagged.")
+        clean_type = str(doc_type or "").strip().upper()
+        if clean_type not in SUPPORTED_DOC_TYPES:
+            raise ValueError(f"Unsupported form type: {doc_type}")
+        updated = self.db.update_document_type(doc_id, clean_type)
+        return {"document": updated, "documents": self.db.list_documents(return_id)}
+
     def open_document(self, doc_id: str) -> dict[str, Any]:
         self._require_unlocked()
         doc = self.db.get_document(doc_id)
@@ -1355,6 +1370,58 @@ class TaxPrepApi:
         """Run 100% offline ES/EN spellchecking on a TextoDocx structured document."""
         self._require_unlocked()
         return check_textodocx_spelling(doc_model or {}, lang=(lang or None), ignored_words=ignored_words)
+
+    # --- 100% Offline Local IRS AI Assistant ---
+    def get_assistant_bootstrap(
+        self,
+        return_id: str = "",
+        lang: str = "",
+        active_tab: str = "",
+    ) -> dict[str, Any]:
+        """Return lightweight local assistant metadata, annual IRS notice, and contextual chips."""
+        self._require_unlocked()
+        use_lang = (lang or self.db.get_setting("language", "en") or "en").strip().lower()
+        tax_year = 2026
+        if return_id:
+            rec = self.db.get_return(return_id)
+            if rec:
+                tax_year = int(rec.get("input", {}).get("tax_year", 2026) or 2026)
+        return {
+            "ok": True,
+            "meta": get_assistant_meta(tax_year=tax_year, lang=use_lang),
+            "suggestions": get_assistant_suggestions(tax_year=tax_year, lang=use_lang, active_tab=active_tab),
+        }
+
+    def ask_local_assistant(
+        self,
+        return_id: str = "",
+        question: str = "",
+        lang: str = "",
+        history: Optional[list[dict[str, Any]]] = None,
+    ) -> dict[str, Any]:
+        """Answer an IRS Form 1040, live profile, or TaxPrep Local question strictly offline in RAM."""
+        self._require_unlocked()
+        use_lang = (lang or self.db.get_setting("language", "en") or "en").strip().lower()
+        inp: Optional[TaxReturnInput] = None
+        calc = None
+        vault_docs: Optional[list[dict[str, Any]]] = None
+        tax_year = 2026
+        if return_id:
+            rec = self.db.get_return(return_id)
+            if rec:
+                inp = TaxReturnInput.from_dict(rec["input"])
+                tax_year = int(inp.tax_year or 2026)
+                calc = calculate_return(inp)
+                vault_docs = self.db.list_documents(return_id)
+        return ask_tax_assistant(
+            question,
+            lang=use_lang,
+            tax_year=tax_year,
+            active_input=inp,
+            active_calc=calc,
+            vault_docs=vault_docs,
+            history=history if isinstance(history, list) else None,
+        )
 
     def export_waiver_pdf(
         self,

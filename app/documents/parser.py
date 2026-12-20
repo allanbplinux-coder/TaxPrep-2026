@@ -194,23 +194,22 @@ def classify_pdf_type_fast(path: Path, hint_type: Optional[str] = None) -> str:
         try:
             doc = pdfium.PdfDocument(str(path))
             try:
-                if len(doc) > 0:
-                    p0 = doc[0]
+                max_pages = min(2, len(doc))
+                for p_idx in range(max_pages):
+                    p = doc[p_idx]
                     try:
-                        tp = p0.get_textpage()
+                        tp = p.get_textpage()
                         try:
                             txt = tp.get_text_bounded() or ""
                         finally:
                             tp.close()
                     finally:
-                        p0.close()
-                else:
-                    txt = ""
+                        p.close()
+                    detected = _detect_form_type(txt)
+                    if detected != "OTHER":
+                        return detected
             finally:
                 doc.close()
-            detected = _detect_form_type(txt)
-            if detected != "OTHER":
-                return detected
         except Exception:
             pass
     stem_up = re.sub(r"[^A-Z0-9]+", "", path.stem.upper())

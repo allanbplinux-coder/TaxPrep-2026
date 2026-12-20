@@ -77,7 +77,7 @@
       <div class="brand">
         <img src="logo.png" alt="TaxPrep 1040" class="brand-logo" />
         <div>
-          <div class="brand-title">TaxPrep Local <span id="appVersionBadge" class="brand-ver-badge">v1.3.31</span> <span id="activeTaxYearBadge" class="brand-form-badge">1040</span></div>
+          <div class="brand-title">TaxPrep Local <span id="appVersionBadge" class="brand-ver-badge">v1.3.32</span> <span id="activeTaxYearBadge" class="brand-form-badge">1040</span></div>
           <div class="brand-sub" data-i18n="appSubtitle">100% Local • IRS 1040</div>
         </div>
       </div>
@@ -217,6 +217,7 @@
               <button type="button" id="btnMenuOpenPending" class="tools-dropdown-item" role="menuitem"><span class="tools-menu-icon" aria-hidden="true">✅</span><span data-i18n="toolsMenuPending">Missing Docs Checklist</span></button>
               <div class="tools-menu-sep" role="separator"></div>
               <button type="button" id="btnMenuOpenTextoDocx" class="tools-dropdown-item" role="menuitem"><span class="tools-menu-icon" aria-hidden="true">📄</span><span data-i18n="toolsMenuTextoDocx">TextoDocx (Editor)</span></button>
+              <button type="button" id="btnMenuOpenAi" class="tools-dropdown-item" role="menuitem"><span class="tools-menu-icon" aria-hidden="true">✨</span><span data-i18n="toolsMenuAi">TaxPrep AI Assistant</span></button>
             </div>
           </div>
           <button type="button" id="btnOpenSettings" class="icon-action-btn tip-right" data-tooltip-i18n="tipOpenSettings" aria-label="Application Settings">
@@ -245,32 +246,9 @@
           <div class="section-head">
             <div>
               <h1 data-i18n="vaultTitle">Document Vault & Auto-Extract</h1>
-              <p class="muted" data-i18n="vaultDesc">Attach W-2, 1099-INT, 1099-DIV, 1099-R, 1099-NEC, 1099-MISC, 1099-K, SSA-1099, or 1098-VLI files. Files stay 100% locally in your encrypted/private Windows folder and extracted box fields can be imported with one click.</p>
+              <p class="muted" data-i18n="vaultDesc">Attach your PDF tax forms (W-2, W-2G, 1099-INT/DIV/R/NEC/MISC/K/B/DA/G/SA, SSA-1099, 1098, 1098-E/T/VLI, and 1095-A/B/C): all supported forms are automatically detected when attached, even when selecting multiple files at once. Files stay 100% local and encrypted on your PC for side-by-side viewing.</p>
             </div>
             <div class="btn-row">
-              <select id="attachHintSelect" class="input-ctrl" style="width:155px">
-                <option value="AUTO" data-i18n="autoDetect">Auto-Detect Form</option>
-                <option value="W-2">Form W-2</option>
-                <option value="W-2G">Form W-2G (Gambling)</option>
-                <option value="1099-INT">Form 1099-INT</option>
-                <option value="1099-DIV">Form 1099-DIV</option>
-                <option value="1099-R">Form 1099-R</option>
-                <option value="1099-NEC">Form 1099-NEC</option>
-                <option value="1099-MISC">Form 1099-MISC</option>
-                <option value="1099-K">Form 1099-K</option>
-                <option value="1099-B">Form 1099-B (Stocks/Crypto)</option>
-                <option value="1099-DA">Form 1099-DA (Digital Assets)</option>
-                <option value="1099-G">Form 1099-G (Gov / Unemployment)</option>
-                <option value="1099-SA">Form 1099-SA (HSA / MSA)</option>
-                <option value="SSA-1099">SSA-1099</option>
-                <option value="1098">Form 1098 (Mortgage)</option>
-                <option value="1098-E">Form 1098-E (Student Loan)</option>
-                <option value="1098-T">Form 1098-T (Tuition)</option>
-                <option value="1098-VLI">Form 1098-VLI</option>
-                <option value="1095-A">Form 1095-A (Marketplace)</option>
-                <option value="1095-B">Form 1095-B (Health Coverage)</option>
-                <option value="1095-C">Form 1095-C (Employer Health)</option>
-              </select>
               <button id="btnAttachRefPdf" class="btn-primary tip-right" data-i18n="attachPdfOnlyBtn" data-tooltip-i18n="tipAttachPdfOnly">+ Attach PDF</button>
             </div>
           </div>
@@ -1324,7 +1302,8 @@
           Informational guide based on 2026 IRS draft instructions. Not a substitute for advice from a licensed CPA or tax professional.
         </div>
       </div>
-      <div class="modal-foot">
+      <div class="modal-foot faq-modal-foot">
+        <button type="button" id="btnFaqOpenAi" class="btn-secondary faq-open-ai-btn" data-i18n="faqOpenAiBtn">✨ Ask TaxPrep AI Assistant</button>
         <button id="btnDoneFaq" class="btn-primary" data-i18n="closeBtn">Close</button>
       </div>
     </div>
@@ -1546,7 +1525,7 @@
         <div class="settings-section">
           <div class="card-head-row" style="margin-bottom:6px">
             <h3 style="margin:0" data-i18n="setVersionHead">Application Version &amp; Updates</h3>
-            <span id="settingsAppVersionPill" class="pill parsed mono">v1.3.31</span>
+            <span id="settingsAppVersionPill" class="pill parsed mono">v1.3.32</span>
           </div>
           <div class="settings-version-meta">
             <strong data-i18n="setReleaseDateLbl">Update Date:</strong>
@@ -1846,6 +1825,52 @@
       <div class="pending-footer">
         <button type="button" id="btnPendingClear" class="btn-secondary pending-foot-btn">🗑️ <span data-i18n="toolsNotesClearBtn">Clear</span></button>
         <button type="button" id="btnPendingCopy" class="btn-primary pending-foot-btn pending-copy-btn" data-i18n="toolsPendingCopyBtn">📋 Copy Missing List</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Floating Non-Blocking Local IRS AI Assistant Window (100% Offline, RAM-Only Chat) -->
+  <div id="floatingAiWin" class="floating-tool-win floating-ai-win hidden" role="dialog" aria-label="TaxPrep AI Assistant">
+    <div id="floatingAiHeader" class="floating-tool-head ai-win-head">
+      <div class="ai-head-left">
+        <span class="floating-tool-title" data-i18n="toolsAiTitle">✨ TaxPrep AI</span>
+        <span id="aiOfflinePill" class="ai-offline-pill" data-i18n="toolsAiOfflinePill">100% Offline • IRS 2026</span>
+      </div>
+      <div class="floating-tool-win-btns">
+        <button type="button" id="btnAiNoticeInfo" class="btn-ghost-sm" data-title-i18n="toolsAiInfoTip" title="Important notice & scope" aria-label="Important notice">ⓘ</button>
+        <button type="button" id="btnAiClear" class="btn-ghost-sm" data-title-i18n="toolsAiClearTip" title="Clear conversation" aria-label="Clear conversation">🗑️</button>
+        <button type="button" id="btnAiMinimize" class="btn-ghost-sm" data-title-i18n="tipMinimize" title="Minimize" aria-label="Minimize">―</button>
+        <button type="button" id="btnAiClose" class="btn-ghost-sm" data-title-i18n="tipClose" title="Close" aria-label="Close">✕</button>
+      </div>
+    </div>
+    <div class="floating-tool-body ai-win-body">
+      <div id="aiChatThread" class="ai-chat-thread" aria-live="polite"></div>
+      <form id="aiComposerForm" class="ai-composer" autocomplete="off">
+        <input type="text" id="aiPromptInput" class="input-ctrl ai-prompt-input" data-i18n-placeholder="toolsAiPlaceholder" placeholder="Ask about IRS 1040, your refund, SALT, EIC, W-2..." />
+        <button type="submit" id="btnAiSend" class="btn-primary ai-send-btn" data-i18n="toolsAiSendBtn">Send</button>
+      </form>
+    </div>
+    <div id="aiResizeHandle" class="notes-resize-handle" aria-hidden="true"></div>
+  </div>
+
+  <!-- Modal: Local AI Assistant Important Notice (Shown once per session on first open, or via ⓘ) -->
+  <div id="aiNoticeModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="aiNoticeTitle" style="z-index:950">
+    <div class="modal" style="width:520px">
+      <div class="modal-head">
+        <h2 id="aiNoticeTitle" style="margin:0" data-i18n="aiNoticeTitle">✨ Before Using TaxPrep AI Assistant</h2>
+        <button type="button" id="btnAiNoticeClose" class="btn-ghost-sm" data-title-i18n="tipClose" title="Close" aria-label="Close">✕</button>
+      </div>
+      <div class="modal-body">
+        <div id="aiNoticeYearPill" class="ai-notice-year-bar"></div>
+        <ul class="ai-notice-list">
+          <li data-i18n="aiNoticePointScope"><strong>U.S. Federal Tax Scope Only:</strong> Answers are strictly limited to IRS Federal Form 1040, TaxPrep Local forms/schedules (including Schedule A SALT), and app usage. It will not answer non-tax topics or separate state income tax returns.</li>
+          <li data-i18n="aiNoticePointApprox"><strong>Close Informational Guidance (Not Exact Legal/CPA Advice):</strong> Because it runs 100% offline from a compact local IRS knowledge base, answers may be close or general to your specific question and never replace a licensed CPA or tax attorney.</li>
+          <li data-i18n="aiNoticePointAnnual"><strong>Annual IRS Changes:</strong> Federal tax laws, income limits, and deduction amounts change every year — always corroborate figures against current official IRS publications before filing.</li>
+          <li data-i18n="aiNoticePointPrivacy"><strong>100% Offline &amp; RAM-Only Privacy:</strong> Runs locally with zero internet access, never displays or stores your SSN or bank numbers, and clears the chat when you clear or close the app.</li>
+        </ul>
+      </div>
+      <div class="modal-foot">
+        <button type="button" id="btnAiNoticeAccept" class="btn-primary" data-i18n="aiNoticeAcceptBtn">Got it, continue</button>
       </div>
     </div>
   </div>

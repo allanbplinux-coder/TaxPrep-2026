@@ -157,8 +157,8 @@ def test_api_multi_year_bootstrap_and_create_return(tmp_path: Path, monkeypatch)
     api = TaxPrepApi(db=db)
 
     boot = api.bootstrap()
-    assert boot["app_version"] == "1.3.31"
-    assert boot["app_release_date"] == "2026-12-18"
+    assert boot["app_version"] == "1.3.32"
+    assert boot["app_release_date"] == "2026-12-20"
     assert boot["store_url"] == "https://apps.microsoft.com/detail/9P1TG0PH7JL8"
     assert boot["app_release_notes_en"]
     assert boot["app_release_notes_es"]
@@ -437,8 +437,11 @@ def test_reference_pdf_attach_and_floating_preview_api(tmp_path: Path, monkeypat
     assert 'https://www.irs.gov/identity-theft-fraud-scams/get-an-identity-protection-pin' in html
     assert 'btn-card-view-pdf' in html
     assert 'Documents (W-2 / 1099)' not in html
+    app_js = (UI_DIR / "app.js").read_text(encoding="utf-8")
+    from app.documents.parser import SUPPORTED_DOC_TYPES
     for opt_val in ("W-2G", "1099-DA", "1099-G", "1099-SA", "1098-E", "1098-T"):
-        assert f'value="{opt_val}"' in html
+        assert opt_val in SUPPORTED_DOC_TYPES
+        assert f'"{opt_val}"' in app_js
     for flt in ("1099-B,1099-DA", "1099-G,W-2G", "1098-E,1099-SA", "1098-T", "W-2G,1099-G"):
         assert f'data-pdf-filter="{flt}"' in html
     assert 'id="vaultOutputBar"' not in html
@@ -1059,4 +1062,225 @@ def test_textodocx_integrated_upgrades_and_ui_guards(tmp_path: Path, monkeypatch
 
     # Confirm Ver PDF viewer modal is wired cleanly
     assert "openTdxPdfViewerByPath" in app_js and "openTdxPdfViewerDialog" in app_js
+    db.close()
+
+
+def test_local_irs_ai_assistant_rag_live_diagnostics_and_ui(tmp_path: Path, monkeypatch):
+    """Verify 100% offline IRS AI Assistant: FTS5 RAG, typos, follow-ups, live RAM diagnostics, zero-SSN guard, lock guard, and UI wiring."""
+    import pytest
+    from app.assistant import reset_assistant_index
+
+    reset_assistant_index()
+    monkeypatch.setenv("TAXPREP_DATA_DIR", str(tmp_path / "appdata_ai"))
+    db = TaxDatabase(tmp_path / "appdata_ai" / "taxprep.db")
+    api = TaxPrepApi(db=db)
+    boot = api.bootstrap()
+    rid = boot["active"]["return"]["id"]
+
+    # Populate a realistic profile with sensitive PII (SSN + direct deposit) that must NEVER leak
+    inp = boot["active"]["return"]["input"]
+    inp["profile_name"] = "Maria 2026"
+    inp["taxpayer"]["first_name"] = "Maria"
+    inp["taxpayer"]["last_name"] = "Ramos"
+    inp["taxpayer"]["ssn"] = "123-45-6789"
+    inp["routing_number"] = "021000021"
+    inp["account_number"] = "9988776655"
+    inp["account_type"] = "checking"
+    inp["w2s"] = [
+        {
+            "employer_name": "Ocean Bistro LLC",
+            "employer_ein": "12-3456789",
+            "wages_box1": 52000.0,
+            "fed_withheld_box2": 6200.0,
+            "qualified_tips_tp": 7500.0,
+            "qualified_overtime_tt": 3000.0,
+        }
+    ]
+    api.save_and_calculate(rid, inp)
+
+    # 1. Bootstrap metadata includes annual IRS update warning & contextual chips
+    meta_es = api.get_assistant_bootstrap(rid, "es", "sch1_1a")
+    assert meta_es["ok"] is True
+    assert "2026" in meta_es["meta"]["notice"]
+    assert "cambian cada año" in meta_es["meta"]["notice"].lower()
+    assert len(meta_es["suggestions"]) >= 3
+
+    meta_en = api.get_assistant_bootstrap(rid, "en", "deductions")
+    assert "change every year" in meta_en["meta"]["notice"].lower()
+
+    # 2. Bilingual official IRS rules retrieval (reads exact amounts from rules_2026.json)
+    r_salt = api.ask_local_assistant(rid, "¿Cuál es el límite SALT en 2026?", "es")
+    assert r_salt["topic_id"] == "sch_a_salt"
+    assert "$40,400" in r_salt["summary"]
+    assert "Schedule A" in r_salt["source"]
+
+    # 2b. Everyday phrasing ("como se cuando mi hijo deja de ser dependiente?" & two mortgages)
+    r_dep = api.ask_local_assistant(rid, "como se cuando mi hijo deja de ser dependiente?", "es")
+    assert r_dep["topic_id"] == "dependents_rules"
+    assert r_dep["live_diagnostic"] is False
+    assert "<19" in " ".join(r_dep["bullets"]) and "<24" in " ".join(r_dep["bullets"])
+
+    r_mort = api.ask_local_assistant(rid, "tengo 2 hipotecas, puedo poner ambos intereses hipotecarios en la forma 1040?", "es")
+    assert r_mort["topic_id"] == "sch_a_mortgage"
+    assert "dos viviendas" in " ".join(r_mort["bullets"]).lower()
+
+    # 2c. Real-world legal & state-bridge questions (12 new topics, zero false positives)
+    real_cases = [
+        ("hasta que edad se considera una persona menor de edad?", "es", "legal_ages_minor_vs_irs"),
+        ("me divorcie y tenemos custodia compartida, quien reclama al niño?", "es", "marriage_divorce_custody"),
+        ("vivo en Texas y quiero declarar MFS, aplica propiedad ganancial?", "es", "community_property_states"),
+        ("soy empleado W-2 o contratista 1099 segun la ley?", "es", "flsa_w2_vs_1099_classification"),
+        ("tengo visa F1 y no tengo green card, lleno 1040 o 1040-NR?", "es", "residency_immigration_1040_vs_1040nr"),
+        ("si vendo mi casa principal tengo que pagar impuestos federales?", "es", "home_sale_gifts_inheritance"),
+        ("si recibo dinero por Zelle o Venmo pago impuestos?", "es", "zelle_venmo_cashapp_1099k_crypto"),
+        ("mi esposo fallecio este año, como se llena su declaracion final?", "es", "penalties_abate_audits_deceased"),
+        ("trabajo desde casa con W-2, puedo deducir oficina en casa?", "es", "home_office_deduction"),
+        ("puedo hacer un retiro de emergencia de mi 401k sin penalidad del 10%?", "es", "early_401k_ira_emergency_withdrawals"),
+        ("las becas universitarias y Pell Grant pagan impuestos?", "es", "scholarships_grants_529"),
+        ("trabaje en dos estados distintos este año, cuantos Form 1040 lleno?", "es", "working_two_states_federal_impact"),
+    ]
+    for q_txt, q_lang, exp_topic in real_cases:
+        res_q = api.ask_local_assistant(rid, q_txt, q_lang)
+        assert res_q["topic_id"] == exp_topic, f"Query '{q_txt}' expected {exp_topic}, got {res_q['topic_id']}"
+        assert res_q["live_diagnostic"] is False
+        assert res_q["source"]
+
+    # 3. Typo tolerance ("propnas" -> tips) + follow-up context ("¿y en mi caso?")
+    r_tips = api.ask_local_assistant(rid, "cuanto es el limite de propnas?", "es")
+    assert r_tips["topic_id"] == "sch1a_tips"
+    assert "$25,000" in r_tips["summary"]
+
+    hist = [
+        {"role": "user", "text": "cuanto es el limite de propnas?"},
+        {"role": "assistant", "topic_id": r_tips["topic_id"]},
+    ]
+    r_follow = api.ask_local_assistant(rid, "¿y en mi caso?", "es", history=hist)
+    assert r_follow["live_diagnostic"] is True
+    assert "$7,500.00" in " ".join(r_follow["bullets"])
+    assert "$3,000.00" in " ".join(r_follow["bullets"])
+
+    # 4. Live refund summary + all diagnostic branches + strict zero-PII leakage check
+    for q, lang in (
+        ("Explain my refund in this profile", "en"),
+        ("Compare my Standard vs. Schedule A deduction", "en"),
+        ("Why didn't I qualify for EIC?", "en"),
+        ("Explain my CTC / ACTC in this profile", "en"),
+        ("Check my Form 8962 / 1095-A status in this profile", "en"),
+        ("Check my Schedule C / SE tax in this profile", "en"),
+        ("¿Qué debo revisar antes de exportar?", "es"),
+    ):
+        ans = api.ask_local_assistant(rid, q, lang)
+        assert ans["live_diagnostic"] is True
+        blob = f"{ans['title']} {ans['summary']} {' '.join(ans['bullets'])} {ans['source']}"
+        assert "123-45-6789" not in blob
+        assert "021000021" not in blob
+        assert "9988776655" not in blob
+
+    # 5. State income tax return out-of-scope guard (zero hallucination)
+    r_state = api.ask_local_assistant(rid, "How do I file my California state tax return?", "en")
+    assert r_state["topic_id"] == "out_of_scope"
+    assert "SALT" in r_state["summary"]
+
+    # 5b. 3-level smart recovery: (1) conjugated Spanish verb stem recovery, (2) ambiguous clarify chips, (3) completely vague rephrasing guide
+    r_stem = api.ask_local_assistant(rid, "oye estoy divorciandome este mes que pasa?", "es")
+    assert r_stem["topic_id"] == "marriage_divorce_custody"
+
+    r_ambig = api.ask_local_assistant(rid, "puedo meter cosas generales de impuestos sin explicar?", "es")
+    assert r_ambig["topic_id"] in ("clarify", "no_match")
+    assert len(r_ambig["followups"]) >= 1
+    # Clicking any suggested rephrased chip must resolve cleanly to a real answer (not no_match)
+    r_chip_follow = api.ask_local_assistant(rid, r_ambig["followups"][0], "es")
+    assert r_chip_follow["topic_id"] not in ("no_match", "clarify")
+
+    r_vague = api.ask_local_assistant(rid, "banana pizza astronauta", "es")
+    assert r_vague["topic_id"] == "no_match"
+    assert len(r_vague["bullets"]) >= 2
+    assert len(r_vague["followups"]) >= 3
+
+    # 6. Auth lock guard protects assistant endpoints when locked
+    api.configure_auth("tester", "Secret1234!")
+    api.lock_session()
+    with pytest.raises(PermissionError):
+        api.ask_local_assistant(rid, "Explain standard deduction", "en")
+
+    # 7. UI wiring checks (Tools menu item, FAQ shortcut button, floating chat window, no extra topbar button)
+    html = (UI_DIR / "index.html").read_text(encoding="utf-8")
+    app_js = (UI_DIR / "app.js").read_text(encoding="utf-8")
+    for req_id in (
+        "btnMenuOpenAi",
+        "btnFaqOpenAi",
+        "floatingAiWin",
+        "floatingAiHeader",
+        "aiOfflinePill",
+        "btnAiNoticeInfo",
+        "aiNoticeModal",
+        "aiNoticeYearPill",
+        "btnAiNoticeAccept",
+        "btnAiNoticeClose",
+        "aiChatThread",
+        "aiComposerForm",
+        "aiPromptInput",
+        "btnAiSend",
+        "btnAiClear",
+        "btnAiMinimize",
+        "btnAiClose",
+        "aiResizeHandle",
+    ):
+        assert f'id="{req_id}"' in html, f"Missing AI assistant element #{req_id}"
+    assert 'id="aiYearNoticeBanner"' not in html
+
+    faq_start = html.index('id="faqModal"')
+    faq_end = html.index('id="waiverModal"', faq_start)
+    assert 'id="btnFaqOpenAi"' in html[faq_start:faq_end]
+    assert "openLocalAiAssistant" in app_js
+    assert "closeFaq();" in app_js
+    assert "window.pywebview.api.ask_local_assistant" in app_js
+    assert "window.pywebview.api.get_assistant_bootstrap" in app_js
+
+    db.close()
+
+
+def test_vault_auto_detect_cover_page_and_other_retag(tmp_path: Path, monkeypatch):
+    """Verify Vault dropdown removed, 2-page cover-letter auto-detection, and inline OTHER re-tagging."""
+    import pytest
+    from reportlab.pdfgen import canvas as rl_canvas
+
+    monkeypatch.setenv("TAXPREP_DATA_DIR", str(tmp_path / "appdata_v"))
+    db = TaxDatabase(tmp_path / "appdata_v" / "taxprep.db")
+    api = TaxPrepApi(db=db)
+    boot = api.bootstrap()
+    rid = boot["active"]["return"]["id"]
+
+    # 1. Two-page PDF: Page 1 generic cover letter, Page 2 real Form 1098 -> auto-detected as 1098!
+    cover_pdf = tmp_path / "bank_statement_2026.pdf"
+    c = rl_canvas.Canvas(str(cover_pdf), pagesize=(612, 792))
+    c.drawString(72, 720, "Dear Customer, enclosed please find your annual tax statement.")
+    c.showPage()
+    c.drawString(72, 720, "Form 1098 Mortgage Interest Statement 2026")
+    c.drawString(72, 700, "Box 1 Mortgage interest received: $14,250.00")
+    c.save()
+
+    att_cover = api.attach_document_from_path(rid, str(cover_pdf), hint_type="AUTO", mode="reference")
+    assert att_cover["document"]["doc_type"] == "1098"
+
+    # 2. Generic scanned PDF with no recognizable form text -> OTHER, then user re-tags cleanly to W-2
+    generic_pdf = make_text_pdf(tmp_path / "scan_001.pdf", "Scanned receipt page without IRS header")
+    att_other = api.attach_document_from_path(rid, str(generic_pdf), hint_type="AUTO", mode="reference")
+    doc_id = att_other["document"]["id"]
+    assert att_other["document"]["doc_type"] == "OTHER"
+
+    retagged = api.update_document_type(rid, doc_id, "W-2")
+    assert retagged["document"]["doc_type"] == "W-2"
+    assert any(d["id"] == doc_id and d["doc_type"] == "W-2" for d in retagged["documents"])
+
+    with pytest.raises(ValueError):
+        api.update_document_type(rid, doc_id, "INVALID_TYPE")
+
+    # 3. UI verification: #attachHintSelect removed, auto-detect default, and inline re-tag wired
+    html = (UI_DIR / "index.html").read_text(encoding="utf-8")
+    app_js = (UI_DIR / "app.js").read_text(encoding="utf-8")
+    assert 'id="attachHintSelect"' not in html
+    assert "attachHintSelect" not in app_js
+    assert "vault-retag-sel" in app_js
+    assert "update_document_type" in app_js
     db.close()
