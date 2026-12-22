@@ -157,8 +157,8 @@ def test_api_multi_year_bootstrap_and_create_return(tmp_path: Path, monkeypatch)
     api = TaxPrepApi(db=db)
 
     boot = api.bootstrap()
-    assert boot["app_version"] == "1.3.33"
-    assert boot["app_release_date"] == "2026-12-20"
+    assert boot["app_version"] == "1.3.34"
+    assert boot["app_release_date"] == "2026-12-21"
     assert boot["store_url"] == "https://apps.microsoft.com/detail/9P1TG0PH7JL8"
     assert boot["app_release_notes_en"]
     assert boot["app_release_notes_es"]
@@ -1193,9 +1193,11 @@ def test_local_irs_ai_assistant_rag_live_diagnostics_and_ui(tmp_path: Path, monk
     assert r_chip_follow["topic_id"] not in ("no_match", "clarify")
 
     r_vague = api.ask_local_assistant(rid, "banana pizza astronauta", "es")
-    assert r_vague["topic_id"] == "no_match"
+    assert r_vague["topic_id"] in ("off_topic", "no_match")
     assert len(r_vague["bullets"]) >= 2
     assert len(r_vague["followups"]) >= 3
+    r_nonsense = api.ask_local_assistant(rid, "xyzzy qwerty blorp", "es")
+    assert r_nonsense["topic_id"] == "no_match"
 
     # 6. Auth lock guard protects assistant endpoints when locked
     api.configure_auth("tester", "Secret1234!")
@@ -1293,4 +1295,184 @@ def test_vault_auto_detect_cover_page_and_other_retag(tmp_path: Path, monkeypatc
     assert "syncValPrivacyMask" in app_js
     assert "localizeIrsDate" in app_js
     assert 'value="0.725"' in html
+    db.close()
+
+
+def test_local_ai_what_if_memory_personalization_and_synthesis(tmp_path: Path, monkeypatch):
+    """Verify RAM what-if simulations (zero DB mutation, zero SSN leak), multi-turn memory, profile notes & synthesis."""
+    monkeypatch.setenv("TAXPREP_DATA_DIR", str(tmp_path / "appdata_ai_v2"))
+    db = TaxDatabase(tmp_path / "appdata_ai_v2" / "taxprep.db")
+    api = TaxPrepApi(db=db)
+    boot = api.bootstrap()
+    rid = boot["active"]["return"]["id"]
+
+    # 0. Smart empty-income guard: simulating IRA / mortgage / +$5,000 / child on a $0 profile guides user to Income & Forms
+    empty_ira = api.ask_local_assistant(rid, "¿Cuánto ahorro si aporto $3,000 a una IRA tradicional?", lang="es")
+    assert empty_ira.get("needs_income") is True
+    assert empty_ira["action"]["tab"] == "income"
+    assert "Ingresos y Formularios" in empty_ira["summary"]
+    empty_delta = api.ask_local_assistant(rid, "¿Qué pasa si gano $5,000 más?", lang="es")
+    assert empty_delta.get("needs_income") is True
+    # Standalone full-salary projection STILL works even on a $0 profile!
+    standalone = api.ask_local_assistant(rid, "¿Cuánto impuesto pago si gano $65,000 siendo Soltero?", lang="es")
+    assert standalone["is_simulation"] is True and standalone["topic_id"] == "sim_wages"
+
+    # Seed realistic Single 2026 taxpayer with $55,000 W-2 wages, $6,000 withholding, and a secret SSN
+    payload = dict(boot["active"]["return"]["input"])
+    payload["filing_status"] = "single"
+    payload["taxpayer"]["first_name"] = "Carlos"
+    payload["taxpayer"]["ssn"] = "987-65-4321"
+    payload["w2s"] = [
+        {
+            "id": "w2_sim_base",
+            "owner": "taxpayer",
+            "employer_name": "Acme Corp",
+            "wages_box1": 55000.0,
+            "fed_withheld_box2": 6000.0,
+        }
+    ]
+    saved = api.save_and_calculate(rid, payload)
+    base_agi = saved["active"]["calc_1040"]["line_11b_agi"]
+    assert base_agi == 55000.0
+
+    # 1. RAM What-If Simulations
+    sim_wages = api.ask_local_assistant(rid, "¿Qué pasa si gano $5,000 más?", lang="es")
+    assert sim_wages["is_simulation"] is True
+    assert sim_wages["topic_id"] == "sim_wages"
+    assert "$60,000.00" in " ".join(sim_wages["bullets"])
+    assert "987-65-4321" not in (sim_wages["summary"] + " ".join(sim_wages["bullets"]))
+
+    sim_ira = api.ask_local_assistant(rid, "¿Cuánto ahorro si aporto $3,000 a una IRA tradicional?", lang="es")
+    assert sim_ira["is_simulation"] is True and sim_ira["topic_id"] == "sim_ira"
+    assert "Beneficio neto estimado" in sim_ira["summary"]
+
+    sim_kid = api.ask_local_assistant(rid, "¿Y si agrego 1 hijo?", lang="es")
+    assert sim_kid["is_simulation"] is True and sim_kid["topic_id"] == "sim_dependent"
+    assert "Beneficio neto estimado" in sim_kid["summary"]
+
+    sim_1099 = api.ask_local_assistant(rid, "What if I add $10,000 in 1099-NEC income?", lang="en")
+    assert sim_1099["is_simulation"] is True and sim_1099["topic_id"] == "sim_se_1099"
+    assert "Self-Employment Breakdown" in " ".join(sim_1099["bullets"])
+
+    sim_fs = api.ask_local_assistant(rid, "¿Qué pasa si cambio a Casado en Conjunto (MFJ)?", lang="es")
+    assert sim_fs["is_simulation"] is True and sim_fs["topic_id"] == "sim_filing_status"
+    assert "Beneficio neto estimado" in sim_fs["summary"]
+
+    sim_charity = api.ask_local_assistant(rid, "¿Qué pasa si dono $1,000 a caridad?", lang="es")
+    assert sim_charity["is_simulation"] is True and sim_charity["topic_id"] == "sim_charity"
+    assert "Beneficio neto estimado" in sim_charity["summary"]
+
+    sim_mort = api.ask_local_assistant(rid, "¿Qué pasa si agrego $18,000 de hipoteca?", lang="es")
+    assert sim_mort["is_simulation"] is True and sim_mort["topic_id"] == "sim_mortgage"
+    assert "Schedule A" in " ".join(sim_mort["bullets"])
+
+    # Verify ZERO DB mutation after all 7 simulations!
+    after_rec = db.get_return(rid)
+    assert len(after_rec["input"]["w2s"]) == 1
+    assert after_rec["input"]["w2s"][0]["wages_box1"] == 55000.0
+    assert after_rec["input"]["filing_status"] == "single"
+    assert len(after_rec["input"]["dependents"]) == 0
+    assert after_rec["input"]["sch1_trad_ira_contrib_taxpayer"] == 0.0
+
+    # 2. Multi-Turn Conversational Memory
+    salt_q = api.ask_local_assistant(rid, "¿Cuál es el límite SALT en 2026?", lang="es")
+    assert salt_q["topic_id"] == "sch_a_salt"
+    hist = [{"role": "user", "text": "¿Cuál es el límite SALT en 2026?"}, {"role": "assistant", "topic_id": salt_q["topic_id"]}]
+
+    salt_mfs = api.ask_local_assistant(rid, "¿y si soy casado por separado?", lang="es", history=hist)
+    assert salt_mfs["topic_id"] == "sch_a_salt"
+    assert "$20,200" in salt_mfs["summary"]
+
+    salt_where = api.ask_local_assistant(rid, "¿dónde lo pongo?", lang="es", history=hist)
+    assert salt_where["topic_id"] == "sch_a_salt"
+    assert salt_where["action"] is not None
+
+    salt_me = api.ask_local_assistant(rid, "¿y en mi caso?", lang="es", history=hist)
+    assert salt_me["live_diagnostic"] is True
+
+    # 3. Profile-Aware Personalization + Contextual Simulation Chip
+    std_q = api.ask_local_assistant(rid, "¿Cuál es la deducción estándar en 2026?", lang="es")
+    assert std_q["topic_id"] == "std_deduction"
+    assert std_q.get("profile_note") and "$16,100" in std_q["profile_note"]
+    assert any("Qué pasa si" in f for f in std_q.get("followups", []))
+
+    # 4. Compound 2-Topic Synthesis
+    comp_q = api.ask_local_assistant(rid, "¿Puedo reclamar el Crédito por Hijos y también EIC?", lang="es")
+    assert comp_q.get("is_compound") is True
+    assert "compatibles" in comp_q["summary"].lower()
+
+    # 5. Natural greetings, curiosity ("¿cómo me ayudas a llenar la 1040?"), thanks, and non-tax off-topic guard
+    greet = api.ask_local_assistant(rid, "Hola, ¿cómo estás?", lang="es")
+    assert greet["topic_id"] == "welcome"
+    assert "Form 1040" in greet["summary"]
+
+    how_help = api.ask_local_assistant(rid, "¿Cómo me puedes ayudar a llenar la 1040?", lang="es")
+    assert how_help["topic_id"] == "welcome"
+    assert how_help["action"] and how_help["action"]["modal"] == "guide"
+
+    thanks = api.ask_local_assistant(rid, "Muchas gracias", lang="es")
+    assert thanks["topic_id"] == "welcome"
+
+    joke = api.ask_local_assistant(rid, "Cuéntame un chiste", lang="es")
+    assert joke["topic_id"] == "off_topic"
+    assert "fuera del tema de impuestos" in joke["summary"].lower()
+
+    weather = api.ask_local_assistant(rid, "What is the weather forecast today?", lang="en")
+    assert weather["topic_id"] == "off_topic"
+    assert "outside federal taxes" in weather["summary"].lower()
+
+    # 5b. "¿Cómo uso la aplicación?" and bilingual TaxPrep & IRS Glossary
+    use_app = api.ask_local_assistant(rid, "¿Cómo uso la aplicación?", lang="es")
+    assert use_app["topic_id"] == "welcome"
+    assert use_app["action"] and use_app["action"]["modal"] == "guide"
+    assert len(use_app["bullets"]) >= 6
+
+    glossary_cases = [
+        ("¿Qué es un titular?", "es", "glossary_titular"),
+        ("¿Qué es el EIN del empleador?", "es", "glossary_ein"),
+        ("¿Qué es el PMI?", "es", "glossary_pmi_mip"),
+        ("PMI", "es", "glossary_pmi_mip"),
+        ("¿Qué es la W-2?", "es", "glossary_form_w2"),
+        ("¿Qué es la 1095-A?", "es", "glossary_form_1095a"),
+        ("What is AGI?", "en", "glossary_agi_magi"),
+        ("¿Qué es el escrow?", "es", "glossary_escrow_property_tax"),
+        ("¿Qué es un wash sale?", "es", "glossary_cost_basis_wash_sale"),
+        ("What is a VIN?", "en", "glossary_vin"),
+    ]
+    for gq, glang, expected_gid in glossary_cases:
+        gres = api.ask_local_assistant(rid, gq, lang=glang)
+        assert gres.get("is_glossary") is True, f"Expected glossary hit for {gq!r}, got {gres.get('topic_id')}"
+        assert gres["topic_id"] == expected_gid, f"For {gq!r}: expected {expected_gid}, got {gres.get('topic_id')}"
+
+    # 5c. Digital signature vs. wet ink paper mail vs. e-file IRS rules
+    for sig_q, sig_lang in (
+        ("¿Debo firmar el Form 1040 en la aplicación o a mano?", "es"),
+        ("Si lo firmo en la aplicación, ¿el IRS lo acepta o qué sucede?", "es"),
+        ("Does the IRS accept a digital signature on paper Form 1040?", "en"),
+    ):
+        sres = api.ask_local_assistant(rid, sig_q, lang=sig_lang)
+        assert sres["topic_id"] == "digital_signature_irs_rules", f"For {sig_q!r}: got {sres.get('topic_id')}"
+        assert ("tinta" in sres["summary"].lower()) or ("wet ink" in sres["summary"].lower())
+
+    # 6. UI / CSS / i18n checks for fast typing, copy button, simulation/glossary badges, sidebar AI button & guide in Settings
+    html = (UI_DIR / "index.html").read_text(encoding="utf-8")
+    app_js = (UI_DIR / "app.js").read_text(encoding="utf-8")
+    styles_css = (UI_DIR / "styles.css").read_text(encoding="utf-8")
+    i18n_js = (UI_DIR / "i18n.js").read_text(encoding="utf-8")
+    sf_start = html.index('class="sidebar-footer"')
+    sf_end = html.index("</aside>", sf_start)
+    assert 'id="btnSidebarOpenAi"' in html[sf_start:sf_end]
+    assert 'id="btnOpenGuide"' not in html[sf_start:sf_end]
+    faq_start = html.index('id="faqModal"')
+    faq_end = html.index('id="waiverModal"', faq_start)
+    assert 'id="btnOpenGuide"' in html[faq_start:faq_end]
+    assert 'id="btnFaqOpenAi"' in html[faq_start:faq_end]
+    assert "btnSidebarOpenAi" in app_js
+    assert "finishActiveAiTyping" in app_js
+    assert "ai-typing-cursor" in app_js and ".ai-typing-cursor" in styles_css
+    assert "ai-sim-badge" in app_js and ".ai-sim-badge" in styles_css
+    assert "ai-glossary-badge" in app_js and ".ai-glossary-badge" in styles_css
+    assert "ai-profile-note" in app_js and ".ai-profile-note" in styles_css
+    assert "ai-copy-btn" in app_js and ".ai-copy-btn" in styles_css
+    assert "toolsAiSimBadge" in i18n_js and "toolsAiGlossaryBadge" in i18n_js and "toolsAiCopyBtn" in i18n_js
     db.close()

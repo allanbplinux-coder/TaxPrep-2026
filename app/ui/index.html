@@ -77,7 +77,7 @@
       <div class="brand">
         <img src="logo.png" alt="TaxPrep 1040" class="brand-logo" />
         <div>
-          <div class="brand-title">TaxPrep Local <span id="appVersionBadge" class="brand-ver-badge">v1.3.33</span> <span id="activeTaxYearBadge" class="brand-form-badge">1040</span></div>
+          <div class="brand-title">TaxPrep Local <span id="appVersionBadge" class="brand-ver-badge">v1.3.34</span> <span id="activeTaxYearBadge" class="brand-form-badge">1040</span></div>
           <div class="brand-sub" data-i18n="appSubtitle">100% Local • IRS 1040</div>
         </div>
       </div>
@@ -136,10 +136,7 @@
 
       <div class="sidebar-footer">
         <div class="sidebar-help-stack">
-          <button id="btnOpenGuide" class="sidebar-help-btn">
-            <span>📖</span>
-            <span data-i18n="btnGuideLabel">How to Use Step-by-Step</span>
-          </button>
+          <button type="button" id="btnSidebarOpenAi" class="sidebar-help-btn" data-i18n="faqOpenAiBtn">✨ Ask TaxPrep AI Assistant</button>
         </div>
         <div class="offline-pill">
           <span class="dot-green"></span>
@@ -1045,17 +1042,15 @@
             </div>
 
             <div class="card export-hero export-portal-card">
-              <div class="card-head-row" style="margin-bottom:8px">
-                <div>
-                  <h2 style="margin:0" data-i18n="irsPortalHead">Official IRS Filing, Free File &amp; IP PIN Links (irs.gov)</h2>
-                  <p class="muted-sm" data-i18n="irsPortalDesc">After reviewing your Form 1040, go straight to IRS Free File to submit electronically for free, request an IP PIN, or view official Form 1040 instructions:</p>
-                </div>
-                <div class="btn-row">
-                  <button type="button" class="btn-primary irs-freefile-open-btn" data-i18n="openFreeFileBtn">🚀 Open IRS Free File (E-File Free)</button>
-                  <button type="button" class="btn-secondary irs-ippin-open-btn" data-i18n="openIpPinBtn">🔐 Get / View IP PIN</button>
-                  <button type="button" id="btnCopyFreeFileLink" class="btn-secondary" data-i18n="copyFreeFileLinkBtn">📋 Copy Free File Link</button>
-                  <button type="button" class="btn-secondary irs-open-btn" data-i18n="openIrsLinkBtn">🌐 Open IRS.gov Form 1040</button>
-                </div>
+              <div>
+                <h2 style="margin:0 0 4px 0" data-i18n="irsPortalHead">Official IRS Filing, Free File &amp; IP PIN Links (irs.gov)</h2>
+                <p class="muted-sm" data-i18n="irsPortalDesc">After reviewing your Form 1040, go straight to IRS Free File to submit electronically for free, request an IP PIN, or view official Form 1040 instructions:</p>
+              </div>
+              <div class="btn-row" style="margin:10px 0 10px">
+                <button type="button" class="btn-primary irs-freefile-open-btn" data-i18n="openFreeFileBtn">🚀 Open IRS Free File (E-File Free)</button>
+                <button type="button" class="btn-secondary irs-ippin-open-btn" data-i18n="openIpPinBtn">🔐 Get / View IP PIN</button>
+                <button type="button" id="btnCopyFreeFileLink" class="btn-secondary" data-i18n="copyFreeFileLinkBtn">📋 Copy Free File Link</button>
+                <button type="button" class="btn-secondary irs-open-btn" data-i18n="openIrsLinkBtn">🌐 Open IRS.gov Form 1040</button>
               </div>
               <div class="mono muted-sm irs-url-box">Free File: https://www.irs.gov/freefile &nbsp;•&nbsp; IP PIN: https://www.irs.gov/identity-theft-fraud-scams/get-an-identity-protection-pin</div>
             </div>
@@ -1303,7 +1298,10 @@
         </div>
       </div>
       <div class="modal-foot faq-modal-foot">
-        <button type="button" id="btnFaqOpenAi" class="btn-secondary faq-open-ai-btn" data-i18n="faqOpenAiBtn">✨ Ask TaxPrep AI Assistant</button>
+        <div class="btn-row" style="gap:8px">
+          <button type="button" id="btnOpenGuide" class="btn-secondary"><span>📖</span> <span data-i18n="btnGuideLabel">How to Use Step-by-Step</span></button>
+          <button type="button" id="btnFaqOpenAi" class="btn-secondary faq-open-ai-btn" data-i18n="faqOpenAiBtn">✨ Ask TaxPrep AI Assistant</button>
+        </div>
         <button id="btnDoneFaq" class="btn-primary" data-i18n="closeBtn">Close</button>
       </div>
     </div>
@@ -1525,11 +1523,11 @@
         <div class="settings-section">
           <div class="card-head-row" style="margin-bottom:6px">
             <h3 style="margin:0" data-i18n="setVersionHead">Application Version &amp; Updates</h3>
-            <span id="settingsAppVersionPill" class="pill parsed mono">v1.3.33</span>
+            <span id="settingsAppVersionPill" class="pill parsed mono">v1.3.34</span>
           </div>
           <div class="settings-version-meta">
             <strong data-i18n="setReleaseDateLbl">Update Date:</strong>
-            <span id="settingsReleaseDate" class="mono">2026-12-18</span>
+            <span id="settingsReleaseDate" class="mono">2026-12-21</span>
           </div>
           <p id="settingsReleaseNotes" class="settings-release-notes"></p>
           <button type="button" id="btnCheckStoreUpdates" class="btn-secondary">

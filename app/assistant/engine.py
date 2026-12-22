@@ -15,7 +15,9 @@ import threading
 import unicodedata
 from typing import TYPE_CHECKING, Any, Optional
 
+from app.assistant.glossary import lookup_glossary_term
 from app.assistant.knowledge_base import KNOWLEDGE_ENTRIES, SYNONYM_GROUPS, build_rule_vars
+from app.assistant.simulator import detect_mentioned_filing_status, try_run_what_if_simulation
 from app.engine.models import FilingStatus, TaxReturnInput
 from app.engine.rules_loader import get_tax_rules
 
@@ -183,7 +185,66 @@ _STATE_RETURN_RE = re.compile(
 )
 
 _GREETING_RE = re.compile(
-    r"^[¿¡\s]*(hi|hello|hey|hola|buenos dias|buenas tardes|buenas noches|saludos|help|ayuda|que puedes hacer|what can you do)\s*[!?.]*\s*$",
+    r"^[¿¡\s]*(?:"
+    r"(?:hola|hi|hello|hey|buenos dias|buenas tardes|buenas noches|good morning|good afternoon|good evening|saludos)"
+    r"(?:[\s,!?¿¡.]+(?:como estas|como te va|que tal|todo bien|como andas|how are you|how'?s it going|what'?s up|taxprep|ia|ai))?"
+    r"|como estas|como te va|que tal|todo bien|how are you|how'?s it going|what'?s up"
+    r"|help|ayuda"
+    r")\s*[!?.]*\s*$",
+    re.IGNORECASE,
+)
+
+_HOW_TO_USE_APP_RE = re.compile(
+    r"\b("
+    r"como uso la aplicacion|como usar la aplicacion|como se usa la aplicacion|como funciona la aplicacion|"
+    r"como uso esta aplicacion|como usar esta aplicacion|como uso la app|como usar la app|como funciona la app|"
+    r"como uso taxprep|como usar taxprep|como funciona taxprep|tutorial de la aplicacion|guia de la aplicacion|"
+    r"how do i use the app|how do i use this app|how to use the app|how to use this app|"
+    r"how does the app work|how does taxprep work|how do i use taxprep|app tutorial|app guide"
+    r")\b",
+    re.IGNORECASE,
+)
+
+_ABOUT_HOW_TO_HELP_RE = re.compile(
+    r"\b("
+    r"quien eres|que eres|eres humano|eres una ia|eres chatgpt|usas internet|tienes internet|te conectas a internet|"
+    r"que puedes hacer|como funcionas|como me puedes ayudar|como te puedo ayudar|en que me puedes ayudar|"
+    r"como me ayudas|como puedo empezar|como empiezo|como lleno la 1040|como llenar la 1040|como llenar el 1040|"
+    r"ayudame a llenar|ayudar a llenar|guia para llenar|"
+    r"who are you|what are you|are you human|are you chatgpt|do you use internet|are you offline|"
+    r"what can you do|how do you work|how can you help|how can i help|how do i start|how do i fill out.*1040|help me fill out.*1040"
+    r")\b",
+    re.IGNORECASE,
+)
+
+_THANKS_BYE_RE = re.compile(
+    r"^[¿¡\s]*(?:muchas gracias|mil gracias|gracias|te lo agradezco|excelente|perfecto|genial|ok|okay|listo|"
+    r"adios|hasta luego|nos vemos|chao|bye|goodbye|thanks|thank you|thanks a lot|awesome|great|sounds good)"
+    r"(?:[\s,!.]*(?:taxprep|ia|ai|amigo|por tu ayuda|por la ayuda|for your help))?\s*[!?.]*\s*$",
+    re.IGNORECASE,
+)
+
+_NON_TAX_OFFTOPIC_RE = re.compile(
+    r"\b("
+    r"chiste|broma|joke|riddle|adivinanza|"
+    r"receta|cocinar|arroz|pizza|pasta|hamburguesa|cafe|recipe|cook|cooking|bake|baking|"
+    r"clima|lluvia|llovera|temperatura|pronostico|weather|forecast|rain|"
+    r"futbol|beisbol|baloncesto|nba|nfl|mlb|partido|campeon|soccer|basketball|baseball|football|sports|"
+    r"cancion|musica|pelicula|serie|netflix|videojuego|anime|song|music|movie|video game|"
+    r"horoscopo|astrologia|signo zodiacal|poema|cuento|novio|novia|enamorar|horoscope|poem|story|dating|"
+    r"dolor de cabeza|fiebre|gripe|medicamento|receta medica|sintomas|headache|fever|medicine|symptoms|"
+    r"presidente|elecciones|politica|quien es el presidente|who is the president|politics|"
+    r"python|javascript|html|programar|codigo fuente|write code|programming|"
+    r"perro|gato|mascota|dog|cat|pet|viajar a europa|vuelos baratos|cheap flights"
+    r")\b",
+    re.IGNORECASE,
+)
+
+_ANY_TAX_ANCHOR_RE = re.compile(
+    r"\b(1040|irs|w-?2|1099|1098|1095|4868|9465|8962|8812|8829|8949|8995|tax|taxes|impuesto|impuestos|"
+    r"contribucion|contribuciones|deduccion|deduction|credito|credit|reembolso|refund|salt|eic|ctc|actc|"
+    r"schedule|anexo|boveda|vault|textodocx|taxprep|declaracion|planilla|salario|wages|agi|magi|ira|hsa|401k|"
+    r"dependiente|dependent|hipoteca|mortgage|propinas|tips|overtime|horas extra)\b",
     re.IGNORECASE,
 )
 
@@ -200,10 +261,36 @@ _PERSONAL_RE = re.compile(
 
 _FOLLOWUP_RE = re.compile(
     r"^[¿¡\s]*(and |y |what about |que hay de |y en mi caso|en mi caso|in my case|for my profile|para mi perfil|"
-    r"explain more|explica mas|mas detalles|more details|cuanto es el limite|what is the limit|how do i enter|"
-    r"como lo ingreso|donde lo pongo|where do i enter|y si soy)\b",
+    r"me aplica|aplica para mi|does it apply|does that apply|explain more|explica mas|mas detalles|more details|"
+    r"cuanto es el limite|cuanto es el maximo|what is the limit|what is the max|how do i enter|como lo ingreso|"
+    r"donde lo pongo|donde va|where do i enter|where does it go|y si soy|y en |y para |y como |what if i'?m |"
+    r"por que\??|why\??)\b",
     re.IGNORECASE,
 )
+
+_WHERE_TO_ENTER_RE = re.compile(
+    r"\b(donde lo pongo|donde va|donde lo ingreso|como lo ingreso|en que pestana|where do i enter|where does it go|how do i enter|which tab)\b",
+    re.IGNORECASE,
+)
+
+_COMPOUND_CUE_RE = re.compile(
+    r"\b(y tambien|ademas de|ademas|versus|vs\.?|diferencia entre|ambos|juntos|al mismo tiempo|a la vez|"
+    r"and also|as well as|difference between|compared to|both|at the same time|together)\b",
+    re.IGNORECASE,
+)
+
+_STATUS_SENSITIVE_TOPICS = {
+    "std_deduction",
+    "sch_a_salt",
+    "sch1a_tips",
+    "sch1a_overtime",
+    "sch1a_car_loan",
+    "sch1a_senior",
+    "eic",
+    "non_itemizer_charity",
+    "ctc_actc_8812",
+    "filing_statuses",
+}
 
 
 def _strip_accents(text: str) -> str:
@@ -415,6 +502,22 @@ class _AssistantIndex:
             "w-2 o 1099": ["flsa_w2_vs_1099_classification"],
             "mal clasificado": ["flsa_w2_vs_1099_classification"],
             "misclassified": ["flsa_w2_vs_1099_classification"],
+            "firma digital": ["digital_signature_irs_rules"],
+            "firma electronica": ["digital_signature_irs_rules"],
+            "firmar en la aplicacion": ["digital_signature_irs_rules"],
+            "firmar en la app": ["digital_signature_irs_rules"],
+            "firmarlo en la aplicacion": ["digital_signature_irs_rules"],
+            "firmarlo en la app": ["digital_signature_irs_rules"],
+            "firmo en la aplicacion": ["digital_signature_irs_rules"],
+            "firmo en la app": ["digital_signature_irs_rules"],
+            "debo firmar": ["digital_signature_irs_rules"],
+            "firmar a mano": ["digital_signature_irs_rules"],
+            "en tinta": ["digital_signature_irs_rules"],
+            "digital signature": ["digital_signature_irs_rules"],
+            "electronic signature": ["digital_signature_irs_rules"],
+            "wet ink": ["digital_signature_irs_rules"],
+            "sign in the app": ["digital_signature_irs_rules"],
+            "sign my return": ["digital_signature_irs_rules"],
         }
         for phrase, tids in phrase_boosts.items():
             if phrase in norm_q:
@@ -826,7 +929,7 @@ def _build_live_diagnostic(
                 "title": f"Diagnóstico en Vivo: Schedule 1-A ({prof})",
                 "summary": summary,
                 "bullets": bullets,
-                "source": f"Cálculo en vivo RAM ({yr}) + Instrucciones IRS Schedule 1-A (Línea 44 -> Form 1040 Línea 13a)",
+                "source": f"Cálculo en vivo RAM ({yr}) + Instrucciones IRS Schedule 1-A (Línea 44 → Form 1040 Línea 13a)",
                 "action": {"tab": "sch1_1a", "label": "Ir a Schedules 1 y 1-A"},
                 "followups": ["Explica mi reembolso o saldo en este perfil", "¿Dónde ingreso la casilla 12 código TP del W-2?", "Compara mi Deducción Estándar vs. Schedule A"],
                 "live_diagnostic": True,
@@ -845,7 +948,7 @@ def _build_live_diagnostic(
             "title": f"Live Diagnostic: Schedule 1-A ({prof})",
             "summary": summary,
             "bullets": bullets,
-            "source": f"Live RAM Calculation ({yr}) + IRS Schedule 1-A Instructions (Line 44 -> Form 1040 Line 13a)",
+            "source": f"Live RAM Calculation ({yr}) + IRS Schedule 1-A Instructions (Line 44 → Form 1040 Line 13a)",
             "action": {"tab": "sch1_1a", "label": "Open Schedules 1 & 1-A"},
             "followups": ["Explain my refund or balance due in this profile", "Where do I enter W-2 Box 12 code TP?", "Compare my Standard vs. Schedule A deduction"],
             "live_diagnostic": True,
@@ -1068,9 +1171,9 @@ def _build_live_diagnostic(
         else:
             outcome = f"**Balance neto $0.00**: tu impuesto total ({_fmt_money(calc.line_24c_total_tax_with_1062)}) coincide exactamente con tus pagos y créditos ({_fmt_money(calc.line_33_total_payments)})."
         bullets = [
-            f"Perfil ({yr}): {fs_lbl} | Ingreso Total (Línea 9): {_fmt_money(calc.line_9_total_income)} -> AGI (Línea 11b): {_fmt_money(calc.line_11b_agi)}.",
+            f"Perfil ({yr}): {fs_lbl} | Ingreso Total (Línea 9): {_fmt_money(calc.line_9_total_income)} → AGI (Línea 11b): {_fmt_money(calc.line_11b_agi)}.",
             f"Deducciones totales (Línea 14): {_fmt_money(calc.line_14_total_deductions)} ({'Schedule A detallada' if calc.std_ded_detail.is_itemizing else 'Deducción Estándar'}: {_fmt_money(calc.line_12e_deduction)} + Schedule 1-A: {_fmt_money(calc.line_13a_sch1a_deductions)} + Caridad 12f: {_fmt_money(calc.line_12f_non_itemizer_charity)} + QBI 13b: {_fmt_money(calc.line_13b_qbi_deduction)}).",
-            f"Ingreso Tributable (Línea 15): {_fmt_money(calc.line_15_taxable_income)} -> Impuesto Total (Línea 24a): {_fmt_money(calc.line_24a_total_tax)} (Tasa efectiva: {calc.effective_tax_rate_pct:.2f} %, Tramo marginal: {calc.marginal_tax_bracket_pct:.0f} %).",
+            f"Ingreso Tributable (Línea 15): {_fmt_money(calc.line_15_taxable_income)} → Impuesto Total (Línea 24a): {_fmt_money(calc.line_24a_total_tax)} (Tasa efectiva: {calc.effective_tax_rate_pct:.2f} %, Tramo marginal: {calc.marginal_tax_bracket_pct:.0f} %).",
             f"Pagos y créditos reembolsables (Línea 33): {_fmt_money(calc.line_33_total_payments)} (Retenciones: {_fmt_money(calc.line_25d_total_withholding)}, Estimados: {_fmt_money(calc.line_26_estimated_payments)}, EIC: {_fmt_money(calc.line_27a_eic)}, ACTC: {_fmt_money(calc.line_28_actc)}).",
         ]
         if calc.warnings:
@@ -1095,9 +1198,9 @@ def _build_live_diagnostic(
     else:
         outcome = f"**$0.00 Net Balance**: your total tax ({_fmt_money(calc.line_24c_total_tax_with_1062)}) exactly matches your payments & credits ({_fmt_money(calc.line_33_total_payments)})."
     bullets = [
-        f"Profile ({yr}): {fs_lbl} | Total Income (Line 9): {_fmt_money(calc.line_9_total_income)} -> AGI (Line 11b): {_fmt_money(calc.line_11b_agi)}.",
+        f"Profile ({yr}): {fs_lbl} | Total Income (Line 9): {_fmt_money(calc.line_9_total_income)} → AGI (Line 11b): {_fmt_money(calc.line_11b_agi)}.",
         f"Total Deductions (Line 14): {_fmt_money(calc.line_14_total_deductions)} ({'Schedule A Itemized' if calc.std_ded_detail.is_itemizing else 'Standard Deduction'}: {_fmt_money(calc.line_12e_deduction)} + Schedule 1-A: {_fmt_money(calc.line_13a_sch1a_deductions)} + Charity 12f: {_fmt_money(calc.line_12f_non_itemizer_charity)} + QBI 13b: {_fmt_money(calc.line_13b_qbi_deduction)}).",
-        f"Taxable Income (Line 15): {_fmt_money(calc.line_15_taxable_income)} -> Total Tax (Line 24a): {_fmt_money(calc.line_24a_total_tax)} (Effective rate: {calc.effective_tax_rate_pct:.2f}%, Marginal bracket: {calc.marginal_tax_bracket_pct:.0f}%).",
+        f"Taxable Income (Line 15): {_fmt_money(calc.line_15_taxable_income)} → Total Tax (Line 24a): {_fmt_money(calc.line_24a_total_tax)} (Effective rate: {calc.effective_tax_rate_pct:.2f}%, Marginal bracket: {calc.marginal_tax_bracket_pct:.0f}%).",
         f"Total Payments & Refundable Credits (Line 33): {_fmt_money(calc.line_33_total_payments)} (Withholding: {_fmt_money(calc.line_25d_total_withholding)}, Estimated: {_fmt_money(calc.line_26_estimated_payments)}, EIC: {_fmt_money(calc.line_27a_eic)}, ACTC: {_fmt_money(calc.line_28_actc)}).",
     ]
     if calc.warnings:
@@ -1116,6 +1219,408 @@ def _build_live_diagnostic(
     }
 
 
+def _build_status_followup_note(
+    topic_id: str,
+    target_fs: FilingStatus,
+    rules: dict[str, Any],
+    yr: int,
+    is_es: bool,
+) -> Optional[str]:
+    """Generate a direct, status-specific answer when the user follows up with a filing status."""
+    fs_key = target_fs.value
+    fs_lbl = _STATUS_LABELS["es" if is_es else "en"][fs_key]
+    std_base = rules["standard_deduction"]["base"]
+    sa_r = rules["schedule_a"]
+    s1a_r = rules["schedule_1a"]
+    ch_r = rules["standard_deduction"]["non_itemizer_charity_cap"]
+    cred_r = rules["credits"]
+
+    if topic_id == "std_deduction":
+        std_val = float(std_base.get(fs_key, std_base["single"]))
+        return (
+            f"Para **{fs_lbl}** en {yr}, la Deducción Estándar es **{_fmt_money(std_val)}**."
+            + (" (En MFS, si un cónyuge detalla en Schedule A, el otro no puede usar Deducción Estándar)." if fs_key == "mfs" else "")
+            if is_es
+            else f"For **{fs_lbl}** in {yr}, the Standard Deduction is **{_fmt_money(std_val)}**."
+            + (" (Under MFS, if one spouse itemizes on Schedule A, the other spouse's Standard Deduction is $0)." if fs_key == "mfs" else "")
+        )
+    if topic_id == "sch_a_salt":
+        bucket = "mfs" if fs_key == "mfs" else "other"
+        cap = float(sa_r["salt_base_cap"][bucket])
+        po = float(sa_r["salt_phaseout_thresh"][bucket])
+        return (
+            f"En **{fs_lbl} ({yr})**, el tope de deducción SALT en Schedule A es **{_fmt_money(cap)}** (con reducción gradual a partir de **{_fmt_money(po)}** de MAGI)."
+            if is_es
+            else f"For **{fs_lbl} ({yr})**, the Schedule A SALT cap is **{_fmt_money(cap)}** (phasing down above **{_fmt_money(po)}** MAGI)."
+        )
+    if topic_id == "sch1a_tips":
+        if fs_key == "mfs":
+            return (
+                f"**No aplica en {fs_lbl}:** los contribuyentes Casados por Separado (MFS) no son elegibles para la deducción de propinas (Schedule 1-A Parte II)."
+                if is_es
+                else f"**Not eligible under {fs_lbl}:** Married Filing Separately cannot claim the Qualified Tips deduction (Schedule 1-A Part II)."
+            )
+        po = float(s1a_r["tips_ot_magi_thresh"]["mfj" if fs_key == "mfj" else "other"])
+        cap = float(s1a_r["tips_cap"])
+        return (
+            f"En **{fs_lbl} ({yr})**, el tope de Propinas Calificadas es **{_fmt_money(cap)}** con reducción por MAGI a partir de **{_fmt_money(po)}**."
+            if is_es
+            else f"For **{fs_lbl} ({yr})**, the Qualified Tips cap is **{_fmt_money(cap)}** with MAGI phaseout starting at **{_fmt_money(po)}**."
+        )
+    if topic_id == "sch1a_overtime":
+        if fs_key == "mfs":
+            return (
+                f"**No aplica en {fs_lbl}:** Casado por Separado (MFS) no califica para la deducción de horas extra (Schedule 1-A Parte III)."
+                if is_es
+                else f"**Not eligible under {fs_lbl}:** Married Filing Separately cannot claim the Qualified Overtime deduction (Schedule 1-A Part III)."
+            )
+        cap = float(s1a_r["ot_cap"]["mfj" if fs_key == "mfj" else "other"])
+        po = float(s1a_r["tips_ot_magi_thresh"]["mfj" if fs_key == "mfj" else "other"])
+        return (
+            f"En **{fs_lbl} ({yr})**, el tope de Horas Extra Calificadas es **{_fmt_money(cap)}** con reducción por MAGI a partir de **{_fmt_money(po)}**."
+            if is_es
+            else f"For **{fs_lbl} ({yr})**, the Qualified Overtime cap is **{_fmt_money(cap)}** with MAGI phaseout starting at **{_fmt_money(po)}**."
+        )
+    if topic_id == "sch1a_car_loan":
+        cap = float(s1a_r["car_cap"])
+        po = float(s1a_r["car_magi_thresh"]["mfj" if fs_key == "mfj" else "other"])
+        return (
+            f"En **{fs_lbl} ({yr})**, el interés de préstamo de auto ensamblado en EE. UU. tiene tope de **{_fmt_money(cap)}** con reducción sobre **{_fmt_money(po)}** de MAGI (sí está disponible incluso en MFS)."
+            if is_es
+            else f"For **{fs_lbl} ({yr})**, U.S.-assembled car loan interest is capped at **{_fmt_money(cap)}** phasing out above **{_fmt_money(po)}** MAGI (available even for MFS)."
+        )
+    if topic_id == "sch1a_senior":
+        if fs_key == "mfs":
+            return (
+                f"**No aplica en {fs_lbl}:** Casado por Separado (MFS) no califica para el bono adicional de Adulto Mayor 65+ (Schedule 1-A Parte V)."
+                if is_es
+                else f"**Not eligible under {fs_lbl}:** Married Filing Separately cannot claim the Enhanced Senior 65+ bonus (Schedule 1-A Part V)."
+            )
+        per_p = float(s1a_r["senior_bonus_per_person"])
+        po = float(s1a_r["senior_magi_thresh"]["mfj" if fs_key == "mfj" else "other"])
+        max_amt = per_p * 2 if fs_key == "mfj" else per_p
+        return (
+            f"En **{fs_lbl} ({yr})**, el bono Senior 65+ es de **{_fmt_money(per_p)}** por persona elegible (hasta **{_fmt_money(max_amt)}**) con reducción sobre **{_fmt_money(po)}** de MAGI."
+            if is_es
+            else f"For **{fs_lbl} ({yr})**, the Senior 65+ bonus is **{_fmt_money(per_p)}** per eligible spouse (up to **{_fmt_money(max_amt)}**) phasing out above **{_fmt_money(po)}** MAGI."
+        )
+    if topic_id == "non_itemizer_charity":
+        cap = float(ch_r["mfj"] if fs_key == "mfj" else ch_r["other"])
+        return (
+            f"En **{fs_lbl} ({yr})**, la deducción de donativos en efectivo para no detallantes (Línea 12f) tiene un tope de **{_fmt_money(cap)}**."
+            if is_es
+            else f"For **{fs_lbl} ({yr})**, the Line 12f non-itemizer cash charity deduction cap is **{_fmt_money(cap)}**."
+        )
+    if topic_id == "eic":
+        if fs_key == "mfs":
+            return (
+                f"En **{fs_lbl}**, generalmente **no calificas para EIC**, salvo que cumplas la excepción especial de cónyuges separados viviendo aparte los últimos 6 meses del año con un hijo calificado."
+                if is_es
+                else f"Under **{fs_lbl}**, you are generally **ineligible for EIC** unless you meet the special separated-spouse rule (lived apart the last 6 months of the year with a qualifying child)."
+            )
+        return (
+            f"En **{fs_lbl} ({yr})**, puedes reclamar EIC si tu ingreso ganado y AGI están dentro de los límites según el número de hijos calificados y tus inversiones no superan **{_fmt_money(rules['eic']['investment_limit'])}**."
+            if is_es
+            else f"Under **{fs_lbl} ({yr})**, you can claim EIC if earned income and AGI stay within the child-count limits and investment income does not exceed **{_fmt_money(rules['eic']['investment_limit'])}**."
+        )
+    if topic_id == "ctc_actc_8812":
+        po = float(cred_r["ctc_phaseout_threshold"]["mfj" if fs_key == "mfj" else "other"])
+        return (
+            f"En **{fs_lbl} ({yr})**, la reducción del Crédito Tributario por Hijos (Schedule 8812) comienza sobre **{_fmt_money(po)}** de MAGI ($50 menos por cada $1,000 o fracción de exceso)."
+            if is_es
+            else f"For **{fs_lbl} ({yr})**, Child Tax Credit phaseout starts above **{_fmt_money(po)}** MAGI ($50 reduction per $1,000 or fraction over)."
+        )
+    return None
+
+
+def _build_profile_note(
+    topic_id: str,
+    active_input: Optional[TaxReturnInput],
+    active_calc: Optional[Form1040Result],
+    rules: dict[str, Any],
+    is_es: bool,
+) -> str:
+    """Build a crisp, zero-PII 1-line live RAM note tailoring a KB answer to the active profile."""
+    if active_input is None or active_calc is None:
+        return ""
+    yr = int(active_input.tax_year or 2026)
+    fs_key = active_input.filing_status.value
+    fs_lbl = _STATUS_LABELS["es" if is_es else "en"].get(fs_key, fs_key.upper())
+    c = active_calc
+
+    if topic_id == "std_deduction":
+        used = (
+            ("Schedule A detallada" if c.std_ded_detail.is_itemizing else "Deducción Estándar")
+            if is_es
+            else ("Schedule A Itemized" if c.std_ded_detail.is_itemizing else "Standard Deduction")
+        )
+        return (
+            f"En tu perfil ({fs_lbl} • {yr}): tu Deducción Estándar es **{_fmt_money(c.std_ded_detail.standard_deduction)}** vs. Schedule A **{_fmt_money(c.schedule_a.line_18_total_itemized)}** → actualmente aplicando **{used}**."
+            if is_es
+            else f"In your open profile ({fs_lbl} • {yr}): Standard Deduction is **{_fmt_money(c.std_ded_detail.standard_deduction)}** vs. Schedule A **{_fmt_money(c.schedule_a.line_18_total_itemized)}** → currently applying **{used}**."
+        )
+    if topic_id == "sch_a_salt":
+        sa = c.schedule_a
+        return (
+            f"En tu perfil ({fs_lbl} • {yr}): tu tope SALT aplicable es **{_fmt_money(sa.salt_effective_cap)}**; llevas **{_fmt_money(sa.line_5e_salt_limited)}** en Línea 5e."
+            if is_es
+            else f"In your open profile ({fs_lbl} • {yr}): your effective SALT cap is **{_fmt_money(sa.salt_effective_cap)}**; currently **{_fmt_money(sa.line_5e_salt_limited)}** on Line 5e."
+        )
+    if topic_id == "sch_a_mortgage":
+        n_m = len(active_input.form_1098_mortgages or [])
+        return (
+            f"En tu perfil: tienes **{n_m}** Form 1098 registrado(s) con **{_fmt_money(c.schedule_a.line_8a_form_1098_interest_points)}** en intereses hipotecarios (Línea 8a)."
+            if is_es
+            else f"In your open profile: **{n_m}** Form 1098 entry(ies) entered with **{_fmt_money(c.schedule_a.line_8a_form_1098_interest_points)}** in mortgage interest (Line 8a)."
+        )
+    if topic_id == "non_itemizer_charity":
+        cap = float(rules["standard_deduction"]["non_itemizer_charity_cap"]["mfj" if fs_key == "mfj" else "other"])
+        return (
+            f"En tu perfil ({fs_lbl}): tu tope Línea 12f es **{_fmt_money(cap)}**; actualmente aplicado **{_fmt_money(c.line_12f_non_itemizer_charity)}**."
+            if is_es
+            else f"In your open profile ({fs_lbl}): your Line 12f cap is **{_fmt_money(cap)}**; currently applied **{_fmt_money(c.line_12f_non_itemizer_charity)}**."
+        )
+    if topic_id in ("sch1a_tips", "sch1a_overtime", "sch1a_car_loan", "sch1a_senior"):
+        s1a = c.schedule_1a
+        mfs_warn = (
+            " (Nota: MFS solo permite Interés de Auto Parte IV)"
+            if (fs_key == "mfs" and is_es)
+            else " (Note: MFS only allows Car Loan Interest Part IV)"
+            if fs_key == "mfs"
+            else ""
+        )
+        return (
+            f"En tu perfil ({fs_lbl} • AGI {_fmt_money(c.line_11b_agi)}): tu deducción total de Schedule 1-A es **{_fmt_money(s1a.line_44_total_additional_deductions)}**{mfs_warn}."
+            if is_es
+            else f"In your open profile ({fs_lbl} • AGI {_fmt_money(c.line_11b_agi)}): total Schedule 1-A deduction is **{_fmt_money(s1a.line_44_total_additional_deductions)}**{mfs_warn}."
+        )
+    if topic_id == "eic":
+        ed = c.eic_detail
+        return (
+            f"En tu perfil ({fs_lbl}): EIC actual **{_fmt_money(c.line_27a_eic)}** con **{getattr(ed, 'qualifying_children_count', 0)}** hijo(s) calificado(s) y AGI de {_fmt_money(c.line_11b_agi)}."
+            if is_es
+            else f"In your open profile ({fs_lbl}): current EIC is **{_fmt_money(c.line_27a_eic)}** with **{getattr(ed, 'qualifying_children_count', 0)}** qualifying child(ren) at AGI {_fmt_money(c.line_11b_agi)}."
+        )
+    if topic_id in ("ctc_actc_8812", "dependents_rules"):
+        n_dep = len(c.dependent_summary or [])
+        tot = c.line_19_ctc_odc + c.line_28_actc
+        return (
+            f"En tu perfil: **{n_dep}** dependiente(s) registrado(s) → CTC/ODC + ACTC actual: **{_fmt_money(tot)}**."
+            if is_es
+            else f"In your open profile: **{n_dep}** dependent(s) entered → current CTC/ODC + ACTC: **{_fmt_money(tot)}**."
+        )
+    if topic_id == "tax_brackets":
+        return (
+            f"En tu perfil ({fs_lbl}): Ingreso Tributable **{_fmt_money(c.line_15_taxable_income)}** → tramo marginal **{c.marginal_tax_bracket_pct:.0f} %**, tasa efectiva **{c.effective_tax_rate_pct:.2f} %**."
+            if is_es
+            else f"In your open profile ({fs_lbl}): Taxable Income **{_fmt_money(c.line_15_taxable_income)}** → **{c.marginal_tax_bracket_pct:.0f}%** marginal bracket, **{c.effective_tax_rate_pct:.2f}%** effective rate."
+        )
+    if topic_id in ("self_employment_sch_c_se", "qbi_199a"):
+        return (
+            f"En tu perfil: ganancia neta Schedule C **{_fmt_money(c.schedule_c.line_31_net_profit_or_loss)}** | Impuesto SE **{_fmt_money(c.schedule_se.line_12_total_se_tax)}** | QBI **{_fmt_money(c.line_13b_qbi_deduction)}**."
+            if is_es
+            else f"In your open profile: Schedule C net profit **{_fmt_money(c.schedule_c.line_31_net_profit_or_loss)}** | SE Tax **{_fmt_money(c.schedule_se.line_12_total_se_tax)}** | QBI **{_fmt_money(c.line_13b_qbi_deduction)}**."
+        )
+    if topic_id == "form_8962_aca":
+        f89 = c.form_8962
+        if f89.has_1095a:
+            return (
+                f"En tu perfil: Form 8962 activo al **{f89.line_5_fpl_pct} % FPL** (Crédito neto: {_fmt_money(f89.line_26_net_ptc_to_sch3_9)} | Devolución: {_fmt_money(f89.line_27_excess_aptc_to_sch2_1a)})."
+                if is_es
+                else f"In your open profile: Form 8962 active at **{f89.line_5_fpl_pct}% FPL** (Net PTC: {_fmt_money(f89.line_26_net_ptc_to_sch3_9)} | Repayment: {_fmt_money(f89.line_27_excess_aptc_to_sch2_1a)})."
+            )
+        return (
+            "En tu perfil: aún no hay ningún Form 1095-A registrado."
+            if is_es
+            else "In your open profile: no Form 1095-A is entered yet."
+        )
+    if topic_id == "refund_owed_direct_deposit":
+        if c.line_35a_refund > 0:
+            return (
+                f"En tu perfil ({yr}): reembolso estimado actual de **{_fmt_money(c.line_35a_refund)}**."
+                if is_es
+                else f"In your open profile ({yr}): current estimated refund is **{_fmt_money(c.line_35a_refund)}**."
+            )
+        if c.line_37_amount_owed > 0:
+            return (
+                f"En tu perfil ({yr}): saldo estimado a pagar actual de **{_fmt_money(c.line_37_amount_owed)}**."
+                if is_es
+                else f"In your open profile ({yr}): current estimated amount owed is **{_fmt_money(c.line_37_amount_owed)}**."
+            )
+    return ""
+
+
+def _inject_contextual_sim_chip(
+    resp: dict[str, Any],
+    topic_id: str,
+    active_input: Optional[TaxReturnInput],
+    is_es: bool,
+) -> None:
+    """Append one smart 'What-If' simulation chip tailored to the current topic."""
+    sim_chips_es = {
+        "std_deduction": "¿Qué pasa si agrego $18,000 de hipoteca?",
+        "sch_a_mortgage": "¿Qué pasa si agrego $15,000 de hipoteca?",
+        "sch_a_salt": "¿Qué pasa si cambio a Casado en Conjunto (MFJ)?",
+        "non_itemizer_charity": "¿Qué pasa si dono $1,000 a caridad?",
+        "tax_brackets": "¿Qué pasa si gano $5,000 más?",
+        "w2_boxes": "¿Qué pasa si gano $5,000 más?",
+        "ctc_actc_8812": "¿Qué pasa si agrego 1 hijo?",
+        "dependents_rules": "¿Qué pasa si agrego 1 hijo?",
+        "eic": "¿Qué pasa si agrego 1 hijo?",
+        "schedule_1_adjustments": "¿Cuánto ahorro si aporto $3,000 a una IRA tradicional?",
+        "retirement_1099r_ira": "¿Cuánto ahorro si aporto $3,000 a una IRA tradicional?",
+        "self_employment_sch_c_se": "¿Qué pasa si recibo $10,000 en 1099-NEC?",
+        "sch1a_tips": "¿Qué pasa si tengo $8,000 en propinas calificadas?",
+        "sch1a_overtime": "¿Qué pasa si tengo $6,000 en horas extra?",
+        "filing_statuses": "¿Qué pasa si cambio a Cabeza de Familia (HOH)?",
+    }
+    sim_chips_en = {
+        "std_deduction": "What if I add $18,000 in mortgage interest?",
+        "sch_a_mortgage": "What if I add $15,000 in mortgage interest?",
+        "sch_a_salt": "What if I switch to Married Filing Jointly (MFJ)?",
+        "non_itemizer_charity": "What if I donate $1,000 to charity?",
+        "tax_brackets": "What if I earn $5,000 more?",
+        "w2_boxes": "What if I earn $5,000 more?",
+        "ctc_actc_8812": "What if I add 1 child?",
+        "dependents_rules": "What if I add 1 child?",
+        "eic": "What if I add 1 child?",
+        "schedule_1_adjustments": "How much would I save if I contribute $3,000 to a Traditional IRA?",
+        "retirement_1099r_ira": "How much would I save if I contribute $3,000 to a Traditional IRA?",
+        "self_employment_sch_c_se": "What if I add $10,000 in 1099-NEC income?",
+        "sch1a_tips": "What if I have $8,000 in qualified tips?",
+        "sch1a_overtime": "What if I have $6,000 in qualified overtime?",
+        "filing_statuses": "What if I switch to Head of Household (HOH)?",
+    }
+    chip = (sim_chips_es if is_es else sim_chips_en).get(topic_id)
+    if not chip:
+        return
+    # Avoid suggesting switching to the filing status already active
+    if active_input is not None and topic_id == "sch_a_salt" and active_input.filing_status == FilingStatus.MFJ:
+        chip = "¿Qué pasa si cambio a Casado por Separado (MFS)?" if is_es else "What if I switch to Married Filing Separately (MFS)?"
+    elif active_input is not None and topic_id == "filing_statuses" and active_input.filing_status == FilingStatus.HOH:
+        chip = "¿Qué pasa si cambio a Soltero (Single)?" if is_es else "What if I switch to Single?"
+    fups = list(resp.get("followups") or [])
+    if chip not in fups:
+        fups = (fups[:2] + [chip])[:4]
+        resp["followups"] = fups
+
+
+_COMPOUND_VERDICTS: dict[frozenset[str], tuple[str, str]] = {
+    frozenset({"ctc_actc_8812", "eic"}): (
+        "**Yes — they are fully compatible and stack together.** A qualifying child can generally count for both the Child Tax Credit (Schedule 8812) and the Earned Income Credit (Line 27a) if all IRS age, residency, SSN, and income rules are met.",
+        "**Sí — son totalmente compatibles y se suman juntos.** Un mismo hijo calificado puede contar tanto para el Crédito Tributario por Hijos (Schedule 8812) como para el EIC (Línea 27a) si cumple los requisitos del IRS de edad, residencia, SSN e ingreso.",
+    ),
+    frozenset({"std_deduction", "sch_a_mortgage"}): (
+        "**They are mutually exclusive — you take the larger of the two.** Mortgage interest (Form 1098) only lowers your tax if your total Schedule A itemized deductions beat your Standard Deduction.",
+        "**Son excluyentes — se aplica la mayor de las dos.** Los intereses hipotecarios (Form 1098) solo reducen tu impuesto si la suma total de tu Schedule A supera tu Deducción Estándar.",
+    ),
+    frozenset({"std_deduction", "sch_a_salt"}): (
+        "**They are mutually exclusive — SALT only helps if you itemize on Schedule A.** TaxPrep automatically compares your Standard Deduction vs. Schedule A (including capped SALT) and picks whichever saves more tax.",
+        "**Son excluyentes — SALT solo aplica si detallas en Schedule A.** TaxPrep compara automáticamente tu Deducción Estándar contra tu Schedule A (incluyendo el tope SALT) y elige la que más te ahorre.",
+    ),
+    frozenset({"std_deduction", "non_itemizer_charity"}): (
+        "**Yes — they stack in 2026+.** Even if you take the Standard Deduction (Line 12e), you can ALSO deduct qualifying cash charitable donations on Line 12f (up to $1,000 Single / $2,000 MFJ).",
+        "**Sí — se acumulan en 2026+.** Aunque uses la Deducción Estándar (Línea 12e), TAMBIÉN puedes deducir donativos en efectivo calificados en la Línea 12f (hasta $1,000 Soltero / $2,000 MFJ).",
+    ),
+    frozenset({"sch1a_tips", "sch1a_overtime"}): (
+        "**Yes — both can be claimed together on Schedule 1-A** (Parts II and III) on top of your Standard or Itemized deduction, each with its own cap and MAGI phaseout (MFS is excluded from both).",
+        "**Sí — ambas se pueden reclamar juntas en el Schedule 1-A** (Partes II y III) además de tu Deducción Estándar o Schedule A, cada una con su propio tope y reducción por MAGI (MFS no califica).",
+    ),
+    frozenset({"self_employment_sch_c_se", "qbi_199a"}): (
+        "**Yes — they work together on Schedule C business profit.** Your net Schedule C profit triggers Schedule SE tax (with a 50% adjustment) AND can qualify for up to a 20% QBI deduction (Form 8995 / Line 13b).",
+        "**Sí — trabajan juntos sobre la ganancia de Schedule C.** Tu ganancia neta de Schedule C calcula el impuesto SE (con ajuste del 50 %) Y además puede calificar para hasta un 20 % de deducción QBI (Form 8995 / Línea 13b).",
+    ),
+    frozenset({"home_office_deduction", "self_employment_sch_c_se"}): (
+        "**Yes — Home Office (Form 8829) reduces Schedule C net profit** (lowering both income tax and 15.3% SE tax), provided the space is used exclusively and regularly for your self-employment business (not W-2 employment).",
+        "**Sí — Oficina en Casa (Form 8829) reduce la ganancia neta de Schedule C** (bajando tanto el impuesto sobre ingreso como el 15.3 % de SE), siempre que el espacio sea de uso exclusivo y regular para tu negocio independiente (no para empleo W-2).",
+    ),
+}
+
+
+def _try_synthesize_compound_answer(
+    norm_q: str,
+    hits: list[tuple[str, float]],
+    idx: _AssistantIndex,
+    is_es: bool,
+    meta: dict[str, Any],
+    active_input: Optional[TaxReturnInput],
+    active_calc: Optional[Form1040Result],
+    rules: dict[str, Any],
+) -> Optional[dict[str, Any]]:
+    """Combine two strongly-matched topics when the user asks a compound/comparison question."""
+    if len(hits) < 2:
+        return None
+    has_cue = bool(_COMPOUND_CUE_RE.search(norm_q)) or (
+        bool(re.search(r"\b(y|and)\b", norm_q)) and len(norm_q.split()) >= 6
+    )
+    if not has_cue:
+        return None
+
+    id1, sc1 = hits[0]
+    id2, sc2 = hits[1]
+    # Prefer an explicitly curated compound pair among top-3 hits (e.g. CTC + EIC over CTC + Dependents)
+    if len(hits) >= 3 and frozenset({id1, id2}) not in _COMPOUND_VERDICTS:
+        for cand_id, cand_sc in hits[1:]:
+            if cand_id != id1 and cand_sc >= 4.5 and frozenset({id1, cand_id}) in _COMPOUND_VERDICTS:
+                id2, sc2 = cand_id, cand_sc
+                break
+    if id1 == id2 or sc1 < 4.5 or sc2 < 4.5 or sc2 < sc1 * 0.45:
+        return None
+    # Skip if primary topic is already a dedicated comparison topic
+    if id1 in ("flsa_w2_vs_1099_classification", "residency_immigration_1040_vs_1040nr", "legal_ages_minor_vs_irs"):
+        return None
+
+    e1 = idx.entries[id1]
+    e2 = idx.entries[id2]
+    t1 = re.sub(r"\s*\([^)]*\)\s*$", "", e1["title_es" if is_es else "title_en"]).strip()
+    t2 = re.sub(r"\s*\([^)]*\)\s*$", "", e2["title_es" if is_es else "title_en"]).strip()
+    pair_key = frozenset({id1, id2})
+
+    if pair_key in _COMPOUND_VERDICTS:
+        verdict = _COMPOUND_VERDICTS[pair_key][1 if is_es else 0]
+        summary = verdict
+    else:
+        s1 = e1["summary_es" if is_es else "summary_en"]
+        s2 = e2["summary_es" if is_es else "summary_en"]
+        summary = f"**{t1}:** {s1}\n\n**{t2}:** {s2}"
+
+    d1 = e1["details_es" if is_es else "details_en"][:2]
+    d2 = e2["details_es" if is_es else "details_en"][:2]
+    bullets = [f"**{t1}:** {b}" for b in d1] + [f"**{t2}:** {b}" for b in d2]
+
+    act_out = None
+    if e1.get("action"):
+        act = e1["action"]
+        act_out = {k: v for k, v in act.items() if k not in ("label_en", "label_es")}
+        act_out["label"] = act.get("label_es" if is_es else "label_en") or ""
+
+    src1 = e1["source_es" if is_es else "source_en"]
+    src2 = e2["source_es" if is_es else "source_en"]
+    fups = []
+    for q in (e1["followups_es" if is_es else "followups_en"][:2] + e2["followups_es" if is_es else "followups_en"][:2]):
+        if q not in fups:
+            fups.append(q)
+
+    resp: dict[str, Any] = {
+        "ok": True,
+        "topic_id": id1,
+        "title": f"{t1} + {t2}",
+        "summary": summary,
+        "bullets": bullets,
+        "source": f"{src1} · {src2}",
+        "action": act_out,
+        "followups": fups[:4],
+        "live_diagnostic": False,
+        "is_compound": True,
+        "meta": meta,
+    }
+    pnote = _build_profile_note(id1, active_input, active_calc, rules, is_es)
+    if pnote:
+        resp["profile_note"] = pnote
+    _inject_contextual_sim_chip(resp, id1, active_input, is_es)
+    return resp
+
+
 def ask_tax_assistant(
     question: str,
     *,
@@ -1126,10 +1631,11 @@ def ask_tax_assistant(
     vault_docs: Optional[list[dict[str, Any]]] = None,
     history: Optional[list[dict[str, Any]]] = None,
 ) -> dict[str, Any]:
-    """Answer an IRS Federal 1040, live profile, or TaxPrep Local usage question 100% offline."""
+    """Answer an IRS Federal 1040, live profile, simulation, or TaxPrep Local question 100% offline."""
     q_raw = str(question or "").strip()
     is_es = str(lang or "en").lower().startswith("es")
     yr = int((active_input.tax_year if active_input else tax_year) or 2026)
+    rules = get_tax_rules(yr)
     meta = get_assistant_meta(yr, lang)
 
     if not q_raw:
@@ -1138,9 +1644,9 @@ def ask_tax_assistant(
             "topic_id": "welcome",
             "title": "Asistente IA Local de TaxPrep" if is_es else "TaxPrep Local AI Assistant",
             "summary": (
-                f"Pregúntame cualquier duda sobre el Form 1040 ({yr}), reglas oficiales del IRS, tus cálculos actuales en memoria o cómo usar TaxPrep Local."
+                f"Pregúntame sobre el Form 1040 ({yr}), reglas del IRS, tus cálculos actuales en RAM o simula escenarios como *'¿Qué pasa si gano $5,000 más?'*."
                 if is_es
-                else f"Ask me anything about {yr} Form 1040, official IRS rules, your live return calculations in RAM, or how to use TaxPrep Local."
+                else f"Ask me about {yr} Form 1040, IRS rules, your live RAM calculations, or simulate scenarios like *'What if I earn $5,000 more?'*."
             ),
             "bullets": [],
             "source": f"TaxPrep Local Offline AI ({yr})",
@@ -1152,46 +1658,243 @@ def ask_tax_assistant(
 
     norm_q = _normalize(q_raw)
 
-    # 1) Friendly greeting
+    # 1) Friendly greetings, curiosity ("¿cómo estás?", "¿cómo me ayudas a llenar la 1040?"), & thanks/bye
     if _GREETING_RE.match(norm_q):
+        is_how_are_you = bool(re.search(r"\b(como estas|como te va|que tal|todo bien|como andas|how are you|how'?s it going|what'?s up)\b", norm_q))
         return {
             "ok": True,
             "topic_id": "welcome",
-            "title": "¡Hola! Soy tu Asistente Local de TaxPrep" if is_es else "Hi! I'm your TaxPrep Local Assistant",
+            "title": (
+                "¡Hola! Todo muy bien por aquí" if (is_es and is_how_are_you)
+                else "¡Hola! Soy TaxPrep IA" if is_es
+                else "Hi! Doing great and ready to help" if is_how_are_you
+                else "Hi! I'm TaxPrep AI"
+            ),
             "summary": (
-                f"Trabajo 100 % offline en tu computadora con las reglas federales del IRS ({yr}) y puedo explicar tus cálculos en vivo sin exponer tu SSN."
+                f"¡Hola! Estoy muy bien y listo para ayudarte **100 % offline** con tu **Form 1040 ({yr})**. Puedo aclarar dudas del IRS, explicar tus cálculos actuales en RAM (sin mostrar SSN) y simular escenarios *'¿Qué pasa si…?'*. ¿Por dónde quieres empezar?"
                 if is_es
-                else f"I run 100% offline on your computer using {yr} IRS federal rules and can explain your live return calculations without exposing your SSN."
+                else f"Hi! I'm doing great and ready to help **100% offline** with your **{yr} Form 1040**. I can answer IRS questions, explain your live RAM calculations (without exposing SSNs), and run *'What if…?'* simulations. Where would you like to start?"
             ),
             "bullets": (
                 [
-                    "Pregúntame sobre el Form 1040, Schedule 1-A (propinas, horas extra, auto, Senior), SALT en Schedule A, EIC, CTC/8812, 1095-A/8962, W-2, 1099, W-4, 1040-ES, 4868 y 9465.",
-                    "Pregúntame sobre tu perfil actual: 'Explica mi reembolso', '¿Por qué no califico para EIC?' o '¿Qué debo revisar antes de exportar?'.",
-                    "Pregúntame sobre la app: Bóveda cifrada, respaldos .zip, TextoDocx o bloqueo por contraseña.",
+                    "Guía rápida: pregúntame *'¿Cómo me puedes ayudar a llenar la 1040?'* o *'¿Qué debo revisar antes de exportar?'*.",
+                    "Simulaciones en RAM: *'¿Qué pasa si gano $5,000 más?'*, *'¿Cuánto ahorro si aporto $3,000 a una IRA?'* o *'¿Y si agrego 1 hijo?'*.",
+                    "Dudas del IRS y la app: W-2, 1099, 1098, Schedule 1-A, SALT, EIC, CTC/8812, Bóveda cifrada y respaldos .zip.",
                 ]
                 if is_es
                 else [
-                    "Ask about Form 1040, Schedule 1-A (tips, overtime, car loan, Senior), Schedule A SALT, EIC, CTC/8812, 1095-A/8962, W-2, 1099, W-4, 1040-ES, 4868, and 9465.",
-                    "Ask about your open return: 'Explain my refund', 'Why didn't I qualify for EIC?', or 'What should I double-check before exporting?'.",
-                    "Ask about the app: Encrypted Vault, .zip backups, TextoDocx, or password lock.",
+                    "Quick guide: ask *'How can you help me fill out Form 1040?'* or *'What should I double-check before exporting?'*.",
+                    "Live RAM simulations: *'What if I earn $5,000 more?'*, *'How much would I save if I contribute $3,000 to an IRA?'*, or *'What if I add 1 child?'*.",
+                    "IRS rules & app help: W-2, 1099, 1098, Schedule 1-A, SALT, EIC, CTC/8812, Encrypted Vault, and .zip backups.",
                 ]
             ),
             "source": f"TaxPrep Local Offline AI ({yr})",
             "action": None,
-            "followups": get_assistant_suggestions(yr, lang),
+            "followups": (
+                [
+                    "¿Cómo me puedes ayudar a llenar la 1040?",
+                    "Explica mi reembolso o saldo en este perfil",
+                    "¿Cuánto impuesto pago si gano $65,000 siendo Soltero?",
+                    f"¿Cuál es la Deducción Estándar y el límite SALT en {yr}?",
+                ]
+                if is_es
+                else [
+                    "How can you help me fill out Form 1040?",
+                    "Explain my refund or balance due in this profile",
+                    "How much tax would I pay if I earn $65,000 as Single?",
+                    f"What are the {yr} Standard Deduction and SALT caps?",
+                ]
+            ),
             "live_diagnostic": False,
             "meta": meta,
         }
 
-    # Check prior topic from RAM conversation history for short follow-ups
+    if _THANKS_BYE_RE.match(norm_q):
+        return {
+            "ok": True,
+            "topic_id": "welcome",
+            "title": "¡Con mucho gusto!" if is_es else "You're very welcome!",
+            "summary": (
+                f"Cuando tengas otra duda sobre el **Form 1040 ({yr})**, tus formularios W-2/1099/1098 o quieras simular un escenario en RAM, solo escríbeme aquí. ¡Éxito con tu declaración!"
+                if is_es
+                else f"Whenever you have another question about **{yr} Form 1040**, your W-2/1099/1098 forms, or want to run a RAM simulation, just ask here. Best of luck with your return!"
+            ),
+            "bullets": [],
+            "source": f"TaxPrep Local Offline AI ({yr})",
+            "action": None,
+            "followups": (
+                ["¿Qué debo revisar antes de exportar?", "Explica mi reembolso o saldo en este perfil"]
+                if is_es
+                else ["What should I double-check before exporting?", "Explain my refund or balance due in this profile"]
+            ),
+            "live_diagnostic": False,
+            "meta": meta,
+        }
+
+    if _HOW_TO_USE_APP_RE.search(norm_q):
+        return {
+            "ok": True,
+            "topic_id": "welcome",
+            "title": (
+                f"Cómo usar TaxPrep Local paso a paso ({yr})"
+                if is_es
+                else f"How to Use TaxPrep Local Step by Step ({yr})"
+            ),
+            "summary": (
+                "Sigue el menú de la barra izquierda de arriba hacia abajo (o el botón **Siguiente Paso →** al final de cada pantalla). Todo se guarda cifrado **100 % en tu computadora** con AES-256-GCM:"
+                if is_es
+                else "Follow the left sidebar from top to bottom (or click **Next Step →** at the bottom of each screen). Everything stays **100% encrypted locally on your PC** with AES-256-GCM:"
+            ),
+            "bullets": (
+                [
+                    "**1. Perfil (arriba izquierda):** pulsa `+ Nuevo perfil` (o elige uno existente), selecciona el Año Fiscal y tu Estado Civil.",
+                    "**2. Documentos (Bóveda):** pulsa `+ Adjuntar PDF` para guardar tus W-2, 1099, 1098 o 1095-A; las 20 formas compatibles se autodetectan y puedes abrirlas lado a lado mientras llenas los campos.",
+                    "**3. Datos Personales y Dependientes:** ingresa nombre, apellidos, SSN (oculto con 👁️), fecha de nacimiento, dirección y dependientes.",
+                    "**4. Ingresos, Schedule 1/1-A y Deducciones:** llena tus W-2, 1098, 1095-A, 1099 y gastos; la app compara automáticamente Deducción Estándar vs. Schedule A y calcula tu reembolso en vivo arriba.",
+                    "**5. Resumen Línea por Línea y W-4/1040-ES:** revisa cada línea del Form 1040 y sus anexos, o genera tu W-4, pagos estimados 1040-ES, prórroga 4868 o plan de pagos 9465.",
+                    "**6. PDFs Oficiales del IRS:** verifica los 6 puntos de la Lista Pre-Exportación y pulsa **Guardar Paquete Completo** (o **Ver Paquete Completo**). Si tienes duda con cualquier campo (ej. *Titular*, *EIN*, *PMI*), pregúntame aquí.",
+                ]
+                if is_es
+                else [
+                    "**1. Return Profile (top-left):** click `+ New Profile` (or select an existing one), set the Tax Year, and pick your Filing Status.",
+                    "**2. Documents (Vault):** click `+ Attach PDF` for your W-2, 1099, 1098, or 1095-A PDFs—all 20 supported forms auto-detect and open side-by-side while typing.",
+                    "**3. Personal & Dependents:** enter names, SSN (masked with 👁️), date of birth, address, and dependents.",
+                    "**4. Income, Schedule 1/1-A & Deductions:** enter W-2, 1098, 1095-A, 1099, and expenses; TaxPrep auto-compares Standard vs. Schedule A and updates your live refund/balance in the top bar.",
+                    "**5. Form 1040 Line Summary & W-4/1040-ES:** inspect every line across Form 1040 and its Schedules, or generate W-4, 1040-ES vouchers, Form 4868 extension, or Form 9465 payment plan.",
+                    "**6. Official IRS PDFs:** verify the 6-item Pre-Export Checklist and click **Save Complete Packet** (or **View Complete Packet**). Ask me anytime about any field (e.g., *Owner*, *EIN*, *PMI*).",
+                ]
+            ),
+            "source": f"TaxPrep Local Offline AI ({yr}) — Guía Rápida" if is_es else f"TaxPrep Local Offline AI ({yr}) — Quick Guide",
+            "action": {"modal": "guide", "label": "Abrir Guía Paso a Paso" if is_es else "Open Step-by-Step Guide"},
+            "followups": (
+                [
+                    "¿Qué es un titular?",
+                    "¿Qué es el EIN del empleador?",
+                    "¿Qué es la W-2?",
+                    "¿Qué debo revisar antes de exportar?",
+                ]
+                if is_es
+                else [
+                    "What is Owner (Taxpayer/Spouse)?",
+                    "What is an Employer EIN?",
+                    "What is Form W-2?",
+                    "What should I double-check before exporting?",
+                ]
+            ),
+            "live_diagnostic": False,
+            "meta": meta,
+        }
+
+    if _ABOUT_HOW_TO_HELP_RE.search(norm_q):
+        return {
+            "ok": True,
+            "topic_id": "welcome",
+            "title": (
+                f"Cómo te ayudo a llenar tu Form 1040 ({yr})"
+                if is_es
+                else f"How I Help You Complete Form 1040 ({yr})"
+            ),
+            "summary": (
+                f"Soy **TaxPrep IA**, un asistente local integrado que corre **100 % offline en tu computadora** (sin internet ni servidores externos). Te acompaño paso a paso para completar tu **Form 1040 federal ({yr})** con las reglas oficiales del IRS:"
+                if is_es
+                else f"I'm **TaxPrep AI**, a built-in local assistant running **100% offline on your computer** (zero internet or external servers). Here is how I help you step by step with your **{yr} Federal Form 1040**:"
+            ),
+            "bullets": (
+                [
+                    "**1. Documentos y Bóveda:** adjunta tus PDFs (W-2, 1099, 1098, 1095-A) en Documentos — las 20 formas compatibles se autodetectan y se cifran con AES-256-GCM.",
+                    "**2. Datos Personales e Ingresos:** pregúntame cualquier casilla (ej. *'¿Qué significa Casilla 12 código TP y TT del W-2?'* o *'¿Quién califica como dependiente?'*).",
+                    "**3. Diagnóstico en vivo (RAM):** pregúntame *'Explica mi reembolso'*, *'Compara mi Deducción Estándar vs. Schedule A'* o *'¿Por qué califiqué o no para EIC?'* sin exponer tu SSN.",
+                    "**4. Simulaciones '¿Qué pasa si…?':** prueba escenarios en RAM sin dañar tu declaración (ej. *'¿Cuánto ahorro si aporto $3,000 a una IRA?'* o *'¿Y si agrego 1 hijo?'*).",
+                    "**5. Revisión final:** antes de generar tu paquete oficial del IRS, pregúntame *'¿Qué debo revisar antes de exportar?'*.",
+                ]
+                if is_es
+                else [
+                    "**1. Documents & Vault:** attach your PDFs (W-2, 1099, 1098, 1095-A) in Documents—all 20 supported forms are auto-detected and AES-256-GCM encrypted.",
+                    "**2. Personal Info & Income:** ask about any box or rule (e.g., *'What do W-2 Box 12 codes TP and TT mean?'* or *'Who qualifies as a dependent?'*).",
+                    "**3. Live Diagnostics (RAM):** ask *'Explain my refund'*, *'Compare my Standard vs. Schedule A deduction'*, or *'Why did or didn't I qualify for EIC?'* with zero SSN exposure.",
+                    "**4. 'What if…?' Simulations:** test scenarios safely in RAM without altering your saved return (e.g., *'How much would I save if I contribute $3,000 to an IRA?'* or *'What if I add 1 child?'*).",
+                    "**5. Final Pre-Export Audit:** before exporting your official IRS PDF packet, ask *'What should I double-check before exporting?'*.",
+                ]
+            ),
+            "source": f"TaxPrep Local Offline AI ({yr})",
+            "action": {"modal": "guide", "label": "Abrir Guía Paso a Paso" if is_es else "Open Step-by-Step Guide"},
+            "followups": (
+                [
+                    "Explica mi reembolso o saldo en este perfil",
+                    "¿Qué significa la casilla 12 código TP y TT del W-2?",
+                    "¿Qué pasa si gano $5,000 más?",
+                    "¿Qué debo revisar antes de exportar?",
+                ]
+                if is_es
+                else [
+                    "Explain my refund or balance due in this profile",
+                    "What do W-2 Box 12 codes TP and TT mean?",
+                    "What if I earn $5,000 more?",
+                    "What should I double-check before exporting?",
+                ]
+            ),
+            "live_diagnostic": False,
+            "meta": meta,
+        }
+
+    # 1.5) Clear off-topic guard for everyday non-tax questions (jokes, recipes, weather, sports, etc.)
+    if _NON_TAX_OFFTOPIC_RE.search(norm_q) and not _ANY_TAX_ANCHOR_RE.search(norm_q):
+        return {
+            "ok": True,
+            "topic_id": "off_topic",
+            "title": (
+                "Solo estoy preparado para impuestos federales (Form 1040)"
+                if is_es
+                else "Prepared Exclusively for U.S. Federal Taxes (Form 1040)"
+            ),
+            "summary": (
+                f"Esa pregunta está fuera de mi especialidad. **TaxPrep IA** está diseñado exclusivamente para ayudarte a llenar el **Form 1040 federal del IRS ({yr})**, explicar tus cálculos en memoria RAM y orientarte sobre el uso de TaxPrep Local — no estoy preparado para responder preguntas fuera del tema de impuestos."
+                if is_es
+                else f"That question is outside my scope. **TaxPrep AI** is built exclusively to help you complete **U.S. Federal Form 1040 ({yr})**, explain your live RAM calculations, and guide you through TaxPrep Local—I am not designed to answer questions outside federal taxes."
+            ),
+            "bullets": (
+                [
+                    "Sí puedo ayudarte con: casillas de W-2/1099/1098/1095-A, Deducción Estándar vs. Schedule A (SALT), Schedule 1-A, dependientes, EIC, CTC/8812, prórrogas (4868), planes de pago (9465) y uso de TaxPrep Local.",
+                    "También puedo simular escenarios fiscales en RAM como *'¿Cuánto impuesto pago si gano $65,000 siendo Soltero?'* o revisar tu perfil abierto.",
+                ]
+                if is_es
+                else [
+                    "I can help with: W-2/1099/1098/1095-A boxes, Standard vs. Schedule A (SALT), Schedule 1-A, dependents, EIC, CTC/8812, extensions (4868), payment plans (9465), and TaxPrep Local features.",
+                    "I can also run RAM tax simulations like *'How much tax would I pay if I earn $65,000 as Single?'* or audit your open return.",
+                ]
+            ),
+            "source": f"TaxPrep Local Offline AI ({yr}) — Alcance Exclusivo IRS 1040" if is_es else f"TaxPrep Local Offline AI ({yr}) — Form 1040 Only Scope",
+            "action": None,
+            "followups": (
+                [
+                    "¿Cómo me puedes ayudar a llenar la 1040?",
+                    "Explica mi reembolso o saldo en este perfil",
+                    "¿Cuánto impuesto pago si gano $65,000 siendo Soltero?",
+                    f"¿Cuál es la Deducción Estándar y el límite SALT en {yr}?",
+                ]
+                if is_es
+                else [
+                    "How can you help me fill out Form 1040?",
+                    "Explain my refund or balance due in this profile",
+                    "How much tax would I pay if I earn $65,000 as Single?",
+                    f"What are the {yr} Standard Deduction and SALT caps?",
+                ]
+            ),
+            "live_diagnostic": False,
+            "meta": meta,
+        }
+
+    # Check prior topic from RAM conversation history for multi-turn follow-ups
     prev_topic = ""
     if isinstance(history, list):
         for turn in reversed(history[-6:]):
-            if isinstance(turn, dict) and turn.get("topic_id") and turn["topic_id"] not in ("welcome", "out_of_scope", "no_match"):
-                prev_topic = str(turn["topic_id"])
-                break
+            if isinstance(turn, dict) and turn.get("topic_id") and turn["topic_id"] not in ("welcome", "out_of_scope", "no_match", "clarify"):
+                tid_hist = str(turn["topic_id"])
+                if not tid_hist.startswith("sim_"):
+                    prev_topic = tid_hist
+                    break
 
-    # 2) Out-of-scope guard for individual state/territorial/corporate tax returns (unless asking about SALT, PR § 933, community property, multi-state 1040, or age of majority)
+    # 2) Out-of-scope guard for individual state/territorial/corporate tax returns
     if _STATE_RETURN_RE.search(norm_q) and not re.search(
         r"\b(salt|schedule a|5e|property tax|933|bona fide|1040|community property|propiedad ganancial|ganancial|dos estados|two states|mude de estado|moved states|menor de edad|mayoria de edad)\b",
         norm_q,
@@ -1232,9 +1935,60 @@ def ask_tax_assistant(
             "meta": meta,
         }
 
-    # 3) Live 1040 profile diagnostic when the user asks about their own open profile
-    is_personal = bool(_PERSONAL_RE.search(norm_q))
-    is_followup = bool(_FOLLOWUP_RE.search(norm_q)) and len(norm_q) <= 65
+    idx = _get_index(yr)
+    is_followup = bool(_FOLLOWUP_RE.search(norm_q)) and len(norm_q) <= 80
+
+    # 2.5) Conversational Memory: status-specific or "where do I enter it?" follow-up on previous topic
+    if prev_topic and prev_topic in idx.entries and is_followup:
+        mentioned_fs = detect_mentioned_filing_status(norm_q)
+        explicit_sim_switch = bool(re.search(r"\b(cambio a|cambiar a|simula|switch to|simulate|\$|000)\b", norm_q))
+        if mentioned_fs is not None and prev_topic in _STATUS_SENSITIVE_TOPICS and not explicit_sim_switch:
+            status_lead = _build_status_followup_note(prev_topic, mentioned_fs, rules, yr, is_es)
+            if status_lead:
+                entry = idx.entries[prev_topic]
+                resp = _format_kb_response(entry, is_es, meta)
+                fs_lbl = _STATUS_LABELS["es" if is_es else "en"][mentioned_fs.value]
+                resp["title"] = f"{resp['title']} — {fs_lbl}"
+                resp["summary"] = status_lead
+                resp["followups"] = (
+                    [f"¿Qué pasa si cambio a {fs_lbl}?", "Explica mi reembolso o saldo en este perfil"]
+                    if is_es
+                    else [f"What if I switch to {fs_lbl}?", "Explain my refund or balance due in this profile"]
+                )
+                return resp
+
+        if _WHERE_TO_ENTER_RE.search(norm_q) and len(norm_q.split()) <= 10:
+            entry = idx.entries[prev_topic]
+            resp = _format_kb_response(entry, is_es, meta)
+            act_lbl = (resp.get("action") or {}).get("label") or ("la pestaña correspondiente" if is_es else "the matching tab")
+            resp["summary"] = (
+                f"Para ingresar **{resp['title']}** en TaxPrep Local, ve a **{act_lbl}** usando el botón directo abajo. {resp['summary']}"
+                if is_es
+                else f"To enter **{resp['title']}** in TaxPrep Local, open **{act_lbl}** using the shortcut button below. {resp['summary']}"
+            )
+            return resp
+
+    # 2.75) Built-in TaxPrep & IRS Glossary ("¿Qué es un titular?", "¿Qué es el PMI?", "¿Qué es la 1095-A?")
+    glossary_resp = lookup_glossary_term(q_raw, lang=lang, tax_year=yr, meta=meta)
+    if glossary_resp is not None:
+        return glossary_resp
+
+    # 3) Live RAM What-If Simulator ("¿Qué pasa si gano $5,000 más?", "¿Cuánto ahorro si aporto $3,000 a IRA?", etc.)
+    sim_resp = try_run_what_if_simulation(
+        q_raw,
+        lang=lang,
+        tax_year=yr,
+        active_input=active_input,
+        active_calc=active_calc,
+        meta=meta,
+    )
+    if sim_resp is not None:
+        return sim_resp
+
+    # 4) Live 1040 profile diagnostic when the user asks about their own open profile (or "¿y en mi caso?" / "¿me aplica?")
+    is_personal = bool(_PERSONAL_RE.search(norm_q)) or (
+        is_followup and bool(re.search(r"\b(en mi caso|me aplica|aplica para mi|para mi perfil|in my case|does it apply|does that apply|for my profile)\b", norm_q))
+    )
     if active_input is not None and active_calc is not None and is_personal:
         diag_kind = _detect_diagnostic_kind(norm_q, inherited_topic=prev_topic if is_followup else "")
         if diag_kind:
@@ -1242,7 +1996,7 @@ def ask_tax_assistant(
                 diag_kind,
                 active_input,
                 active_calc,
-                get_tax_rules(yr),
+                rules,
                 lang,
                 vault_docs=vault_docs,
             )
@@ -1250,22 +2004,36 @@ def ask_tax_assistant(
             diag["meta"] = meta
             return diag
 
-    # 4) Hybrid FTS5 + Synonym + Fuzzy Knowledge Base Search
-    idx = _get_index(yr)
+    # 5) Hybrid FTS5 + Synonym + Fuzzy Knowledge Base Search
     hits = idx.search(q_raw, limit=3)
 
     # If user asked a short follow-up with weak direct hits, stay on previous topic
     if (not hits or hits[0][1] < 2.2) and is_followup and prev_topic in idx.entries:
         entry = idx.entries[prev_topic]
-        return _format_kb_response(entry, is_es, meta)
+        resp = _format_kb_response(entry, is_es, meta)
+        pnote = _build_profile_note(entry["id"], active_input, active_calc, rules, is_es)
+        if pnote:
+            resp["profile_note"] = pnote
+        return resp
 
-    # Strong primary match -> answer directly (unless two topics are nearly tied at low confidence)
+    # Compound / comparison question combining 2 distinct strong topics
+    compound_resp = _try_synthesize_compound_answer(
+        norm_q, hits, idx, is_es, meta, active_input, active_calc, rules
+    )
+    if compound_resp is not None:
+        return compound_resp
+
+    # Strong primary match -> answer directly + personalize to active profile
     if hits and hits[0][1] >= 2.6:
         top_id, top_sc = hits[0]
         second_sc = hits[1][1] if len(hits) > 1 else 0.0
         if top_sc >= 5.5 or len(hits) == 1 or top_sc >= second_sc * 1.15:
             entry = idx.entries[top_id]
             resp = _format_kb_response(entry, is_es, meta)
+            pnote = _build_profile_note(top_id, active_input, active_calc, rules, is_es)
+            if pnote:
+                resp["profile_note"] = pnote
+            _inject_contextual_sim_chip(resp, top_id, active_input, is_es)
             if len(hits) > 1 and second_sc >= max(3.0, top_sc * 0.65):
                 rel = idx.entries[hits[1][0]]
                 rel_title = rel["title_es"] if is_es else rel["title_en"]
@@ -1296,6 +2064,10 @@ def ask_tax_assistant(
                 else f"*(I interpreted your question as **{interp_title}**)* "
             )
             resp["summary"] = prefix + resp["summary"]
+            pnote = _build_profile_note(best_id, active_input, active_calc, rules, is_es)
+            if pnote:
+                resp["profile_note"] = pnote
+            _inject_contextual_sim_chip(resp, best_id, active_input, is_es)
             if len(ranked_recovery) > 1 and second_sc >= 1.2:
                 rel = idx.entries[ranked_recovery[1][0]]
                 resp["related_title"] = rel["title_es"] if is_es else rel["title_en"]
@@ -1321,11 +2093,11 @@ def ask_tax_assistant(
                 ),
                 "bullets": (
                     [
-                        "Consejo: incluir el formulario (`W-2`, `1099`, `1098`, `1095-A`, `4868`) o el concepto (`propinas`, `SALT`, `dependientes`, `oficina en casa`, `custodia`) mejora la precisión al instante."
+                        "Consejo: incluir el formulario (`W-2`, `1099`, `1098`, `1095-A`, `4868`), un escenario (`¿Qué pasa si gano $5,000 más?`) o el concepto (`propinas`, `SALT`, `dependientes`, `oficina en casa`, `custodia`) mejora la precisión al instante."
                     ]
                     if is_es
                     else [
-                        "Tip: including a form number (`W-2`, `1099`, `1098`, `1095-A`, `4868`) or key concept (`tips`, `SALT`, `dependents`, `home office`, `custody`) gives an instant exact match."
+                        "Tip: including a form number (`W-2`, `1099`, `1098`, `1095-A`, `4868`), a scenario (`What if I earn $5,000 more?`), or key concept (`tips`, `SALT`, `dependents`, `home office`, `custody`) gives an instant exact match."
                     ]
                 ),
                 "source": f"TaxPrep Local Offline AI ({yr}) — Smart Clarification",
@@ -1335,25 +2107,29 @@ def ask_tax_assistant(
                 "meta": meta,
             }
 
-    # Level 3 Recovery: Completely vague / unmatched -> friendly rephrasing guide + main category chips
+    # Level 3 Recovery: Completely vague / unmatched -> clearly state IRS 1040-only scope + rephrasing guide
     return {
         "ok": True,
         "topic_id": "no_match",
-        "title": "Replantea tu pregunta para ayudarte mejor" if is_es else "Try rephrasing your question",
-        "summary": (
-            "No encontré relación con mi base verificada del IRS (Form 1040) ni de TaxPrep Local. Para evitar inventar leyes fiscales, intenta preguntar de otra forma:"
+        "title": (
+            "Fuera de tema o sin coincidencia en impuestos federales"
             if is_es
-            else "I couldn't match this to my verified IRS (Form 1040) or TaxPrep Local knowledge base. To avoid guessing tax law, try rephrasing your question:"
+            else "Outside federal tax scope or no exact match"
+        ),
+        "summary": (
+            "**TaxPrep IA** está preparado únicamente para responder preguntas sobre **impuestos federales del IRS (Form 1040)** y el uso de TaxPrep Local. Si tu consulta es sobre otro tema ajeno a impuestos, no puedo responderla; si sí se relaciona con tu declaración 1040, intenta replantearla así:"
+            if is_es
+            else "**TaxPrep AI** is prepared exclusively for **U.S. Federal IRS Form 1040 taxes** and TaxPrep Local usage. If your question is outside tax topics, I cannot answer it; if it is about your 1040 return, try rephrasing it like this:"
         ),
         "bullets": (
             [
                 "Menciona el formulario o concepto federal (ej.: `W-2`, `1099-NEC`, `1098`, `1095-A`, `propinas`, `SALT`, `dependientes`, `custodia`, `oficina en casa`, `becas` o `respaldo .zip`).",
-                "Para revisar tu declaración abierta en memoria RAM, escribe por ejemplo: `Explica mi reembolso` o `¿Qué debo revisar antes de exportar?`.",
+                "También puedes simular escenarios en RAM: `¿Qué pasa si gano $5,000 más?`, `¿Cuánto ahorro si aporto $3,000 a una IRA?` o `¿Y si agrego 1 hijo?`.",
             ]
             if is_es
             else [
                 "Include a federal form or topic (e.g., `W-2`, `1099-NEC`, `1098`, `1095-A`, `tips`, `SALT`, `dependents`, `custody`, `home office`, `scholarships`, or `.zip backup`).",
-                "To inspect your open return in RAM, try: `Explain my refund` or `What should I double-check before exporting?`.",
+                "You can also simulate scenarios in RAM: `What if I earn $5,000 more?`, `How much would I save if I contribute $3,000 to an IRA?`, or `What if I add 1 child?`.",
             ]
         ),
         "source": f"TaxPrep Local Offline AI ({yr}) — Zero-Hallucination Guard",
@@ -1361,16 +2137,16 @@ def ask_tax_assistant(
         "followups": (
             [
                 "Explica mi reembolso o saldo en este perfil",
+                "¿Qué pasa si gano $5,000 más?",
                 f"¿Cuál es la Deducción Estándar y el límite SALT en {yr}?",
                 "¿Quién califica como dependiente?",
-                "¿Cómo funciona el cifrado de la Bóveda y respaldos .zip?",
             ]
             if is_es
             else [
                 "Explain my refund or balance due in this profile",
+                "What if I earn $5,000 more?",
                 f"What are the {yr} Standard Deduction and SALT caps?",
                 "Who qualifies as a dependent?",
-                "How do Vault encryption and .zip backups work?",
             ]
         ),
         "live_diagnostic": False,

@@ -156,7 +156,8 @@ SYNONYM_GROUPS: list[tuple[str, ...]] = [
     ("backup", "respaldo", "zip", "migrar", "cambiar de pc", "restaurar", "restore", "exportar"),
     ("textodocx", "docx", "word", "carta", "ortografia", "spellcheck", "corrector", "editor"),
     ("lock", "candado", "password", "contrasena", "usuario", "bloquear", "ajustes", "settings"),
-    ("waiver", "exencion", "responsabilidad", "legal", "aviso", "cpa", "firmar", "correo", "mail"),
+    ("waiver", "exencion", "responsabilidad", "legal", "aviso", "cpa"),
+    ("firma", "firmar", "firma digital", "firma electronica", "tinta", "signature", "sign", "digital signature", "wet ink"),
     ("tools", "herramientas", "calculadora", "sumadora", "millas", "mileage", "fechas", "notas", "pendientes"),
 ]
 
@@ -1390,5 +1391,31 @@ KNOWLEDGE_ENTRIES: list[dict[str, Any]] = [
         "action": {"tab": "income", "label_en": "Open Income (All W-2s)", "label_es": "Ir a Ingresos (Todos los W-2)"},
         "followups_en": ["What is the SALT deduction cap for {year}?", "Explain Form W-2 boxes (1, 2, 12 & 17)"],
         "followups_es": ["¿Cuál es el límite SALT en {year}?", "Explica las casillas del W-2 (1, 2, 12 y 17)"],
+    },
+    {
+        "id": "digital_signature_irs_rules",
+        "category": "app_usage",
+        "title_en": "Signing in TaxPrep Local vs. Paper Mail (Wet Ink) & E-File Signatures",
+        "title_es": "Firma Digital en TaxPrep vs. Correo Postal (Tinta) y Firma Electrónica (e-file)",
+        "summary_en": "If you plan to **mail a paper Form 1040 to the IRS**, leave the in-app signature box BLANK (or click Clear), print the PDF, and **sign by hand in original ink ('wet ink')**—the IRS does NOT accept printed/drawn PDF signatures on mailed Form 1040 returns. Signing inside TaxPrep is safe and useful for your personal archived PDF copies, Form W-4 copies for your employer, or the internal Liability Waiver.",
+        "summary_es": "Si vas a **enviar tu Form 1040 impreso por correo postal al IRS**, deja el recuadro de firma de la app EN BLANCO (o pulsa Limpiar), imprime el PDF y **firma a mano en tinta original** — el IRS NO acepta firmas digitales dibujadas/impresas en el Form 1040 enviado en papel. Firmar dentro de TaxPrep no daña tus cálculos y sí es ideal para tus copias personales archivadas, entregar el Form W-4 a tu empleador o firmar la Exención de Responsabilidad.",
+        "details_en": [
+            "Paper mail to the IRS (Form 1040 Page 2): An unsigned paper Form 1040—or one rejected for lacking an original handwritten signature—is treated by the IRS as NOT filed, which can delay refunds or trigger late-filing penalties. On Married Filing Jointly (MFJ), BOTH spouses must sign in ink.",
+            "What happens if you already signed inside TaxPrep? Nothing is broken—simply go to Deductions & Signatures, click 'Clear' on the signature pad(s), and re-export the PDF cleanly before printing to mail by post.",
+            "Filing electronically (IRS Free File / e-file): Drawn PDF signatures are NOT used for e-file. On IRS.gov/freefile you sign electronically using your Prior-Year AGI or your 6-digit IRS IP PIN (Self-Select PIN).",
+            "When in-app signatures ARE great to use: Electronic personal archive copies in your encrypted Vault, Form W-4 PDFs submitted to HR/employers (most accept electronic W-4 signatures), and the bilingual Unpaid Assistance Waiver.",
+        ],
+        "details_es": [
+            "Envío por correo postal al IRS (Form 1040 Página 2): una declaración en papel sin firma manuscrita original puede ser devuelta por el IRS como NO radicada, retrasando el reembolso o causando multas. En Casado en Conjunto (MFJ), AMBOS cónyuges deben firmar en tinta original.",
+            "¿Qué sucede si ya la firmaste dentro de TaxPrep? No pasa nada malo ni daña tus datos: si vas a imprimir para correo postal, simplemente entra a Deducciones y Firmas, pulsa 'Limpiar' en el recuadro de firma y vuelve a exportar el PDF limpio para firmarlo a mano con bolígrafo.",
+            "Si radicas por internet (IRS Free File / e-file): la firma dibujada del PDF NO se usa para radicar electrónicamente; en IRS.gov/freefile firmas con tu AGI del año anterior o tu IP PIN de 6 dígitos (Self-Select PIN).",
+            "Cuándo SÍ conviene usar la firma de la app: para tus copias digitales de archivo en la Bóveda, para el Form W-4 que entregas a tu empleador (Recursos Humanos suele aceptarlo digital) y para la Exención de Responsabilidad bilingüe.",
+        ],
+        "source_en": "IRS Form 1040 Instructions (Page 2 'Sign Your Return'), IRC § 6061, IRM 10.10.1",
+        "source_es": "Instrucciones Form 1040 del IRS (Página 2 'Sign Your Return'), IRC § 6061, IRM 10.10.1",
+        "keywords": "firma firmar firma digital firma electronica tinta boligrafo a mano signature sign digital signature wet ink imprimir correo mail e-file free file limpiar firma aceptar irs acepta",
+        "action": {"tab": "deductions", "label_en": "Open Signatures Section", "label_es": "Ir a Firmas y Deducciones"},
+        "followups_en": ["What should I double-check before exporting?", "What is an IRS IP PIN?", "How do I use IRS Free File?"],
+        "followups_es": ["¿Qué debo revisar antes de exportar?", "¿Qué es el IP PIN del IRS?", "¿Cómo envío gratis con IRS Free File?"],
     },
 ]

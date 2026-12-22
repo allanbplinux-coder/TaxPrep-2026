@@ -2146,6 +2146,7 @@
     }
     document.getElementById("guideSearchInput")?.addEventListener("input", () => renderGuideModal());
     document.getElementById("btnOpenGuide").onclick = () => {
+      document.getElementById("faqModal")?.classList.add("hidden");
       const gs = document.getElementById("guideSearchInput");
       if (gs) gs.value = "";
       renderGuideModal();
@@ -2165,6 +2166,11 @@
     document.getElementById("btnDoneFaq").onclick = closeFaq;
     document.getElementById("btnFaqOpenAi")?.addEventListener("click", () => {
       closeFaq();
+      if (typeof window.openLocalAiAssistant === "function") {
+        window.openLocalAiAssistant();
+      }
+    });
+    document.getElementById("btnSidebarOpenAi")?.addEventListener("click", () => {
       if (typeof window.openLocalAiAssistant === "function") {
         window.openLocalAiAssistant();
       }
@@ -3102,6 +3108,15 @@
     let aiBusy = false;
     let aiNoticeAcceptedThisSession = false;
     let aiPendingOpenAfterNotice = false;
+    let aiActiveTypingFinish = null;
+
+    const finishActiveAiTyping = () => {
+      if (typeof aiActiveTypingFinish === "function") {
+        const fn = aiActiveTypingFinish;
+        aiActiveTypingFinish = null;
+        fn();
+      }
+    };
 
     const updateAiYearDisplays = (meta) => {
       const yr = meta?.tax_year || (state.input && state.input.tax_year) || 2026;
@@ -3125,7 +3140,27 @@
       return escaped
         .replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>")
         .replace(/\*([^*]+)\*/g, "<em>$1</em>")
-        .replace(/`([^`]+)`/g, "<code>$1</code>");
+        .replace(/`([^`]+)`/g, "<code>$1</code>")
+        .replace(/\n\n+/g, "<br><br>")
+        .replace(/\n/g, "<br>");
+    };
+
+    const stripAiMarkdown = (rawText) =>
+      String(rawText || "")
+        .replace(/\*\*([^*]+)\*\*/g, "$1")
+        .replace(/\*([^*]+)\*/g, "$1")
+        .replace(/`([^`]+)`/g, "$1");
+
+    const buildAiPlainCopyText = (res) => {
+      const lines = [];
+      if (res.title) lines.push(stripAiMarkdown(res.title));
+      if (res.profile_note) lines.push(stripAiMarkdown(res.profile_note));
+      if (res.summary) lines.push(stripAiMarkdown(res.summary));
+      if (Array.isArray(res.bullets) && res.bullets.length) {
+        res.bullets.forEach((b) => lines.push(`• ${stripAiMarkdown(b)}`));
+      }
+      if (res.source) lines.push(`${t("toolsAiSourceLbl")} ${res.source}`);
+      return lines.join("\n");
     };
 
     const scrollAiToBottom = () => {
@@ -3168,15 +3203,23 @@
       scrollAiToBottom();
     };
 
-    const appendAiBotBubble = (res) => {
+    const appendAiBotBubble = (res, animateTyping = true) => {
       if (!aiChatThread) return;
+      finishActiveAiTyping();
       const row = document.createElement("div");
       row.className = "ai-msg-row is-bot";
       const bullets = Array.isArray(res.bullets) && res.bullets.length
         ? `<ul class="ai-bot-bullets">${res.bullets.map((b) => `<li>${formatAiRichText(b)}</li>`).join("")}</ul>`
         : "";
-      const liveBadge = res.live_diagnostic
-        ? `<span class="ai-live-badge">${escHtml(t("toolsAiLiveBadge"))}</span>`
+      const badgeHtml = res.is_simulation
+        ? `<span class="ai-sim-badge">${escHtml(t("toolsAiSimBadge"))}</span>`
+        : res.is_glossary
+          ? `<span class="ai-glossary-badge">${escHtml(t("toolsAiGlossaryBadge"))}</span>`
+          : res.live_diagnostic
+            ? `<span class="ai-live-badge">${escHtml(t("toolsAiLiveBadge"))}</span>`
+            : "";
+      const profileNoteHtml = res.profile_note
+        ? `<div class="ai-profile-note">${formatAiRichText(res.profile_note)}</div>`
         : "";
       let actionBtnHtml = "";
       if (res.action && res.action.label) {
@@ -3192,21 +3235,69 @@
       const sourceHtml = res.source || actionBtnHtml
         ? `<div class="ai-meta-foot"><span class="ai-source-txt"><strong>${escHtml(t("toolsAiSourceLbl"))}</strong> ${escHtml(res.source || "")}</span>${actionBtnHtml}</div>`
         : "";
+      const plainCopy = buildAiPlainCopyText(res);
+      const copyBtnHtml = plainCopy
+        ? `<button type="button" class="ai-copy-btn" data-ai-copy="1" title="${escHtml(t("toolsAiCopyBtn"))}" aria-label="${escHtml(t("toolsAiCopyBtn"))}">📋</button>`
+        : "";
+      const rawSummary = String(res.summary || "");
+      const prefersReduced = Boolean(window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches);
+      const shouldType = Boolean(animateTyping && rawSummary.length > 0 && !prefersReduced);
+      const extrasCls = shouldType ? "ai-bot-extras ai-extras-pending" : "ai-bot-extras";
+
       row.innerHTML = `
         <div class="ai-bubble ai-bubble-bot">
           <div class="ai-bot-head">
             <span class="ai-bot-title">${escHtml(res.title || t("toolsAiTitle"))}</span>
-            ${liveBadge}
+            ${badgeHtml}
+            ${copyBtnHtml}
           </div>
-          <p class="ai-bot-summary">${formatAiRichText(res.summary || "")}</p>
-          ${bullets}
-          ${sourceHtml}
-          ${relatedHtml}
-          ${buildAiChipsHtml(res.followups)}
+          ${profileNoteHtml}
+          <p class="ai-bot-summary">${shouldType ? "" : formatAiRichText(rawSummary)}</p>
+          <div class="${extrasCls}">
+            ${bullets}
+            ${sourceHtml}
+            ${relatedHtml}
+            ${buildAiChipsHtml(res.followups)}
+          </div>
         </div>
       `;
+      const copyBtnEl = row.querySelector(".ai-copy-btn");
+      if (copyBtnEl) copyBtnEl.dataset.copyPayload = plainCopy;
       aiChatThread.appendChild(row);
       scrollAiToBottom();
+
+      if (shouldType) {
+        const sumEl = row.querySelector(".ai-bot-summary");
+        const extrasEl = row.querySelector(".ai-bot-extras");
+        const plainSummary = stripAiMarkdown(rawSummary);
+        const totalSteps = Math.max(12, Math.min(28, Math.ceil(plainSummary.length / 8)));
+        const stepSize = Math.max(3, Math.ceil(plainSummary.length / totalSteps));
+        let pos = 0;
+        let timerId = null;
+
+        const completeNow = () => {
+          if (timerId !== null) {
+            clearInterval(timerId);
+            timerId = null;
+          }
+          if (aiActiveTypingFinish === completeNow) aiActiveTypingFinish = null;
+          if (sumEl) sumEl.innerHTML = formatAiRichText(rawSummary);
+          if (extrasEl) extrasEl.classList.remove("ai-extras-pending");
+          scrollAiToBottom();
+        };
+
+        aiActiveTypingFinish = completeNow;
+        timerId = setInterval(() => {
+          pos = Math.min(plainSummary.length, pos + stepSize);
+          if (sumEl) {
+            sumEl.innerHTML = `${escHtml(plainSummary.slice(0, pos))}<span class="ai-typing-cursor"></span>`;
+          }
+          scrollAiToBottom();
+          if (pos >= plainSummary.length) {
+            completeNow();
+          }
+        }, 16);
+      }
     };
 
     const syncAiBootstrap = async (forceWelcomeIfEmpty = false) => {
@@ -3251,16 +3342,18 @@
     const sendAiQuestion = async (rawQuestion) => {
       const q = String(rawQuestion || "").trim();
       if (!q || aiBusy) return;
+      finishActiveAiTyping();
       aiBusy = true;
       if (aiPromptInput) aiPromptInput.value = "";
       appendAiUserBubble(q);
 
       const thinkingRow = document.createElement("div");
       thinkingRow.className = "ai-msg-row is-bot";
-      thinkingRow.innerHTML = `<div class="ai-bubble ai-bubble-bot muted-sm">${escHtml(t("toolsAiThinking"))}</div>`;
+      thinkingRow.innerHTML = `<div class="ai-bubble ai-bubble-bot muted-sm ai-thinking-bubble"><span class="ai-thinking-dots" aria-hidden="true"><span></span><span></span><span></span></span><span>${escHtml(t("toolsAiThinking"))}</span></div>`;
       aiChatThread?.appendChild(thinkingRow);
       scrollAiToBottom();
 
+      const startedAt = performance.now();
       try {
         const res = await window.pywebview.api.ask_local_assistant(
           state.activeReturnId || "",
@@ -3268,12 +3361,17 @@
           state.lang || "en",
           aiChatHistory.slice(-6)
         );
+        const prefersReduced = Boolean(window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches);
+        const elapsed = performance.now() - startedAt;
+        if (!prefersReduced && elapsed < 150) {
+          await new Promise((resolve) => setTimeout(resolve, Math.round(150 - elapsed)));
+        }
         thinkingRow.remove();
         updateAiYearDisplays(res?.meta);
         aiChatHistory.push({ role: "user", text: q });
         aiChatHistory.push({ role: "assistant", topic_id: res?.topic_id || "" });
         if (aiChatHistory.length > 24) aiChatHistory = aiChatHistory.slice(-24);
-        appendAiBotBubble(res || {});
+        appendAiBotBubble(res || {}, true);
       } catch (err) {
         thinkingRow.remove();
         appendAiBotBubble({
@@ -3281,7 +3379,7 @@
           summary: String(err?.message || err || "Error"),
           bullets: [],
           source: "TaxPrep Local",
-        });
+        }, false);
       } finally {
         aiBusy = false;
         aiPromptInput?.focus();
@@ -3379,6 +3477,7 @@
       floatingAiWin?.classList.add("hidden");
     });
     document.getElementById("btnAiClear")?.addEventListener("click", async () => {
+      finishActiveAiTyping();
       aiChatHistory = [];
       await syncAiBootstrap(true);
       showToast(t("toolsAiClearedMsg"));
@@ -3388,7 +3487,22 @@
       e.preventDefault();
       sendAiQuestion(aiPromptInput?.value || "");
     });
-    aiChatThread?.addEventListener("click", (e) => {
+    aiChatThread?.addEventListener("click", async (e) => {
+      const copyBtn = e.target.closest("[data-ai-copy]");
+      if (copyBtn) {
+        const payload = copyBtn.dataset.copyPayload || "";
+        if (payload) {
+          await copyTextReliable(payload);
+          copyBtn.classList.add("copied");
+          copyBtn.textContent = "✓";
+          showToast(t("toolsAiCopiedMsg"));
+          setTimeout(() => {
+            copyBtn.classList.remove("copied");
+            copyBtn.textContent = "📋";
+          }, 1400);
+        }
+        return;
+      }
       const chip = e.target.closest("[data-ai-query]");
       if (chip) {
         sendAiQuestion(chip.dataset.aiQuery || "");
@@ -3402,6 +3516,8 @@
           switchTab(aVal);
         } else if (aType === "modal" && aVal === "settings") {
           openSettingsModal();
+        } else if (aType === "modal" && aVal === "guide") {
+          document.getElementById("btnOpenGuide")?.click();
         } else if (aType === "tool" && aVal === "textodocx") {
           document.getElementById("btnMenuOpenTextoDocx")?.click();
         }
