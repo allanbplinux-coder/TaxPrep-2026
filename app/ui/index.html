@@ -76,8 +76,12 @@
     <aside class="sidebar">
       <div class="brand">
         <img src="logo.png" alt="TaxPrep 1040" class="brand-logo" />
-        <div>
-          <div class="brand-title">TaxPrep Local <span id="appVersionBadge" class="brand-ver-badge">v1.3.34</span> <span id="activeTaxYearBadge" class="brand-form-badge">1040</span></div>
+        <div class="brand-info">
+          <div class="brand-title">TaxPrep Local</div>
+          <div class="brand-meta">
+            <span id="appVersionBadge" class="brand-ver-badge">v1.3.35</span>
+            <span id="activeTaxYearBadge" class="brand-form-badge">1040</span>
+          </div>
           <div class="brand-sub" data-i18n="appSubtitle">100% Local • IRS 1040</div>
         </div>
       </div>
@@ -113,7 +117,7 @@
           <span data-i18n="navIncome">Income &amp; Forms</span>
         </button>
         <button class="nav-item" data-tab="sch1_1a">
-          <span class="nav-icon">✨</span>
+          <span class="nav-icon">🏷️</span>
           <span data-i18n="navSch1_1A">Schedule 1 & 1-A (2026)</span>
         </button>
         <button class="nav-item" data-tab="deductions">
@@ -1523,7 +1527,7 @@
         <div class="settings-section">
           <div class="card-head-row" style="margin-bottom:6px">
             <h3 style="margin:0" data-i18n="setVersionHead">Application Version &amp; Updates</h3>
-            <span id="settingsAppVersionPill" class="pill parsed mono">v1.3.34</span>
+            <span id="settingsAppVersionPill" class="pill parsed mono">v1.3.35</span>
           </div>
           <div class="settings-version-meta">
             <strong data-i18n="setReleaseDateLbl">Update Date:</strong>
@@ -1837,17 +1841,40 @@
         <span class="floating-tool-title" data-i18n="toolsAiTitle">✨ TaxPrep AI</span>
         <span id="aiOfflinePill" class="ai-offline-pill" data-i18n="toolsAiOfflinePill">100% Offline • IRS 2026</span>
       </div>
-      <div class="floating-tool-win-btns">
-        <button type="button" id="btnAiNoticeInfo" class="btn-ghost-sm" data-title-i18n="toolsAiInfoTip" title="Important notice & scope" aria-label="Important notice">ⓘ</button>
-        <button type="button" id="btnAiClear" class="btn-ghost-sm" data-title-i18n="toolsAiClearTip" title="Clear conversation" aria-label="Clear conversation">🗑️</button>
-        <button type="button" id="btnAiMinimize" class="btn-ghost-sm" data-title-i18n="tipMinimize" title="Minimize" aria-label="Minimize">―</button>
-        <button type="button" id="btnAiClose" class="btn-ghost-sm" data-title-i18n="tipClose" title="Close" aria-label="Close">✕</button>
+      <div class="floating-tool-win-btns ai-win-btns">
+        <button type="button" id="btnAiNoticeInfo" class="ai-head-btn" data-title-i18n="toolsAiInfoTip" title="Important notice & scope" aria-label="Important notice">
+          <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="12" cy="12" r="9"></circle>
+            <line x1="12" y1="16" x2="12" y2="12"></line>
+            <line x1="12" y1="8" x2="12.01" y2="8"></line>
+          </svg>
+        </button>
+        <button type="button" id="btnAiClear" class="ai-head-btn" data-title-i18n="toolsAiClearTip" title="Clear conversation" aria-label="Clear conversation">
+          <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <polyline points="3 6 5 6 21 6"></polyline>
+            <path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"></path>
+            <path d="M10 11v6"></path>
+            <path d="M14 11v6"></path>
+            <path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"></path>
+          </svg>
+        </button>
+        <button type="button" id="btnAiMinimize" class="ai-head-btn" data-title-i18n="tipMinimize" title="Minimize" aria-label="Minimize">
+          <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <line x1="6" y1="12" x2="18" y2="12"></line>
+          </svg>
+        </button>
+        <button type="button" id="btnAiClose" class="ai-head-btn ai-head-btn-close" data-title-i18n="tipClose" title="Close" aria-label="Close">
+          <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <line x1="6" y1="6" x2="18" y2="18"></line>
+            <line x1="18" y1="6" x2="6" y2="18"></line>
+          </svg>
+        </button>
       </div>
     </div>
     <div class="floating-tool-body ai-win-body">
       <div id="aiChatThread" class="ai-chat-thread" aria-live="polite"></div>
       <form id="aiComposerForm" class="ai-composer" autocomplete="off">
-        <input type="text" id="aiPromptInput" class="input-ctrl ai-prompt-input" data-i18n-placeholder="toolsAiPlaceholder" placeholder="Ask about IRS 1040, your refund, SALT, EIC, W-2..." />
+        <input type="text" id="aiPromptInput" class="ai-prompt-input" data-i18n-placeholder="toolsAiPlaceholder" placeholder="Ask about IRS 1040, your refund, SALT, EIC, W-2..." />
         <button type="submit" id="btnAiSend" class="btn-primary ai-send-btn" data-i18n="toolsAiSendBtn">Send</button>
       </form>
     </div>

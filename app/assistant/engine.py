@@ -1749,7 +1749,7 @@ def ask_tax_assistant(
                 [
                     "**1. Perfil (arriba izquierda):** pulsa `+ Nuevo perfil` (o elige uno existente), selecciona el Año Fiscal y tu Estado Civil.",
                     "**2. Documentos (Bóveda):** pulsa `+ Adjuntar PDF` para guardar tus W-2, 1099, 1098 o 1095-A; las 20 formas compatibles se autodetectan y puedes abrirlas lado a lado mientras llenas los campos.",
-                    "**3. Datos Personales y Dependientes:** ingresa nombre, apellidos, SSN (oculto con 👁️), fecha de nacimiento, dirección y dependientes.",
+                    "**3. Datos Personales y Dependientes:** ingresa nombre, apellidos, SSN (oculto con el botón Mostrar/Ocultar), fecha de nacimiento, dirección y dependientes.",
                     "**4. Ingresos, Schedule 1/1-A y Deducciones:** llena tus W-2, 1098, 1095-A, 1099 y gastos; la app compara automáticamente Deducción Estándar vs. Schedule A y calcula tu reembolso en vivo arriba.",
                     "**5. Resumen Línea por Línea y W-4/1040-ES:** revisa cada línea del Form 1040 y sus anexos, o genera tu W-4, pagos estimados 1040-ES, prórroga 4868 o plan de pagos 9465.",
                     "**6. PDFs Oficiales del IRS:** verifica los 6 puntos de la Lista Pre-Exportación y pulsa **Guardar Paquete Completo** (o **Ver Paquete Completo**). Si tienes duda con cualquier campo (ej. *Titular*, *EIN*, *PMI*), pregúntame aquí.",
@@ -1758,7 +1758,7 @@ def ask_tax_assistant(
                 else [
                     "**1. Return Profile (top-left):** click `+ New Profile` (or select an existing one), set the Tax Year, and pick your Filing Status.",
                     "**2. Documents (Vault):** click `+ Attach PDF` for your W-2, 1099, 1098, or 1095-A PDFs—all 20 supported forms auto-detect and open side-by-side while typing.",
-                    "**3. Personal & Dependents:** enter names, SSN (masked with 👁️), date of birth, address, and dependents.",
+                    "**3. Personal & Dependents:** enter names, SSN (masked with the Show/Hide toggle), date of birth, address, and dependents.",
                     "**4. Income, Schedule 1/1-A & Deductions:** enter W-2, 1098, 1095-A, 1099, and expenses; TaxPrep auto-compares Standard vs. Schedule A and updates your live refund/balance in the top bar.",
                     "**5. Form 1040 Line Summary & W-4/1040-ES:** inspect every line across Form 1040 and its Schedules, or generate W-4, 1040-ES vouchers, Form 4868 extension, or Form 9465 payment plan.",
                     "**6. Official IRS PDFs:** verify the 6-item Pre-Export Checklist and click **Save Complete Packet** (or **View Complete Packet**). Ask me anytime about any field (e.g., *Owner*, *EIN*, *PMI*).",

@@ -3135,9 +3135,14 @@
       }
     };
 
+    const AI_ICON_COPY_SVG = `<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path></svg>`;
+    const AI_ICON_CHECK_SVG = `<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"></polyline></svg>`;
+    const AI_ICON_EYE_SVG = `<svg class="ai-inline-icon" viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M1 12s4-7 11-7 11 7 11 7-4 7-11 7S1 12 1 12z"></path><circle cx="12" cy="12" r="3"></circle></svg>`;
+
     const formatAiRichText = (rawText) => {
       const escaped = escHtml(String(rawText || ""));
       return escaped
+        .replace(/👁️|👁/g, AI_ICON_EYE_SVG)
         .replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>")
         .replace(/\*([^*]+)\*/g, "<em>$1</em>")
         .replace(/`([^`]+)`/g, "<code>$1</code>")
@@ -3167,35 +3172,46 @@
       if (aiChatThread) aiChatThread.scrollTop = aiChatThread.scrollHeight;
     };
 
-    const buildAiChipsHtml = (chips) => {
+    const clearPreviousAiTurnChips = () => {
+      if (!aiChatThread) return;
+      aiChatThread.querySelectorAll(".ai-turn-chips").forEach((el) => el.remove());
+    };
+
+    const buildAiChipsHtml = (chips, maxItems = 3, extraCls = "ai-turn-chips") => {
       if (!Array.isArray(chips) || !chips.length) return "";
       const items = chips
-        .slice(0, 4)
+        .slice(0, maxItems)
         .map((q) => `<button type="button" class="ai-chip" data-ai-query="${escHtml(q)}">${escHtml(q)}</button>`)
         .join("");
-      return `<div class="ai-chips-wrap">${items}</div>`;
+      return `<div class="ai-chips-wrap ${extraCls}">${items}</div>`;
     };
 
     const renderAiWelcome = (suggestions) => {
       if (!aiChatThread) return;
       aiChatThread.innerHTML = "";
-      const row = document.createElement("div");
-      row.className = "ai-msg-row is-bot";
-      row.innerHTML = `
-        <div class="ai-bubble ai-bubble-bot">
-          <div class="ai-bot-head">
-            <span class="ai-bot-title">${escHtml(t("toolsAiWelcomeTitle"))}</span>
+      const stage = document.createElement("div");
+      stage.className = "ai-welcome-stage";
+      stage.innerHTML = `
+        <div class="ai-welcome-head">
+          <div class="ai-welcome-mark" aria-hidden="true">
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9L12 3z"></path>
+              <path d="M19 15l.9 2.1L22 18l-2.1.9L19 21l-.9-2.1L16 18l2.1-.9L19 15z"></path>
+            </svg>
           </div>
-          <p class="ai-bot-summary">${escHtml(t("toolsAiWelcomeMsg"))}</p>
-          ${buildAiChipsHtml(suggestions)}
+          <div class="ai-welcome-title">${escHtml(t("toolsAiWelcomeTitle"))}</div>
+          <p class="ai-welcome-sub">${escHtml(t("toolsAiWelcomeMsg"))}</p>
         </div>
+        ${buildAiChipsHtml(suggestions, 4, "ai-welcome-chips")}
       `;
-      aiChatThread.appendChild(row);
+      aiChatThread.appendChild(stage);
       scrollAiToBottom();
     };
 
     const appendAiUserBubble = (text) => {
       if (!aiChatThread) return;
+      aiChatThread.querySelectorAll(".ai-welcome-stage").forEach((el) => el.remove());
+      clearPreviousAiTurnChips();
       const row = document.createElement("div");
       row.className = "ai-msg-row is-user";
       row.innerHTML = `<div class="ai-bubble ai-bubble-user">${escHtml(text)}</div>`;
@@ -3206,10 +3222,13 @@
     const appendAiBotBubble = (res, animateTyping = true) => {
       if (!aiChatThread) return;
       finishActiveAiTyping();
+      clearPreviousAiTurnChips();
       const row = document.createElement("div");
       row.className = "ai-msg-row is-bot";
-      const bullets = Array.isArray(res.bullets) && res.bullets.length
-        ? `<ul class="ai-bot-bullets">${res.bullets.map((b) => `<li>${formatAiRichText(b)}</li>`).join("")}</ul>`
+      const bulletList = Array.isArray(res.bullets) ? res.bullets : [];
+      const isNumberedList = bulletList.length > 0 && bulletList.every((b) => /^\s*(?:\*\*)?\d+\.\s+/.test(String(b || "")));
+      const bullets = bulletList.length
+        ? `<ul class="ai-bot-bullets${isNumberedList ? " is-numbered" : ""}">${bulletList.map((b) => `<li>${formatAiRichText(b)}</li>`).join("")}</ul>`
         : "";
       const badgeHtml = res.is_simulation
         ? `<span class="ai-sim-badge">${escHtml(t("toolsAiSimBadge"))}</span>`
@@ -3232,13 +3251,17 @@
       const relatedHtml = res.related_title && res.related_query
         ? `<div class="ai-related-row">${escHtml(t("toolsAiRelatedLbl"))} <button type="button" class="ai-related-link" data-ai-query="${escHtml(res.related_query)}">${escHtml(res.related_title)}</button></div>`
         : "";
-      const sourceHtml = res.source || actionBtnHtml
-        ? `<div class="ai-meta-foot"><span class="ai-source-txt"><strong>${escHtml(t("toolsAiSourceLbl"))}</strong> ${escHtml(res.source || "")}</span>${actionBtnHtml}</div>`
-        : "";
       const plainCopy = buildAiPlainCopyText(res);
       const copyBtnHtml = plainCopy
-        ? `<button type="button" class="ai-copy-btn" data-ai-copy="1" title="${escHtml(t("toolsAiCopyBtn"))}" aria-label="${escHtml(t("toolsAiCopyBtn"))}">📋</button>`
+        ? `<button type="button" class="ai-copy-btn" data-ai-copy="1" title="${escHtml(t("toolsAiCopyBtn"))}" aria-label="${escHtml(t("toolsAiCopyBtn"))}">${AI_ICON_COPY_SVG}<span>${escHtml(t("toolsAiCopyShort"))}</span></button>`
         : "";
+      const footActionsHtml = copyBtnHtml || actionBtnHtml
+        ? `<div class="ai-foot-actions">${copyBtnHtml}${actionBtnHtml}</div>`
+        : "";
+      const sourceHtml = res.source || footActionsHtml
+        ? `<div class="ai-meta-foot"><span class="ai-source-txt">${res.source ? `<strong>${escHtml(t("toolsAiSourceLbl"))}</strong> ${escHtml(res.source)}` : ""}</span>${footActionsHtml}</div>`
+        : "";
+      const turnChipsHtml = buildAiChipsHtml(res.followups, 3, "ai-turn-chips");
       const rawSummary = String(res.summary || "");
       const prefersReduced = Boolean(window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches);
       const shouldType = Boolean(animateTyping && rawSummary.length > 0 && !prefersReduced);
@@ -3249,17 +3272,16 @@
           <div class="ai-bot-head">
             <span class="ai-bot-title">${escHtml(res.title || t("toolsAiTitle"))}</span>
             ${badgeHtml}
-            ${copyBtnHtml}
           </div>
           ${profileNoteHtml}
           <p class="ai-bot-summary">${shouldType ? "" : formatAiRichText(rawSummary)}</p>
           <div class="${extrasCls}">
             ${bullets}
-            ${sourceHtml}
             ${relatedHtml}
-            ${buildAiChipsHtml(res.followups)}
+            ${sourceHtml}
           </div>
         </div>
+        ${turnChipsHtml ? `<div class="${extrasCls} ai-chips-reveal">${turnChipsHtml}</div>` : ""}
       `;
       const copyBtnEl = row.querySelector(".ai-copy-btn");
       if (copyBtnEl) copyBtnEl.dataset.copyPayload = plainCopy;
@@ -3268,7 +3290,7 @@
 
       if (shouldType) {
         const sumEl = row.querySelector(".ai-bot-summary");
-        const extrasEl = row.querySelector(".ai-bot-extras");
+        const extrasEls = row.querySelectorAll(".ai-bot-extras");
         const plainSummary = stripAiMarkdown(rawSummary);
         const totalSteps = Math.max(12, Math.min(28, Math.ceil(plainSummary.length / 8)));
         const stepSize = Math.max(3, Math.ceil(plainSummary.length / totalSteps));
@@ -3282,7 +3304,7 @@
           }
           if (aiActiveTypingFinish === completeNow) aiActiveTypingFinish = null;
           if (sumEl) sumEl.innerHTML = formatAiRichText(rawSummary);
-          if (extrasEl) extrasEl.classList.remove("ai-extras-pending");
+          extrasEls.forEach((el) => el.classList.remove("ai-extras-pending"));
           scrollAiToBottom();
         };
 
@@ -3494,12 +3516,12 @@
         if (payload) {
           await copyTextReliable(payload);
           copyBtn.classList.add("copied");
-          copyBtn.textContent = "✓";
+          copyBtn.innerHTML = `${AI_ICON_CHECK_SVG}<span>${escHtml(t("toolsAiCopiedShort"))}</span>`;
           showToast(t("toolsAiCopiedMsg"));
           setTimeout(() => {
             copyBtn.classList.remove("copied");
-            copyBtn.textContent = "📋";
-          }, 1400);
+            copyBtn.innerHTML = `${AI_ICON_COPY_SVG}<span>${escHtml(t("toolsAiCopyShort"))}</span>`;
+          }, 1500);
         }
         return;
       }
