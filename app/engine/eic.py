@@ -116,8 +116,8 @@ def compute_2026_eic(
             return EicResult(False, 0.0, 0, investment_income, 0.0, False, False, "Must be at least age 25 and under 65 without qualifying child")
 
     # Step 5: Earned Income
-    # Note: nontaxable_medicaid_excluded_sch1_8s is positive magnitude of what was excluded on 8s
-    step5_ei = max(0.0, line_1z - nontaxable_medicaid_excluded_sch1_8s + line_1i_combat)
+    # Exclude nontaxable Medicaid waiver subtracted on Schedule 1 line 8s (accept either sign safely)
+    step5_ei = max(0.0, line_1z - abs(nontaxable_medicaid_excluded_sch1_8s) + line_1i_combat)
 
     is_se_or_stat = (se_net_profit_sch_c != 0.0) or (inp.sch1_farm_sch_f != 0.0) or (statutory_employee_wages > 0.0)
     if is_se_or_stat:

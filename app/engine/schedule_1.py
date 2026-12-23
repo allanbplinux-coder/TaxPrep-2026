@@ -175,7 +175,8 @@ def _compute_ira_deduction_2026(
 
     if is_mfj:
         sp_max_allowed = _single_column_max(sp_covered, tp_covered, True)
-        sp_ded = min(sp_max_allowed, line10_ei, sp_contrib)
+        remaining_ei = max(0.0, line10_ei - tp_ded)
+        sp_ded = min(sp_max_allowed, remaining_ei, sp_contrib)
         return round(tp_ded + sp_ded, 2)
     return round(tp_ded, 2)
 

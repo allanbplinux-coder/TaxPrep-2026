@@ -371,7 +371,7 @@ def test_multi_year_rules_loader_and_2027_provisional_behavior():
     assert res26.std_ded_detail.box_count_65_blind == 0
     assert res27.std_ded_detail.box_count_65_blind == 1
     assert res26.line_12e_deduction == 16_100.0
-    assert res27.line_12e_deduction == 18_150.0
+    assert res27.line_12e_deduction == 18_700.0  # 2027 Rev. Proc. 2026-35: $16,600 + $2,100 (65+)
 
     # Dependent crosses age 17 boundary from 2026 (CTC $2,200) to 2027 (ODC $500)
     assert res26.dependent_summary[0]["age_2026"] == 16

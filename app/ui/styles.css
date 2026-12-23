@@ -1375,15 +1375,64 @@ input[type="checkbox"] {
   background: var(--surface-subtle);
   box-shadow: var(--kpi-shadow);
 }
+#signaturesGrid.single-col {
+  grid-template-columns: minmax(0, 520px);
+}
 .sign-canvas {
   width: 100%;
   height: 90px;
   background: #ffffff;
   border: 1.5px dashed var(--border-strong);
   border-radius: var(--radius-sm);
-  cursor: crosshair;
+  cursor: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24'%3E%3Cpath d='M17.3 3.3a2.4 2.4 0 0 1 3.4 3.4L8.6 18.8 3 21l2.2-5.6L17.3 3.3z' fill='%230f172a' stroke='%23ffffff' stroke-width='2' stroke-linejoin='round'/%3E%3Cpath d='M15 5.6l3.4 3.4' stroke='%23ffffff' stroke-width='1.5'/%3E%3C/svg%3E") 2 22, crosshair;
   touch-action: none;
   display: block;
+}
+.vault-head-actions {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 7px;
+  flex-shrink: 0;
+}
+.vault-head-actions .btn-secondary {
+  font-size: 12px;
+  padding: 6px 11px;
+  justify-content: center;
+}
+.designee-row {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin-top: 10px;
+  margin-bottom: 2px;
+}
+.designee-check-lbl {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  cursor: pointer;
+}
+.field-help-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 19px;
+  height: 19px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--primary);
+  background: var(--primary-soft);
+  border: 1px solid rgba(37, 99, 235, 0.28);
+  cursor: help;
+  user-select: none;
+  flex-shrink: 0;
+}
+.designee-opt-hint {
+  margin: 0 0 10px 0;
+  font-size: 11.8px;
+  line-height: 1.4;
 }
 .sign-box .btn-ghost-sm {
   color: var(--text);
@@ -2777,21 +2826,25 @@ body.pdf-docked-open .workspace {
 }
 
 .pdf-mode-btn {
-  border: none;
-  background: transparent;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  background: var(--btn-sec-bg);
   color: var(--text);
-  padding: 4px 8px;
+  padding: 4px 9px;
   font-size: 12px;
   font-weight: 600;
   cursor: pointer;
+  transition: background-color 120ms ease, border-color 120ms ease, color 120ms ease;
 }
 
-.pdf-mode-btn + .pdf-mode-btn {
-  border-left: 1px solid var(--border);
+.pdf-mode-btn:hover {
+  background: var(--btn-sec-hover);
+  border-color: var(--border-strong);
 }
 
 .pdf-mode-btn.active {
   background: var(--primary);
+  border-color: var(--primary);
   color: #fff;
 }
 
@@ -2837,8 +2890,8 @@ body.pdf-docked-open .workspace {
 
 .floating-pdf-body.mode-select .pdf-text-layer {
   pointer-events: auto;
-  user-select: text;
-  cursor: text;
+  user-select: none;
+  cursor: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='20' height='20' viewBox='0 0 20 20'%3E%3Cpath d='M10 2v16M2 10h16' stroke='%23ffffff' stroke-width='3.2' stroke-linecap='round'/%3E%3Cpath d='M10 2v16M2 10h16' stroke='%231d4ed8' stroke-width='1.6' stroke-linecap='round'/%3E%3C/svg%3E") 10 10, crosshair;
 }
 
 .pdf-w {
@@ -2847,12 +2900,49 @@ body.pdf-docked-open .workspace {
   white-space: pre;
   line-height: 1;
   transform-origin: left top;
-  cursor: text;
+  cursor: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='20' height='20' viewBox='0 0 20 20'%3E%3Cpath d='M10 2v16M2 10h16' stroke='%23ffffff' stroke-width='3.2' stroke-linecap='round'/%3E%3Cpath d='M10 2v16M2 10h16' stroke='%231d4ed8' stroke-width='1.6' stroke-linecap='round'/%3E%3C/svg%3E") 10 10, crosshair;
+  border-radius: 2px;
+  transition: background-color 70ms ease;
 }
 
-.pdf-w::selection {
-  background: rgba(37, 99, 235, 0.35);
-  color: transparent;
+.pdf-w.is-box-selected {
+  background: rgba(37, 99, 235, 0.34);
+  box-shadow: 0 0 0 1px rgba(37, 99, 235, 0.25);
+}
+
+.pdf-marquee-box {
+  position: absolute;
+  z-index: 15;
+  pointer-events: none;
+  border: 1.5px solid rgba(37, 99, 235, 0.92);
+  background: rgba(37, 99, 235, 0.14);
+  border-radius: 3px;
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.55) inset;
+}
+
+.pdf-copy-chip {
+  position: absolute;
+  z-index: 25;
+  padding: 4px 10px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  background: #1d4ed8;
+  color: #ffffff;
+  font-size: 11.5px;
+  font-weight: 700;
+  cursor: pointer;
+  box-shadow: 0 6px 18px rgba(15, 23, 42, 0.36);
+  white-space: nowrap;
+  transition: transform 90ms ease, background-color 120ms ease;
+}
+
+.pdf-copy-chip:hover {
+  background: #1e40af;
+  transform: translateY(-1px);
+}
+
+.pdf-copy-chip:active {
+  transform: scale(0.96);
 }
 
 .ctx-menu {
@@ -3611,12 +3701,40 @@ html[data-theme="dark"] .calc-btn.calc-eq:active {
   display: flex;
   align-items: center;
   justify-content: flex-start;
-  gap: 10px;
+  flex-wrap: wrap;
+  gap: 8px 10px;
   padding: 6px 10px;
   background: var(--surface-subtle);
   border: 1px solid var(--border);
   border-radius: var(--radius-md);
   transition: border-color var(--ease-fast), background-color var(--ease-fast);
+}
+.adder-rate-presets {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-left: auto;
+}
+.adder-rate-pill {
+  font-size: 10.5px;
+  font-weight: 600;
+  padding: 2px 7px;
+  border-radius: 999px;
+  border: 1px solid var(--border-strong);
+  background: var(--btn-sec-bg);
+  color: var(--muted);
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background-color 120ms ease, border-color 120ms ease, color 120ms ease;
+}
+.adder-rate-pill:hover {
+  border-color: var(--primary);
+  color: var(--primary);
+}
+.adder-rate-pill.active {
+  background: var(--primary-soft);
+  border-color: var(--primary);
+  color: var(--primary);
 }
 .adder-mileage-bar:has(input:checked) {
   background: var(--primary-soft);

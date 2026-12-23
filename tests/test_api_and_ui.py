@@ -157,8 +157,8 @@ def test_api_multi_year_bootstrap_and_create_return(tmp_path: Path, monkeypatch)
     api = TaxPrepApi(db=db)
 
     boot = api.bootstrap()
-    assert boot["app_version"] == "1.3.35"
-    assert boot["app_release_date"] == "2026-12-21"
+    assert boot["app_version"] == "1.3.36"
+    assert boot["app_release_date"] == "2026-12-22"
     assert boot["store_url"] == "https://apps.microsoft.com/detail/9P1TG0PH7JL8"
     assert boot["app_release_notes_en"]
     assert boot["app_release_notes_es"]
@@ -426,7 +426,8 @@ def test_reference_pdf_attach_and_floating_preview_api(tmp_path: Path, monkeypat
     assert (UI_DIR / "taxprep_2026.ico").exists()
     assert 'id="floatingPdfViewer"' in html
     assert 'id="btnPdfModePan"' in html
-    assert 'id="btnPdfModeSelect"' in html
+    assert 'id="btnPdfModeSelect"' not in html
+    assert 'id="floatingPdfMarquee"' in html
     assert 'id="floatingPdfTextLayer"' in html
     assert 'id="appContextMenu"' in html
     assert 'id="inspectorFreeFileCard"' in html
@@ -456,7 +457,7 @@ def test_reference_pdf_attach_and_floating_preview_api(tmp_path: Path, monkeypat
     assert 'id="btnConfirmPacketWarning"' in html
     assert 'id="completePacketCard"' in html
     assert 'id="btnCheckStoreUpdates"' in html
-    assert 'id="btnPdfModeSelect" class="pdf-mode-btn active"' in html
+    assert 'id="btnPdfModePan" class="pdf-mode-btn pdf-mode-toggle" aria-pressed="false"' in html
     assert 'Content-Security-Policy' in html
     assert 'id="btnSidebarWaiver"' not in html
     assert (
@@ -1454,11 +1455,29 @@ def test_local_ai_what_if_memory_personalization_and_synthesis(tmp_path: Path, m
         assert sres["topic_id"] == "digital_signature_irs_rules", f"For {sig_q!r}: got {sres.get('topic_id')}"
         assert ("tinta" in sres["summary"].lower()) or ("wet ink" in sres["summary"].lower())
 
-    # 6. UI / CSS / i18n checks for fast typing, copy button, simulation/glossary badges, sidebar AI button & guide in Settings
+    # 5d. Third-Party Designee exact user phrasing (ES + EN)
+    for des_q, des_lang in (
+        ("que significa autorizar a tercero ante el IRS", "es"),
+        ("¿Para qué sirve Autorizar a Tercero ante el IRS?", "es"),
+        ("What does Authorize Third Party Designee mean?", "en"),
+    ):
+        dres = api.ask_local_assistant(rid, des_q, lang=des_lang)
+        assert dres["topic_id"] in ("glossary_third_party_designee", "third_party_designee_rules"), (
+            f"For {des_q!r}: got {dres.get('topic_id')}"
+        )
+        assert "pin" in (dres["summary"] + " " + " ".join(dres.get("bullets") or [])).lower()
+
+    # 6. UI / CSS / i18n checks for AI, Vault exports shortcut, conditional spouse sign & designee, and PDF marquee select
     html = (UI_DIR / "index.html").read_text(encoding="utf-8")
     app_js = (UI_DIR / "app.js").read_text(encoding="utf-8")
     styles_css = (UI_DIR / "styles.css").read_text(encoding="utf-8")
     i18n_js = (UI_DIR / "i18n.js").read_text(encoding="utf-8")
+    assert '<body spellcheck="false">' in html
+    assert 'id="btnVaultOpenExports"' in html and "btnVaultOpenExports" in app_js
+    assert 'id="spouseSignBox"' in html and 'id="thirdPartyFieldsGrid"' in html
+    assert 'id="floatingPdfMarquee"' in html and 'id="floatingPdfCopyChip"' in html
+    assert 'id="btnPdfModeSelect"' not in html and 'id="btnPdfModePan"' in html
+    assert "data:image/svg+xml" in styles_css
     sf_start = html.index('class="sidebar-footer"')
     sf_end = html.index("</aside>", sf_start)
     assert 'id="btnSidebarOpenAi"' in html[sf_start:sf_end]
@@ -1476,3 +1495,25 @@ def test_local_ai_what_if_memory_personalization_and_synthesis(tmp_path: Path, m
     assert "ai-copy-btn" in app_js and ".ai-copy-btn" in styles_css
     assert "toolsAiSimBadge" in i18n_js and "toolsAiGlossaryBadge" in i18n_js and "toolsAiCopyBtn" in i18n_js
     db.close()
+
+
+def test_pdf_word_extraction_preserves_proportional_spaces():
+    """Verify pypdfium2 word extraction splits words separated by proportional font gaps without explicit space chars."""
+    import io
+    from reportlab.pdfgen import canvas as rl_canvas
+    from app.pdf.pdf_utils import render_pdf_page_png_and_boxes
+
+    buf = io.BytesIO()
+    c = rl_canvas.Canvas(buf, pagesize=(612, 792))
+    c.setFont("Helvetica", 10)
+    # Draw "Walmart" and "Associate," separated by a realistic ~2.8pt gap (no space char)
+    c.drawString(50, 700, "Walmart")
+    w_walmart = c.stringWidth("Walmart", "Helvetica", 10)
+    c.drawString(50 + w_walmart + 2.8, 700, "Associate,")
+    w_assoc = c.stringWidth("Associate,", "Helvetica", 10)
+    c.drawString(50 + w_walmart + 2.8 + w_assoc + 2.8, 700, "Inc.")
+    c.save()
+
+    _, _, _, boxes = render_pdf_page_png_and_boxes(buf.getvalue(), page_index=0, scale=1.5)
+    tokens = [b[5] for b in boxes]
+    assert tokens == ["Walmart", "Associate,", "Inc."], f"Unexpected tokens: {tokens}"

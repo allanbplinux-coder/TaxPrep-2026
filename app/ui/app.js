@@ -40,7 +40,10 @@
       minimized: false,
       fullscreen: false,
       cursorMode: "select",
+      spacePanActive: false,
       hasTextLayer: false,
+      textBoxes: [],
+      selectedBoxText: "",
     },
   };
 
@@ -278,11 +281,24 @@
   }
 
   function updateSpouseVisibility() {
-    const spouseCard = document.getElementById("spouseCard");
-    if (!spouseCard || !state.input) return;
+    if (!state.input) return;
     const fs = state.input.filing_status || "single";
-    const needsSpouse = fs === "mfj" || fs === "mfs";
-    spouseCard.classList.toggle("hidden", !needsSpouse);
+    const spouseCard = document.getElementById("spouseCard");
+    if (spouseCard) {
+      const needsSpouse = fs === "mfj" || fs === "mfs";
+      spouseCard.classList.toggle("hidden", !needsSpouse);
+    }
+    const spouseSignBox = document.getElementById("spouseSignBox");
+    const sigGrid = document.getElementById("signaturesGrid");
+    const needsSpouseSign = fs === "mfj";
+    if (spouseSignBox) spouseSignBox.classList.toggle("hidden", !needsSpouseSign);
+    if (sigGrid) sigGrid.classList.toggle("single-col", !needsSpouseSign);
+  }
+
+  function syncThirdPartyDesigneeUi() {
+    const fieldsGrid = document.getElementById("thirdPartyFieldsGrid");
+    if (!fieldsGrid || !state.input) return;
+    fieldsGrid.classList.toggle("hidden", !Boolean(state.input.third_party_designee));
   }
 
   function applyTheme() {
@@ -693,6 +709,7 @@
       el.checked = Boolean(getByPath(state.input, el.dataset.bindCheck));
     });
     syncAccountTypeUi();
+    syncThirdPartyDesigneeUi();
   }
 
   function syncAccountTypeUi() {
@@ -2757,6 +2774,22 @@
     document.getElementById("btnAdderMinimize")?.addEventListener("click", () => floatingAdderWin?.classList.toggle("minimized"));
     document.getElementById("btnAdderClose")?.addEventListener("click", () => floatingAdderWin?.classList.add("hidden"));
     document.getElementById("btnAdderAdd")?.addEventListener("click", addAdderEntry);
+    const syncAdderRatePills = () => {
+      const cur = parseFloat((adderRateInput && adderRateInput.value) || "") || 0;
+      document.querySelectorAll(".adder-rate-pill").forEach((btn) => {
+        const v = parseFloat(btn.dataset.adderRate || "0");
+        btn.classList.toggle("active", Math.abs(cur - v) < 0.0005);
+      });
+    };
+    document.querySelectorAll(".adder-rate-pill").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        if (adderRateInput) adderRateInput.value = btn.dataset.adderRate || "0.725";
+        if (adderMileageChk) adderMileageChk.checked = true;
+        syncAdderRatePills();
+        adderAmountInput?.focus();
+      });
+    });
+    adderRateInput?.addEventListener("input", syncAdderRatePills);
     adderAmountInput?.addEventListener("keydown", (e) => {
       if (e.key === "Enter") {
         e.preventDefault();
@@ -5728,6 +5761,7 @@
     document.getElementById("sidebarFilingStatus").onchange = async (e) => {
       if (!state.input) return;
       state.input.filing_status = e.target.value;
+      updateSpouseVisibility();
       await saveImmediate();
     };
     const customModalDropdowns = [];
@@ -5916,12 +5950,18 @@
       }
       if (el.dataset.bindCheck) {
         setByPath(state.input, el.dataset.bindCheck, el.checked);
+        if (el.dataset.bindCheck === "third_party_designee") {
+          syncThirdPartyDesigneeUi();
+        }
         saveImmediate();
       } else if (el.dataset.bindBool) {
         setByPath(state.input, el.dataset.bindBool, el.value === "true");
         saveImmediate();
       } else if (el.dataset.bind && el.tagName === "SELECT") {
         setByPath(state.input, el.dataset.bind, el.value);
+        if (el.dataset.bind === "filing_status") {
+          updateSpouseVisibility();
+        }
         saveImmediate();
       } else if (el.dataset.bindInt && el.tagName === "SELECT") {
         setByPath(state.input, el.dataset.bindInt, parseInt(el.value || "0", 10) || 0);
@@ -6178,6 +6218,10 @@
       window.pywebview.api.open_external_url(state.storeUrl);
     });
     document.getElementById("btnOpenExports").onclick = () => window.pywebview.api.open_exports_folder();
+    const btnVaultOpenExports = document.getElementById("btnVaultOpenExports");
+    if (btnVaultOpenExports) {
+      btnVaultOpenExports.onclick = () => window.pywebview.api.open_exports_folder();
+    }
 
     const closeWaiverModal = () => document.getElementById("waiverModal").classList.add("hidden");
     const openWaiverModal = () => {
@@ -6187,8 +6231,6 @@
         if (inp) inp.focus();
       }, 30);
     };
-    const btnSideWaiver = document.getElementById("btnSidebarWaiver");
-    if (btnSideWaiver) btnSideWaiver.onclick = openWaiverModal;
     document.querySelectorAll(".waiver-open-modal-btn").forEach((btn) => {
       btn.onclick = openWaiverModal;
     });
@@ -6568,19 +6610,80 @@
     btn.textContent = state.pdfViewer.docked ? t("pdfFloatBtn") : t("pdfDockBtn");
   }
 
+  function isPdfPanEffective() {
+    return state.pdfViewer.cursorMode === "pan" || Boolean(state.pdfViewer.spacePanActive);
+  }
+
+  function clearPdfBoxSelection() {
+    state.pdfViewer.selectedBoxText = "";
+    const layer = document.getElementById("floatingPdfTextLayer");
+    if (layer) {
+      layer.querySelectorAll(".pdf-w.is-box-selected").forEach((el) => el.classList.remove("is-box-selected"));
+    }
+    const marquee = document.getElementById("floatingPdfMarquee");
+    if (marquee) marquee.classList.add("hidden");
+    const chip = document.getElementById("floatingPdfCopyChip");
+    if (chip) chip.classList.add("hidden");
+  }
+
+  function buildPdfSelectedBoxText(indices) {
+    const boxes = state.pdfViewer.textBoxes || [];
+    const items = indices
+      .map((i) => boxes[i])
+      .filter(Boolean)
+      .map(([xPct, yPct, wPct, hPct, _fs, txt]) => ({
+        x: xPct,
+        y: yPct,
+        yc: yPct + hPct / 2,
+        h: hPct,
+        txt: String(txt || ""),
+      }));
+    if (!items.length) return "";
+    const avgH = items.reduce((acc, it) => acc + it.h, 0) / items.length;
+    const lineTol = Math.max(0.65, avgH * 0.65);
+    items.sort((a, b) => a.yc - b.yc || a.x - b.x);
+    const lines = [];
+    for (const it of items) {
+      const last = lines[lines.length - 1];
+      if (!last || Math.abs(it.yc - last.yc) > lineTol) {
+        lines.push({ yc: it.yc, words: [it] });
+      } else {
+        last.words.push(it);
+        last.yc = last.words.reduce((s, w) => s + w.yc, 0) / last.words.length;
+      }
+    }
+    return lines
+      .map((ln) => ln.words.sort((a, b) => a.x - b.x).map((w) => w.txt).join(" "))
+      .join("\n")
+      .trim();
+  }
+
+  function positionPdfCopyChip(minXPct, minYPct, maxXPct, maxYPct) {
+    const chip = document.getElementById("floatingPdfCopyChip");
+    if (!chip) return;
+    chip.textContent = t("pdfBoxCopyBtn");
+    chip.classList.remove("hidden");
+    const clampedLeft = Math.max(2, Math.min(78, minXPct));
+    const placeAbove = minYPct > 6;
+    chip.style.left = `${clampedLeft}%`;
+    chip.style.top = placeAbove ? `calc(${minYPct}% - 30px)` : `calc(${Math.min(94, maxYPct)}% + 6px)`;
+  }
+
   function applyPdfCursorMode() {
     const bodyEl = document.getElementById("floatingPdfBody");
     const btnPan = document.getElementById("btnPdfModePan");
-    const btnSel = document.getElementById("btnPdfModeSelect");
     const noTxt = document.getElementById("floatingPdfNoTextNotice");
-    const isSelect = state.pdfViewer.cursorMode === "select";
+    const isPan = isPdfPanEffective();
+    const isSelect = !isPan;
     if (bodyEl) {
-      bodyEl.classList.toggle("mode-pan", !isSelect);
+      bodyEl.classList.toggle("mode-pan", isPan);
       bodyEl.classList.toggle("mode-select", isSelect);
-      bodyEl.classList.remove("is-panning");
+      if (isSelect) bodyEl.classList.remove("is-panning");
     }
-    if (btnPan) btnPan.classList.toggle("active", !isSelect);
-    if (btnSel) btnSel.classList.toggle("active", isSelect);
+    if (btnPan) {
+      btnPan.classList.toggle("active", isPan);
+      btnPan.setAttribute("aria-pressed", isPan ? "true" : "false");
+    }
     if (noTxt) {
       noTxt.classList.toggle("hidden", !(isSelect && state.pdfViewer.docId && !state.pdfViewer.hasTextLayer));
     }
@@ -6590,25 +6693,20 @@
     const layer = document.getElementById("floatingPdfTextLayer");
     if (!layer) return;
     layer.innerHTML = "";
+    clearPdfBoxSelection();
     const boxes = Array.isArray(textBoxes) ? textBoxes : [];
+    state.pdfViewer.textBoxes = boxes;
     state.pdfViewer.hasTextLayer = boxes.length > 0;
     if (!boxes.length) {
       applyPdfCursorMode();
       return;
     }
     const frag = document.createDocumentFragment();
-    let prevY = null;
     boxes.forEach((box, idx) => {
       const [xPct, yPct, wPct, hPct, fsCqw, txt] = box;
-      if (idx > 0) {
-        if (prevY !== null && Math.abs(yPct - prevY) > 0.65) {
-          frag.appendChild(document.createTextNode("\n"));
-        } else {
-          frag.appendChild(document.createTextNode(" "));
-        }
-      }
       const sp = document.createElement("span");
       sp.className = "pdf-w";
+      sp.dataset.idx = String(idx);
       sp.style.left = `${xPct}%`;
       sp.style.top = `${yPct}%`;
       sp.style.width = `${wPct}%`;
@@ -6616,7 +6714,6 @@
       sp.style.fontSize = `${fsCqw}cqw`;
       sp.textContent = txt;
       frag.appendChild(sp);
-      prevY = yPct;
     });
     layer.appendChild(frag);
     applyPdfCursorMode();
@@ -6858,15 +6955,34 @@
       await loadFloatingPdfPage();
     };
     document.getElementById("btnPdfModePan")?.addEventListener("click", () => {
-      state.pdfViewer.cursorMode = "pan";
+      state.pdfViewer.cursorMode = state.pdfViewer.cursorMode === "pan" ? "select" : "pan";
+      if (state.pdfViewer.cursorMode === "pan") clearPdfBoxSelection();
       applyPdfCursorMode();
     });
-    document.getElementById("btnPdfModeSelect")?.addEventListener("click", () => {
-      state.pdfViewer.cursorMode = "select";
-      applyPdfCursorMode();
-    });
-    document.getElementById("floatingPdfTextLayer")?.addEventListener("copy", () => {
+    document.getElementById("floatingPdfCopyChip")?.addEventListener("click", async (e) => {
+      e.stopPropagation();
+      const txt = state.pdfViewer.selectedBoxText || "";
+      if (!txt) return;
+      try {
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          await navigator.clipboard.writeText(txt);
+        }
+      } catch (_err) {
+        // Fallback below
+      }
+      try {
+        await window.pywebview.api.set_clipboard_text(txt);
+      } catch (_err2) {
+        // Ignore if bridge unavailable
+      }
       showToast(t("pdfTextCopiedMsg"));
+      const chip = document.getElementById("floatingPdfCopyChip");
+      if (chip) {
+        chip.textContent = "✓";
+        setTimeout(() => {
+          if (state.pdfViewer.selectedBoxText) chip.textContent = t("pdfBoxCopyBtn");
+        }, 900);
+      }
     });
     document.getElementById("btnPdfSaveToPc")?.addEventListener("click", () => {
       if (state.pdfViewer.docId) {
@@ -6874,32 +6990,238 @@
       }
     });
 
-    // Hand-tool drag-to-pan inside PDF viewport without touching scrollbars
+    // Spacebar pan shortcut (hold Space + drag, or quick tap Space to toggle Move) + Ctrl+C / Escape
+    let spaceDownAt = 0;
+    let didPanDuringSpace = false;
+    let activePanState = null;
+
+    const endActivePan = () => {
+      if (!activePanState) return;
+      activePanState = null;
+      document.getElementById("floatingPdfBody")?.classList.remove("is-panning");
+    };
+
+    document.addEventListener("keydown", async (e) => {
+      const pdfOpen = !viewer.classList.contains("hidden") && !viewer.classList.contains("minimized");
+      if (!pdfOpen) return;
+      const ae = document.activeElement;
+      const inEditable = Boolean(
+        ae &&
+        (ae.tagName === "INPUT" ||
+          ae.tagName === "TEXTAREA" ||
+          ae.tagName === "SELECT" ||
+          ae.isContentEditable)
+      );
+      if (e.code === "Space" && !inEditable && !e.ctrlKey && !e.altKey && !e.metaKey) {
+        e.preventDefault();
+        if (ae && ae.tagName === "BUTTON" && typeof ae.blur === "function") {
+          ae.blur();
+        }
+        if (!state.pdfViewer.spacePanActive) {
+          spaceDownAt = performance.now();
+          didPanDuringSpace = false;
+          state.pdfViewer.spacePanActive = true;
+          applyPdfCursorMode();
+        }
+        return;
+      }
+      if (e.key === "Escape" && state.pdfViewer.selectedBoxText) {
+        clearPdfBoxSelection();
+        return;
+      }
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "c" && state.pdfViewer.selectedBoxText && !inEditable) {
+        const domSel = window.getSelection ? window.getSelection().toString().trim() : "";
+        if (!domSel) {
+          e.preventDefault();
+          const txt = state.pdfViewer.selectedBoxText;
+          try {
+            if (navigator.clipboard && navigator.clipboard.writeText) {
+              await navigator.clipboard.writeText(txt);
+            }
+          } catch (_err) {
+            // Fallback below
+          }
+          try {
+            await window.pywebview.api.set_clipboard_text(txt);
+          } catch (_err2) {
+            // Ignore
+          }
+          showToast(t("pdfTextCopiedMsg"));
+        }
+      }
+    });
+    document.addEventListener("keyup", (e) => {
+      if (e.code === "Space" && state.pdfViewer.spacePanActive) {
+        e.preventDefault();
+        const heldMs = performance.now() - spaceDownAt;
+        state.pdfViewer.spacePanActive = false;
+        endActivePan();
+        // Quick tap without dragging toggles Move mode (works reliably even on touchpads with palm rejection)
+        if (!didPanDuringSpace && heldMs < 320) {
+          state.pdfViewer.cursorMode = state.pdfViewer.cursorMode === "pan" ? "select" : "pan";
+          if (state.pdfViewer.cursorMode === "pan") clearPdfBoxSelection();
+        }
+        didPanDuringSpace = false;
+        applyPdfCursorMode();
+      }
+    });
+    window.addEventListener("blur", () => {
+      if (state.pdfViewer.spacePanActive) {
+        state.pdfViewer.spacePanActive = false;
+        didPanDuringSpace = false;
+        endActivePan();
+        applyPdfCursorMode();
+      }
+    });
+
+    // Hand-tool drag-to-pan (left button in Move/Space mode, or middle wheel button anytime) & Geometric Blue Marquee Box Selection
     const bodyEl = document.getElementById("floatingPdfBody");
+    const stageEl = document.getElementById("floatingPdfStage");
+    const textLayerEl = document.getElementById("floatingPdfTextLayer");
+    const marqueeEl = document.getElementById("floatingPdfMarquee");
+
     if (bodyEl) {
-      let panState = null;
       bodyEl.addEventListener("pointerdown", (e) => {
-        if (state.pdfViewer.cursorMode !== "pan" || e.button !== 0) return;
-        panState = {
+        const isMiddle = e.button === 1;
+        const isLeftPan = e.button === 0 && isPdfPanEffective();
+        if (!isLeftPan && !isMiddle) return;
+        e.preventDefault();
+        activePanState = {
           x: e.clientX,
           y: e.clientY,
           sl: bodyEl.scrollLeft,
           st: bodyEl.scrollTop,
+          fromSpace: Boolean(state.pdfViewer.spacePanActive),
         };
+        if (state.pdfViewer.spacePanActive) didPanDuringSpace = true;
         bodyEl.classList.add("is-panning");
-        bodyEl.setPointerCapture(e.pointerId);
       });
-      bodyEl.addEventListener("pointermove", (e) => {
-        if (!panState) return;
-        bodyEl.scrollLeft = panState.sl - (e.clientX - panState.x);
-        bodyEl.scrollTop = panState.st - (e.clientY - panState.y);
+      window.addEventListener("pointermove", (e) => {
+        if (!activePanState) return;
+        const dx = e.clientX - activePanState.x;
+        const dy = e.clientY - activePanState.y;
+        if (Math.abs(dx) > 2 || Math.abs(dy) > 2) {
+          if (activePanState.fromSpace || state.pdfViewer.spacePanActive) {
+            didPanDuringSpace = true;
+          }
+        }
+        bodyEl.scrollLeft = activePanState.sl - dx;
+        bodyEl.scrollTop = activePanState.st - dy;
       });
-      const endPan = () => {
-        panState = null;
-        bodyEl.classList.remove("is-panning");
+      window.addEventListener("pointerup", endActivePan);
+      window.addEventListener("pointercancel", endActivePan);
+    }
+
+    if (stageEl && textLayerEl && marqueeEl) {
+      let boxDrag = null;
+      const computeHits = (rx0, ry0, rx1, ry1) => {
+        const boxes = state.pdfViewer.textBoxes || [];
+        const hits = [];
+        for (let i = 0; i < boxes.length; i++) {
+          const [bx, by, bw, bh] = boxes[i];
+          const bx1 = bx + bw;
+          const by1 = by + bh;
+          const ox = Math.min(rx1, bx1) - Math.max(rx0, bx);
+          const oy = Math.min(ry1, by1) - Math.max(ry0, by);
+          if (ox <= 0 || oy <= 0) continue;
+          const cx = bx + bw / 2;
+          const cy = by + bh / 2;
+          const centerInside = cx >= rx0 && cx <= rx1 && cy >= ry0 && cy <= ry1;
+          const strongOverlap = oy >= bh * 0.28 && ox >= bw * 0.18;
+          if (centerInside || strongOverlap) hits.push(i);
+        }
+        return hits;
       };
-      bodyEl.addEventListener("pointerup", endPan);
-      bodyEl.addEventListener("pointercancel", endPan);
+
+      stageEl.addEventListener("pointerdown", (e) => {
+        if (isPdfPanEffective() || e.button !== 0) return;
+        if (e.target.closest("#floatingPdfCopyChip")) return;
+        if (!state.pdfViewer.hasTextLayer) return;
+        const rect = stageEl.getBoundingClientRect();
+        if (!rect.width || !rect.height) return;
+        e.preventDefault();
+        const sxPct = Math.max(0, Math.min(100, ((e.clientX - rect.left) / rect.width) * 100));
+        const syPct = Math.max(0, Math.min(100, ((e.clientY - rect.top) / rect.height) * 100));
+        boxDrag = {
+          rect,
+          startClientX: e.clientX,
+          startClientY: e.clientY,
+          sxPct,
+          syPct,
+          moved: false,
+          hits: [],
+          bounds: null,
+        };
+        const chip = document.getElementById("floatingPdfCopyChip");
+        if (chip) chip.classList.add("hidden");
+        stageEl.setPointerCapture(e.pointerId);
+      });
+
+      stageEl.addEventListener("pointermove", (e) => {
+        if (!boxDrag) return;
+        const dx = Math.abs(e.clientX - boxDrag.startClientX);
+        const dy = Math.abs(e.clientY - boxDrag.startClientY);
+        if (!boxDrag.moved && dx < 4 && dy < 4) return;
+        boxDrag.moved = true;
+        const { rect, sxPct, syPct } = boxDrag;
+        const cxPct = Math.max(0, Math.min(100, ((e.clientX - rect.left) / rect.width) * 100));
+        const cyPct = Math.max(0, Math.min(100, ((e.clientY - rect.top) / rect.height) * 100));
+        const rx0 = Math.min(sxPct, cxPct);
+        const ry0 = Math.min(syPct, cyPct);
+        const rx1 = Math.max(sxPct, cxPct);
+        const ry1 = Math.max(syPct, cyPct);
+        marqueeEl.classList.remove("hidden");
+        marqueeEl.style.left = `${rx0}%`;
+        marqueeEl.style.top = `${ry0}%`;
+        marqueeEl.style.width = `${rx1 - rx0}%`;
+        marqueeEl.style.height = `${ry1 - ry0}%`;
+
+        const hits = computeHits(rx0, ry0, rx1, ry1);
+        boxDrag.hits = hits;
+        boxDrag.bounds = { rx0, ry0, rx1, ry1 };
+        const hitSet = new Set(hits);
+        textLayerEl.querySelectorAll(".pdf-w").forEach((sp) => {
+          const idx = Number(sp.dataset.idx);
+          sp.classList.toggle("is-box-selected", hitSet.has(idx));
+        });
+      });
+
+      const endBoxDrag = () => {
+        if (!boxDrag) return;
+        const drag = boxDrag;
+        boxDrag = null;
+        marqueeEl.classList.add("hidden");
+        if (!drag.moved) {
+          clearPdfBoxSelection();
+          return;
+        }
+        const txt = buildPdfSelectedBoxText(drag.hits);
+        if (!txt) {
+          clearPdfBoxSelection();
+          return;
+        }
+        state.pdfViewer.selectedBoxText = txt;
+        const b = drag.bounds;
+        positionPdfCopyChip(b.rx0, b.ry0, b.rx1, b.ry1);
+      };
+      stageEl.addEventListener("pointerup", endBoxDrag);
+      stageEl.addEventListener("pointercancel", endBoxDrag);
+
+      // Double-click any single word/number to select it instantly
+      textLayerEl.addEventListener("dblclick", (e) => {
+        if (isPdfPanEffective()) return;
+        const sp = e.target.closest(".pdf-w");
+        if (!sp) return;
+        const idx = Number(sp.dataset.idx);
+        const box = (state.pdfViewer.textBoxes || [])[idx];
+        if (!box) return;
+        clearPdfBoxSelection();
+        sp.classList.add("is-box-selected");
+        state.pdfViewer.selectedBoxText = String(box[5] || "").trim();
+        if (state.pdfViewer.selectedBoxText) {
+          positionPdfCopyChip(box[0], box[1], box[0] + box[2], box[1] + box[3]);
+        }
+      });
     }
 
     // Smart paste cleanup into numeric inputs (allows pasting "$52,544.60" or "52,544.60" cleanly)
@@ -7018,17 +7340,23 @@
     });
 
     document.addEventListener("contextmenu", (e) => {
-      const pdfLayer = e.target.closest("#floatingPdfTextLayer, #floatingPdfBody");
-      if (pdfLayer && state.pdfViewer.cursorMode === "select") {
+      const pdfLayer = e.target.closest("#floatingPdfTextLayer, #floatingPdfBody, #floatingPdfStage");
+      if (pdfLayer && !isPdfPanEffective()) {
         e.preventDefault();
-        const sel = window.getSelection();
-        let selStr = sel ? sel.toString().trim() : "";
-        if (!selStr && e.target.classList && e.target.classList.contains("pdf-w")) {
-          const range = document.createRange();
-          range.selectNodeContents(e.target);
-          sel.removeAllRanges();
-          sel.addRange(range);
-          selStr = (e.target.textContent || "").trim();
+        let selStr = (state.pdfViewer.selectedBoxText || "").trim();
+        if (!selStr) {
+          const sp = e.target.closest(".pdf-w");
+          if (sp) {
+            const idx = Number(sp.dataset.idx);
+            const box = (state.pdfViewer.textBoxes || [])[idx];
+            if (box && box[5]) {
+              clearPdfBoxSelection();
+              sp.classList.add("is-box-selected");
+              selStr = String(box[5]).trim();
+              state.pdfViewer.selectedBoxText = selStr;
+              positionPdfCopyChip(box[0], box[1], box[0] + box[2], box[1] + box[3]);
+            }
+          }
         }
         if (!selStr) {
           hideMenu();

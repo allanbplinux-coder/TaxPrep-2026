@@ -186,8 +186,11 @@ def _compute_ctc_odc_actc(
     for idx, dep in enumerate(inp.dependents):
         is_ctc = _qualifies_for_ctc_child(dep, inp.tax_year)
         is_odc = _qualifies_for_odc(dep, is_ctc)
-        # Note: Form 1040 requires taxpayer (and at least one spouse if MFJ) to have work-authorized SSN for CTC
-        if is_ctc and not inp.taxpayer.has_valid_ssn:
+        # Note: Form 1040 requires taxpayer (or at least one spouse if MFJ) to have work-authorized SSN for CTC
+        parent_has_ssn = inp.taxpayer.has_valid_ssn or (
+            inp.filing_status == FilingStatus.MFJ and inp.spouse.has_valid_ssn
+        )
+        if is_ctc and not parent_has_ssn:
             is_ctc = False
             is_odc = dep.is_us_citizen_national_resident
         if is_ctc:

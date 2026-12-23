@@ -8,7 +8,7 @@
   <link rel="icon" type="image/png" href="logo.png" />
   <link rel="stylesheet" href="styles.css" />
 </head>
-<body>
+<body spellcheck="false">
   <!-- First-Run Terms & Conditions Gate (shown on fresh Store/unseeded installs until accepted once) -->
   <div id="termsGateScreen" class="login-screen hidden">
     <div class="login-card terms-gate-card">
@@ -79,7 +79,7 @@
         <div class="brand-info">
           <div class="brand-title">TaxPrep Local</div>
           <div class="brand-meta">
-            <span id="appVersionBadge" class="brand-ver-badge">v1.3.35</span>
+            <span id="appVersionBadge" class="brand-ver-badge">v1.3.36</span>
             <span id="activeTaxYearBadge" class="brand-form-badge">1040</span>
           </div>
           <div class="brand-sub" data-i18n="appSubtitle">100% Local • IRS 1040</div>
@@ -249,8 +249,9 @@
               <h1 data-i18n="vaultTitle">Document Vault & Auto-Extract</h1>
               <p class="muted" data-i18n="vaultDesc">Attach your PDF tax forms (W-2, W-2G, 1099-INT/DIV/R/NEC/MISC/K/B/DA/G/SA, SSA-1099, 1098, 1098-E/T/VLI, and 1095-A/B/C): all supported forms are automatically detected when attached, even when selecting multiple files at once. Files stay 100% local and encrypted on your PC for side-by-side viewing.</p>
             </div>
-            <div class="btn-row">
+            <div class="vault-head-actions">
               <button id="btnAttachRefPdf" class="btn-primary tip-right" data-i18n="attachPdfOnlyBtn" data-tooltip-i18n="tipAttachPdfOnly">+ Attach PDF</button>
+              <button id="btnVaultOpenExports" class="btn-secondary tip-right" data-tooltip-i18n="tipVaultOpenExports">📂 <span data-i18n="vaultOpenExportsBtn">Exported PDFs Folder</span></button>
             </div>
           </div>
 
@@ -682,8 +683,8 @@
                 <button type="button" class="btn-secondary btn-card-view-pdf" data-pdf-filter="1098-E,1099-SA" data-i18n="viewPdfBtn">👁️ View PDF</button>
               </div>
               <div class="form-grid cols-2">
-                <div class="field"><label data-i18n="s1_11tp">11. Educator Expenses (Taxpayer, max $300)</label><input type="number" step="0.01" data-bind-num="sch1_educator_expenses_taxpayer" /></div>
-                <div class="field"><label data-i18n="s1_11sp">11. Educator Expenses (Spouse, max $300)</label><input type="number" step="0.01" data-bind-num="sch1_educator_expenses_spouse" /></div>
+                <div class="field"><label data-i18n="s1_11tp">11. Educator Expenses (Taxpayer, max $350)</label><input type="number" step="0.01" data-bind-num="sch1_educator_expenses_taxpayer" /></div>
+                <div class="field"><label data-i18n="s1_11sp">11. Educator Expenses (Spouse, max $350)</label><input type="number" step="0.01" data-bind-num="sch1_educator_expenses_spouse" /></div>
                 <div class="field"><label data-i18n="s1_13">13. HSA Deduction (Form 8889)</label><input type="number" step="0.01" data-bind-num="sch1_hsa_deduction_8889" /></div>
                 <div class="field"><label data-i18n="s1_16">16. SEP / SIMPLE / Qualified Plans</label><input type="number" step="0.01" data-bind-num="sch1_se_retirement_sep_simple" /></div>
                 <div class="field"><label data-i18n="s1_17">17. Self-Employed Health Insurance</label><input type="number" step="0.01" data-bind-num="sch1_se_health_insurance_paid" /></div>
@@ -800,10 +801,15 @@
                 </div>
                 <div class="field span-2"><label data-i18n="acctNumLbl">35d. Account Number</label><input type="text" maxlength="17" data-bind="account_number" /></div>
               </div>
-              <div class="check-row">
-                <label><input type="checkbox" data-bind-check="third_party_designee" /> <span data-i18n="designeeYes">Authorize Third Party Designee</span></label>
+              <div class="check-row designee-row">
+                <label class="designee-check-lbl">
+                  <input type="checkbox" id="chkThirdPartyDesignee" data-bind-check="third_party_designee" />
+                  <span data-i18n="designeeYes">Authorize Third Party Designee</span>
+                </label>
+                <span class="field-help-icon tip-top" tabindex="0" role="img" aria-label="Third Party Designee info" data-tooltip-i18n="designeeInfoTip">ⓘ</span>
               </div>
-              <div class="form-grid cols-3">
+              <p class="muted-sm designee-opt-hint" data-i18n="designeeOptHint">Optional: leave unchecked if you do not want to authorize anyone else to speak with the IRS about this return.</p>
+              <div id="thirdPartyFieldsGrid" class="form-grid cols-3 hidden">
                 <div class="field"><label data-i18n="desName">Designee Name</label><input type="text" data-bind="third_party_name" /></div>
                 <div class="field"><label data-i18n="desPhone">Phone</label><input type="text" data-bind="third_party_phone" /></div>
                 <div class="field"><label data-i18n="desPin">5-digit PIN</label><input type="text" maxlength="5" data-bind="third_party_pin" /></div>
@@ -815,7 +821,7 @@
           <div class="card" id="signaturesCard">
             <h2 data-i18n="signHead">Sign Here — Signature & Date (Printed on Form 1040 & W-4)</h2>
             <p class="muted-sm" style="margin-bottom:12px" data-i18n="signDesc">Draw your signature below or type your full name, then set the date. Both will be stamped cleanly onto the generated Form 1040 PDF.</p>
-            <div class="two-col">
+            <div class="two-col" id="signaturesGrid">
               <div class="sign-box">
                 <div class="card-head-row" style="margin-bottom:6px">
                   <strong data-i18n="tpSignLbl">Primary Taxpayer Signature</strong>
@@ -831,7 +837,7 @@
                 </div>
               </div>
 
-              <div class="sign-box">
+              <div class="sign-box" id="spouseSignBox">
                 <div class="card-head-row" style="margin-bottom:6px">
                   <strong data-i18n="spSignLbl">Spouse Signature (If Joint / MFJ)</strong>
                   <div class="btn-row">
@@ -1527,11 +1533,11 @@
         <div class="settings-section">
           <div class="card-head-row" style="margin-bottom:6px">
             <h3 style="margin:0" data-i18n="setVersionHead">Application Version &amp; Updates</h3>
-            <span id="settingsAppVersionPill" class="pill parsed mono">v1.3.35</span>
+            <span id="settingsAppVersionPill" class="pill parsed mono">v1.3.36</span>
           </div>
           <div class="settings-version-meta">
             <strong data-i18n="setReleaseDateLbl">Update Date:</strong>
-            <span id="settingsReleaseDate" class="mono">2026-12-21</span>
+            <span id="settingsReleaseDate" class="mono">2026-12-22</span>
           </div>
           <p id="settingsReleaseNotes" class="settings-release-notes"></p>
           <button type="button" id="btnCheckStoreUpdates" class="btn-secondary">
@@ -1701,6 +1707,10 @@
         <div class="adder-rate-group">
           <span class="adder-rate-prefix">×</span>
           <input type="number" step="0.001" id="adderRateInput" class="input-ctrl mono adder-rate-input" value="0.725" data-title-i18n="tipAdderRate2026" title="IRS 2026 business mileage: $0.725/mi (Jan–Jun) · $0.76/mi (Jul–Dec)" aria-label="Rate" />
+        </div>
+        <div class="adder-rate-presets" role="group" aria-label="2026 IRS Mileage Presets">
+          <button type="button" class="adder-rate-pill active" data-adder-rate="0.725" data-i18n="adderRateH1">Jan–Jun .725</button>
+          <button type="button" class="adder-rate-pill" data-adder-rate="0.76" data-i18n="adderRateH2">Jul–Dec .76</button>
         </div>
       </div>
       <div id="adderList" class="adder-list"></div>
@@ -2184,10 +2194,7 @@
         <button type="button" id="btnPdfZoomOut" class="btn-secondary" style="padding:4px 8px;font-size:12px" data-title-i18n="tipZoomOut" title="Zoom out" aria-label="Zoom out">−</button>
         <span id="floatingPdfZoomLbl" class="mono" style="font-size:12px;min-width:42px;text-align:center">100%</span>
         <button type="button" id="btnPdfZoomIn" class="btn-secondary" style="padding:4px 8px;font-size:12px" data-title-i18n="tipZoomIn" title="Zoom in" aria-label="Zoom in">+</button>
-        <div class="floating-pdf-mode-seg" role="group" aria-label="PDF Cursor Tool">
-          <button type="button" id="btnPdfModePan" class="pdf-mode-btn" data-i18n="pdfModePanBtn" data-tooltip-i18n="tipPdfModePan">✋ Move</button>
-          <button type="button" id="btnPdfModeSelect" class="pdf-mode-btn active" data-i18n="pdfModeSelectBtn" data-tooltip-i18n="tipPdfModeSelect">🔤 Select</button>
-        </div>
+        <button type="button" id="btnPdfModePan" class="pdf-mode-btn pdf-mode-toggle" aria-pressed="false" data-i18n="pdfModePanBtn" data-tooltip-i18n="tipPdfModePan">✋ Move</button>
         <button type="button" id="btnPdfSaveToPc" class="btn-primary" style="padding:4px 9px;font-size:12px" data-i18n="saveToPcBtn">💾 Save to PC</button>
       </div>
     </div>
@@ -2197,6 +2204,8 @@
       <div id="floatingPdfStage" class="pdf-page-stage">
         <img id="floatingPdfImg" class="floating-pdf-img" alt="Document Page Preview" draggable="false" />
         <div id="floatingPdfTextLayer" class="pdf-text-layer"></div>
+        <div id="floatingPdfMarquee" class="pdf-marquee-box hidden" aria-hidden="true"></div>
+        <button type="button" id="floatingPdfCopyChip" class="pdf-copy-chip hidden" data-i18n="pdfBoxCopyBtn">📋 Copy</button>
       </div>
     </div>
   </div>
