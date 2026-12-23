@@ -158,7 +158,8 @@ SYNONYM_GROUPS: list[tuple[str, ...]] = [
     ("lock", "candado", "password", "contrasena", "usuario", "bloquear", "ajustes", "settings"),
     ("waiver", "exencion", "responsabilidad", "legal", "aviso", "cpa"),
     ("firma", "firmar", "firma digital", "firma electronica", "tinta", "signature", "sign", "digital signature", "wet ink"),
-    ("tools", "herramientas", "calculadora", "sumadora", "millas", "mileage", "fechas", "notas", "pendientes"),
+    ("tools", "herramientas", "calculadora", "sumadora", "fechas", "notas", "pendientes"),
+    ("mileage", "millaje", "millas", "standard mileage", "tarifa millaje", "cents per mile"),
 ]
 
 

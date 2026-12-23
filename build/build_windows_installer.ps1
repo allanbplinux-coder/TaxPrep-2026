@@ -2,7 +2,11 @@
 .SYNOPSIS
   Build TaxPrep 2026 Windows 11 EXE bundle + versioned Inno Setup installer.
   Reads APP_VERSION directly from app\config.py so app & installer always match.
+  Runs the permanent pytest audit suite before compiling (use -SkipTests only if explicitly needed).
 #>
+param(
+    [switch]$SkipTests
+)
 $ErrorActionPreference = 'Stop'
 $Root = Split-Path -Parent $PSScriptRoot
 Set-Location $Root
@@ -10,6 +14,13 @@ Set-Location $Root
 $Version = & .\.venv\Scripts\python.exe -c "from app.config import APP_VERSION; print(APP_VERSION)"
 $Version = $Version.Trim()
 if (-not $Version) { throw "Could not read APP_VERSION from app/config.py" }
+
+if (-not $SkipTests) {
+    Write-Host "Running permanent pytest audit suite before building v$Version..."
+    & .\.venv\Scripts\python.exe -m pytest -q
+    if ($LASTEXITCODE -ne 0) { throw "Automated tests failed (exit code $LASTEXITCODE); aborting installer build." }
+}
+
 Write-Host "Generating version & copyright metadata for v$Version..."
 & .\.venv\Scripts\python.exe build\gen_version_info.py
 if ($LASTEXITCODE -ne 0) { throw "gen_version_info.py failed with exit code $LASTEXITCODE" }

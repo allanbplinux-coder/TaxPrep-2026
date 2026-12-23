@@ -421,3 +421,60 @@ def test_layer2_complete_pdf_packet_roundtrip_integrity(tmp_path: Path):
     for expected in ("Lopez Rivera", "85,000", "23,575", "61,425", "11,500"):
         assert expected in full_text, f"Expected {expected!r} in generated IRS PDF packet"
     assert "©" not in full_text
+
+
+def test_layer2_final_2026_form8962_schedule_d_pdf_and_mileage_ai(tmp_path: Path):
+    """Verify final 2026 Form 8962 & Schedule D PDFs stamp exact values and TaxPrep AI knows 2026 H1/H2 mileage."""
+    from app.assistant.engine import ask_tax_assistant
+
+    # 1. Schedule D (final 2026 template) PDF roundtrip
+    inp_d = TaxReturnInput(
+        tax_year=2026,
+        filing_status=FilingStatus.SINGLE,
+        taxpayer=PersonInfo(first_name="Alex", last_name="Chen", dob="1984-01-01", ssn="123-12-1234"),
+        w2s=[W2Entry(wages_box1=45000.0, fed_withheld_box2=4000.0)],
+        form_1099_bs=[
+            Form1099BEntry(description="VTI", term="long", proceeds=25000.0, cost_basis=15000.0, basis_reported_to_irs=True),
+            Form1099BEntry(description="AAPL", term="short", proceeds=4000.0, cost_basis=5000.0, wash_sale_adj=400.0, basis_reported_to_irs=True),
+        ],
+        round_whole_dollars=True,
+    )
+    pdf_d = tmp_path / "packet_sch_d.pdf"
+    generate_all_packet_pdf(inp_d, pdf_d)
+    doc_d = pdfium.PdfDocument(str(pdf_d))
+    try:
+        pages_d = [extract_page_text_and_words(doc_d[i])[0] for i in range(len(doc_d))]
+    finally:
+        doc_d.close()
+    txt_d = "\n".join(pages_d)
+    sch_d_pages = [p for p in pages_d if "Capital Gains and Losses" in p]
+    assert len(sch_d_pages) >= 1 and all("draft" not in p.lower() for p in sch_d_pages)
+    assert "9,400" in txt_d and "10,000" in txt_d
+
+    # 2. Form 8962 (final 2026 template) PDF roundtrip
+    inp_8962 = TaxReturnInput(
+        tax_year=2026,
+        filing_status=FilingStatus.SINGLE,
+        taxpayer=PersonInfo(first_name="Nora", last_name="Gomez", dob="1991-09-09", ssn="888-99-0000"),
+        w2s=[W2Entry(wages_box1=70000.0, fed_withheld_box2=8000.0)],
+        form_1095as=[Form1095AEntry(monthly_rows=[{"a": 500.0, "b": 480.0, "c": 250.0} for _ in range(12)])],
+        round_whole_dollars=True,
+    )
+    pdf_8962 = tmp_path / "packet_8962.pdf"
+    generate_all_packet_pdf(inp_8962, pdf_8962)
+    doc_8 = pdfium.PdfDocument(str(pdf_8962))
+    try:
+        txt_8 = "\n".join(extract_page_text_and_words(doc_8[i])[0] for i in range(len(doc_8)))
+    finally:
+        doc_8.close()
+    assert "3,000" in txt_8 and "70,000" in txt_8 and "draft" not in txt_8.lower()
+
+    # 3. TaxPrep AI 2026 mid-year mileage rate guidance (Notice 2026-10 + Announcement 2026-11)
+    for mq, mlang in (
+        ("¿Cuál es la tarifa de millaje en 2026?", "es"),
+        ("What is the 2026 IRS standard mileage rate?", "en"),
+    ):
+        ans = ask_tax_assistant(mq, active_input=inp_d, active_calc=calculate_return(inp_d), lang=mlang)
+        assert ans["topic_id"] == "irs_mileage_rates_2026", f"Unexpected topic for {mq!r}: {ans.get('topic_id')}"
+        combined = ans["summary"] + " " + " ".join(ans.get("bullets") or [])
+        assert "0.725" in combined and "0.76" in combined
