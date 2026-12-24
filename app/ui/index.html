@@ -79,7 +79,7 @@
         <div class="brand-info">
           <div class="brand-title">TaxPrep Local</div>
           <div class="brand-meta">
-            <span id="appVersionBadge" class="brand-ver-badge">v1.3.37</span>
+            <span id="appVersionBadge" class="brand-ver-badge">v1.3.38</span>
             <span id="activeTaxYearBadge" class="brand-form-badge">1040</span>
           </div>
           <div class="brand-sub" data-i18n="appSubtitle">100% Local • IRS 1040</div>
@@ -104,13 +104,13 @@
       </div>
 
       <nav class="nav-list" id="navList">
-        <button class="nav-item active" data-tab="vault">
-          <span class="nav-icon">📁</span>
-          <span data-i18n="navVault">Documents</span>
-        </button>
-        <button class="nav-item" data-tab="personal">
+        <button class="nav-item active" data-tab="personal">
           <span class="nav-icon">👤</span>
           <span data-i18n="navPersonal">Personal & Dependents</span>
+        </button>
+        <button class="nav-item" data-tab="vault">
+          <span class="nav-icon">📁</span>
+          <span data-i18n="navVault">Documents</span>
         </button>
         <button class="nav-item" data-tab="income">
           <span class="nav-icon">💵</span>
@@ -123,14 +123,6 @@
         <button class="nav-item" data-tab="deductions">
           <span class="nav-icon">🧾</span>
           <span data-i18n="navDeductions">Deductions, Credits & Pay</span>
-        </button>
-        <button class="nav-item" data-tab="inspector">
-          <span class="nav-icon">📊</span>
-          <span data-i18n="navInspector">Form 1040 Line Summary</span>
-        </button>
-        <button class="nav-item" data-tab="w4_es">
-          <span class="nav-icon">🗓️</span>
-          <span data-i18n="navW4ES">W-4, 1040-ES &amp; Extensions</span>
         </button>
         <button class="nav-item" data-tab="export">
           <span class="nav-icon">🖨️</span>
@@ -215,8 +207,8 @@
               <button type="button" id="btnMenuOpenAdder" class="tools-dropdown-item" role="menuitem"><span class="tools-menu-icon" aria-hidden="true">🧾</span><span data-i18n="toolsMenuAdder">Amount / Mileage Adder</span></button>
               <button type="button" id="btnMenuOpenDates" class="tools-dropdown-item" role="menuitem"><span class="tools-menu-icon" aria-hidden="true">📅</span><span data-i18n="toolsMenuDates">Days &amp; Months Calculator</span></button>
               <button type="button" id="btnMenuOpenValidator" class="tools-dropdown-item" role="menuitem"><span class="tools-menu-icon" aria-hidden="true">🏦</span><span data-i18n="toolsMenuValidator">Routing / SSN / EIN Check</span></button>
-              <button type="button" id="btnMenuOpenPending" class="tools-dropdown-item" role="menuitem"><span class="tools-menu-icon" aria-hidden="true">✅</span><span data-i18n="toolsMenuPending">Missing Docs Checklist</span></button>
               <div class="tools-menu-sep" role="separator"></div>
+              <button type="button" id="btnMenuOpenPlanner" class="tools-dropdown-item" role="menuitem"><span class="tools-menu-icon" aria-hidden="true">🗓️</span><span data-i18n="toolsMenuPlanner">W-4, 1040-ES &amp; Extensions</span></button>
               <button type="button" id="btnMenuOpenTextoDocx" class="tools-dropdown-item" role="menuitem"><span class="tools-menu-icon" aria-hidden="true">📄</span><span data-i18n="toolsMenuTextoDocx">TextoDocx (Editor)</span></button>
               <button type="button" id="btnMenuOpenAi" class="tools-dropdown-item" role="menuitem"><span class="tools-menu-icon" aria-hidden="true">✨</span><span data-i18n="toolsMenuAi">TaxPrep AI Assistant</span></button>
             </div>
@@ -242,8 +234,8 @@
           </div>
         </div>
 
-        <!-- TAB 1: DOCUMENT VAULT & PARSER -->
-        <section class="tab-panel active" id="tab-vault">
+        <!-- TAB 2: DOCUMENT VAULT & PARSER -->
+        <section class="tab-panel" id="tab-vault">
           <div class="section-head">
             <div>
               <h1 data-i18n="vaultTitle">Document Vault & Auto-Extract</h1>
@@ -266,13 +258,13 @@
 
           <div id="vaultList" class="card-grid"></div>
           <div class="wizard-nav">
-            <span></span>
-            <button type="button" class="btn-primary wizard-next-btn" data-next-tab="personal" data-i18n="wizNextBtn">Next Step →</button>
+            <button type="button" class="btn-secondary wizard-prev-btn" data-prev-tab="personal" data-i18n="wizPrevBtn">← Previous</button>
+            <button type="button" class="btn-primary wizard-next-btn" data-next-tab="income" data-i18n="wizNextBtn">Next Step →</button>
           </div>
         </section>
 
-        <!-- TAB 2: PERSONAL INFO & DEPENDENTS -->
-        <section class="tab-panel" id="tab-personal">
+        <!-- TAB 1: PERSONAL INFO & DEPENDENTS -->
+        <section class="tab-panel active" id="tab-personal">
           <div class="section-head">
             <h1 data-i18n="personalTitle">Personal Information, Filing Status & Dependents</h1>
           </div>
@@ -384,8 +376,8 @@
             <div id="dependentsList" class="repeater-list"></div>
           </div>
           <div class="wizard-nav">
-            <button type="button" class="btn-secondary wizard-prev-btn" data-prev-tab="vault" data-i18n="wizPrevBtn">← Previous</button>
-            <button type="button" class="btn-primary wizard-next-btn" data-next-tab="income" data-i18n="wizNextBtn">Next Step →</button>
+            <span></span>
+            <button type="button" class="btn-primary wizard-next-btn" data-next-tab="vault" data-i18n="wizNextBtn">Next Step →</button>
           </div>
         </section>
 
@@ -630,7 +622,7 @@
             </div>
           </div>
           <div class="wizard-nav">
-            <button type="button" class="btn-secondary wizard-prev-btn" data-prev-tab="personal" data-i18n="wizPrevBtn">← Previous</button>
+            <button type="button" class="btn-secondary wizard-prev-btn" data-prev-tab="vault" data-i18n="wizPrevBtn">← Previous</button>
             <button type="button" class="btn-primary wizard-next-btn" data-next-tab="sch1_1a" data-i18n="wizNextBtn">Next Step →</button>
           </div>
         </section>
@@ -856,11 +848,11 @@
           </div>
           <div class="wizard-nav">
             <button type="button" class="btn-secondary wizard-prev-btn" data-prev-tab="sch1_1a" data-i18n="wizPrevBtn">← Previous</button>
-            <button type="button" class="btn-primary wizard-next-btn" data-next-tab="inspector" data-i18n="wizNextBtn">Next Step →</button>
+            <button type="button" class="btn-primary wizard-next-btn" data-next-tab="export" data-i18n="wizNextBtn">Next Step →</button>
           </div>
         </section>
 
-        <!-- TAB 6: LINE-BY-LINE INSPECTOR -->
+        <!-- LINE-BY-LINE INSPECTOR (Opened from Pre-Export Readiness Checklist) -->
         <section class="tab-panel" id="tab-inspector">
           <div class="section-head">
             <div>
@@ -868,7 +860,8 @@
               <p class="muted" id="taxRateBadgeRow"></p>
             </div>
             <div class="btn-row">
-              <button type="button" class="btn-primary irs-freefile-open-btn" data-i18n="openFreeFileBtn">🚀 Open IRS Free File (E-File Free)</button>
+              <button type="button" id="btnMarkInspectorReviewed" class="btn-primary inspector-review-confirm-btn" data-i18n="markInspectorReviewedBtn">✓ Mark Summary Reviewed &amp; Return</button>
+              <button type="button" class="btn-secondary irs-freefile-open-btn" data-i18n="openFreeFileBtn">🚀 Open IRS Free File (E-File Free)</button>
               <button type="button" class="btn-secondary irs-ippin-open-btn" data-i18n="openIpPinBtn">🔐 Get / View IP PIN</button>
               <button type="button" class="btn-secondary irs-open-btn" data-i18n="openIrsLinkBtn">🌐 Open IRS.gov Form 1040</button>
             </div>
@@ -922,102 +915,12 @@
             </table>
           </div>
           <div class="wizard-nav">
-            <button type="button" class="btn-secondary wizard-prev-btn" data-prev-tab="deductions" data-i18n="wizPrevBtn">← Previous</button>
-            <button type="button" class="btn-primary wizard-next-btn" data-next-tab="w4_es" data-i18n="wizNextBtn">Next Step →</button>
+            <button type="button" class="btn-secondary wizard-prev-btn" data-prev-tab="export" data-i18n="backToChecklistBtn">← Back to Pre-Export Checklist</button>
+            <button type="button" id="btnMarkInspectorReviewedBottom" class="btn-primary inspector-review-confirm-btn" data-i18n="markInspectorReviewedBtn">✓ Mark Summary Reviewed &amp; Return</button>
           </div>
         </section>
 
-        <!-- TAB 7: W-4 & 1040-ES PLANNER -->
-        <section class="tab-panel" id="tab-w4_es">
-          <div class="section-head">
-            <h1 data-i18n="w4esTitle">2026 Form W-4 Withholding & Form 1040-ES Quarterly Estimated Tax</h1>
-          </div>
-          <div class="two-col">
-            <div class="card">
-              <div class="card-head-row">
-                <h2 data-i18n="w4Head">2026 Form W-4 Calculator</h2>
-                <button class="btn-secondary export-trigger" data-target="w4">📄 <span data-i18n="dlW4Btn">Export W-4 PDF</span></button>
-              </div>
-              <div class="form-grid cols-2">
-                <div class="field"><label data-i18n="w4Job1">Highest-Paying Job Annual Wages</label><input type="number" data-bind-num="w4_job1_annual_wages" /></div>
-                <div class="field"><label data-i18n="w4Job2">2nd Job / Spouse Annual Wages</label><input type="number" data-bind-num="w4_job2_annual_wages" /></div>
-                <div class="field"><label data-i18n="w4Job3">3rd Job Annual Wages (Optional)</label><input type="number" data-bind-num="w4_job3_annual_wages" /></div>
-                <div class="field"><label data-i18n="w4Periods">Pay Periods Per Year (26=Biweekly)</label><input type="number" data-bind-int="w4_pay_periods_per_year" /></div>
-                <div class="field"><label data-i18n="w4Step4a">Step 4(a) Non-Job Other Income</label><input type="number" data-bind-num="w4_other_income_step4a" /></div>
-                <div class="field"><label data-i18n="w4Step4c">Step 4(c) Extra Voluntary / Period</label><input type="number" data-bind-num="w4_extra_withholding_step4c" /></div>
-              </div>
-              <div class="check-row">
-                <label><input type="checkbox" data-bind-check="w4_two_jobs_only_checkbox" /> <span data-i18n="w4Step2c">Step 2(c) Checkbox (2 similar-pay jobs)</span></label>
-                <label><input type="checkbox" data-bind-check="w4_exempt" /> <span data-i18n="w4Exempt">Claim Exempt</span></label>
-              </div>
-              <div id="w4ResultsBox" class="summary-kv"></div>
-            </div>
-
-            <div class="card">
-              <div class="card-head-row">
-                <h2 data-i18n="esHead">2026 Form 1040-ES & Payment Vouchers</h2>
-                <button class="btn-secondary export-trigger" data-target="1040es">📄 <span data-i18n="dlEsBtn">Export 1040-ES PDF</span></button>
-              </div>
-              <div class="form-grid cols-2">
-                <div class="field"><label data-i18n="esPriorTax">2025 Prior Year Total Tax</label><input type="number" data-bind-num="es_prior_year_2025_tax" /></div>
-                <div class="field"><label data-i18n="esPriorAgi">2025 Prior Year AGI (110% if &gt;$150k)</label><input type="number" data-bind-num="es_prior_year_2025_agi" /></div>
-                <div class="field"><label data-i18n="esOverpay">2025 Overpayment Applied to 2026</label><input type="number" data-bind-num="es_2025_overpayment_applied" /></div>
-                <div class="field check-stack check-align-input">
-                  <label><input type="checkbox" data-bind-check="es_farming_or_fishing" /> <span data-i18n="esFarm">Qualified Farmer / Fisherman (66⅔%)</span></label>
-                </div>
-              </div>
-              <div id="esVouchersBox" class="summary-kv"></div>
-            </div>
-          </div>
-
-          <div class="two-col" style="margin-top:16px">
-            <div class="card">
-              <div class="card-head-row">
-                <h2 data-i18n="f4868Head">Form 4868 — Filing Extension (Oct 15)</h2>
-                <button class="btn-secondary export-trigger" data-target="4868">📄 <span data-i18n="dl4868Btn">Export 4868 PDF</span></button>
-              </div>
-              <div class="form-grid cols-2">
-                <div class="field span-2">
-                  <label data-i18n="f4868PayingLbl">Line 7: Amount You Are Paying Now with Extension ($)</label>
-                  <input type="number" data-bind-num="f4868_amount_paying" />
-                </div>
-              </div>
-              <div class="check-row">
-                <label><input type="checkbox" data-bind-check="f4868_out_of_country" /> <span data-i18n="f4868OutCountry">Line 8: Out of country U.S. citizen/resident</span></label>
-                <label><input type="checkbox" data-bind-check="f4868_form_1040nr_no_withholding" /> <span data-i18n="f4868NrNoWh">Line 9: Form 1040-NR without wage withholding</span></label>
-              </div>
-              <div id="f4868SummaryBox" class="summary-kv"></div>
-            </div>
-
-            <div class="card">
-              <div class="card-head-row">
-                <h2 data-i18n="f9465Head">Form 9465 — Installment Agreement (Monthly Plan)</h2>
-                <button class="btn-secondary export-trigger" data-target="9465">📄 <span data-i18n="dl9465Btn">Export 9465 PDF</span></button>
-              </div>
-              <div class="form-grid cols-2">
-                <div class="field"><label data-i18n="f9465FormsLbl">Form(s) Covered</label><input type="text" data-bind="f9465_forms_text" placeholder="Form 1040" /></div>
-                <div class="field"><label data-i18n="f9465InitPayLbl">Line 8: Initial Payment Enclosed ($)</label><input type="number" data-bind-num="f9465_initial_payment_line8" /></div>
-                <div class="field"><label data-i18n="f9465MonthlyLbl">Line 10: Proposed Monthly Payment ($)</label><input type="number" data-bind-num="f9465_monthly_payment_line10" /></div>
-                <div class="field"><label data-i18n="f9465DayLbl">Line 11: Monthly Due Day (1–28)</label><input type="number" min="1" max="28" data-bind-int="f9465_payment_day_line11" /></div>
-                <div class="field"><label data-i18n="f9465BestTimeLbl">Line 3: Best Time to Call (Home)</label><input type="text" data-bind="f9465_best_time_home_3" placeholder="e.g. 6pm-8pm" /></div>
-                <div class="field"><label data-i18n="f9465WorkPhoneLbl">Line 4: Work Phone (Optional)</label><input type="text" data-bind="f9465_work_phone_4" /></div>
-                <div class="field"><label data-i18n="f9465RoutingLbl">Line 12a: Routing # (Direct Debit)</label><input type="text" maxlength="9" data-bind="f9465_routing_12a" placeholder="9 digits (optional)" /></div>
-                <div class="field"><label data-i18n="f9465AccountLbl">Line 12b: Checking Account #</label><input type="text" maxlength="17" data-bind="f9465_account_12b" placeholder="Account # (optional)" /></div>
-              </div>
-              <div class="check-row">
-                <label><input type="checkbox" data-bind-check="f9465_new_address_1b" /> <span data-i18n="f9465NewAddrLbl">Line 1b: New address since last return</span></label>
-                <label><input type="checkbox" data-bind-check="f9465_low_income_12c" /> <span data-i18n="f9465LowIncomeLbl">Line 12c: Low-income fee waiver</span></label>
-              </div>
-              <div id="f9465SummaryBox" class="summary-kv"></div>
-            </div>
-          </div>
-          <div class="wizard-nav">
-            <button type="button" class="btn-secondary wizard-prev-btn" data-prev-tab="inspector" data-i18n="wizPrevBtn">← Previous</button>
-            <button type="button" class="btn-primary wizard-next-btn" data-next-tab="export" data-i18n="wizNextBtn">Next Step →</button>
-          </div>
-        </section>
-
-        <!-- TAB 8: OFFICIAL PDF EXPORT -->
+        <!-- TAB 6: OFFICIAL PDF EXPORT -->
         <section class="tab-panel" id="tab-export">
           <div class="section-head">
             <div>
@@ -1072,104 +975,254 @@
                   <h2 style="margin:6px 0 4px 0" data-i18n="waiverCardTitle">Unpaid Assistance &amp; Liability Waiver (PDF)</h2>
                   <p class="muted-sm" data-i18n="waiverCardDesc">Ready-to-sign bilingual agreement (English + Spanish) when assisting another person with Form 1040. Confirms free technical help (non-CPA), 100% taxpayer verification duty, and corroboration with a licensed CPA before filing.</p>
                 </div>
-                <button type="button" class="btn-primary waiver-open-modal-btn" data-i18n="waiverOpenBtn">🛡️ Generate Waiver PDF</button>
+                <div class="export-waiver-actions">
+                  <button type="button" id="btnPreviewWaiverPdf" class="btn-secondary export-preview-btn export-preview-waiver-btn" data-target="waiver" data-title-i18n="previewFormTip" title="Preview PDF">
+                    <svg class="export-eye-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12Z"></path><circle cx="12" cy="12" r="3"></circle></svg>
+                    <span data-i18n="previewBtnShort">View</span>
+                  </button>
+                  <button type="button" class="btn-primary waiver-open-modal-btn" data-i18n="waiverOpenBtn">🛡️ Generate Waiver PDF</button>
+                </div>
               </div>
             </div>
 
-            <div class="card export-item">
-              <h3>Form 1040 (2026)</h3>
-              <p class="muted-sm" data-i18n="f1040Desc">U.S. Individual Income Tax Return (Pages 1 & 2).</p>
-              <button class="btn-secondary export-trigger" data-target="1040">📄 <span data-i18n="generatePdfBtn">Generate PDF</span></button>
-            </div>
-            <div class="card export-item">
-              <h3>Schedule A (Form 1040)</h3>
-              <p class="muted-sm" data-i18n="saDesc">Itemized Deductions (Form 1098 Mortgage, SALT, Medical, Charity).</p>
-              <button class="btn-secondary export-trigger" data-target="schedule_a">📄 <span data-i18n="generatePdfBtn">Generate PDF</span></button>
-            </div>
-            <div class="card export-item">
-              <h3>Schedule B (Form 1040)</h3>
-              <p class="muted-sm" data-i18n="sbDesc">Interest and Ordinary Dividends (Payer lines &amp; Part III Foreign Accounts).</p>
-              <button class="btn-secondary export-trigger" data-target="schedule_b">📄 <span data-i18n="generatePdfBtn">Generate PDF</span></button>
-            </div>
-            <div class="card export-item">
-              <h3>Schedule C (Form 1040)</h3>
-              <p class="muted-sm" data-i18n="schcDesc">Profit or Loss From Business (1099-NEC/K &amp; Detailed Expenses).</p>
-              <button class="btn-secondary export-trigger" data-target="schedule_c">📄 <span data-i18n="generatePdfBtn">Generate PDF</span></button>
-            </div>
-            <div class="card export-item">
-              <h3>Schedule D (Form 1040)</h3>
-              <p class="muted-sm" data-i18n="schdDesc">Capital Gains and Losses (Form 1099-B, Carryovers &amp; Net Gain/Loss).</p>
-              <button class="btn-secondary export-trigger" data-target="schedule_d">📄 <span data-i18n="generatePdfBtn">Generate PDF</span></button>
-            </div>
-            <div class="card export-item">
-              <h3>Form 8949 (2026 Draft)</h3>
-              <p class="muted-sm" data-i18n="f8949Desc">Itemized 1099-B Stock/Crypto Sales &amp; Dispositions (Part I &amp; II — IRS Draft).</p>
-              <button class="btn-secondary export-trigger" data-target="8949">📄 <span data-i18n="generatePdfBtn">Generate PDF</span></button>
-            </div>
-            <div class="card export-item">
-              <h3>Schedule SE (Form 1040)</h3>
-              <p class="muted-sm" data-i18n="schseDesc">Self-Employment Tax (15.3% Social Security &amp; Medicare on Net Profit).</p>
-              <button class="btn-secondary export-trigger" data-target="schedule_se">📄 <span data-i18n="generatePdfBtn">Generate PDF</span></button>
-            </div>
-            <div class="card export-item">
-              <h3>Schedule EIC (Form 1040)</h3>
-              <p class="muted-sm" data-i18n="seicDesc">Earned Income Credit Qualifying Child Information (up to 3 children).</p>
-              <button class="btn-secondary export-trigger" data-target="schedule_eic">📄 <span data-i18n="generatePdfBtn">Generate PDF</span></button>
-            </div>
-            <div class="card export-item">
-              <h3>Schedule 8812 (Form 1040)</h3>
-              <p class="muted-sm" data-i18n="s8812Desc">Child Tax Credit ($2,200), ODC ($500) &amp; Additional CTC ($1,700).</p>
-              <button class="btn-secondary export-trigger" data-target="schedule_8812">📄 <span data-i18n="generatePdfBtn">Generate PDF</span></button>
-            </div>
-            <div class="card export-item">
-              <h3>Schedule 1 (Form 1040)</h3>
-              <p class="muted-sm" data-i18n="s1Desc">Additional Income and Adjustments to Income.</p>
-              <button class="btn-secondary export-trigger" data-target="schedule_1">📄 <span data-i18n="generatePdfBtn">Generate PDF</span></button>
-            </div>
-            <div class="card export-item">
-              <h3>Schedule 1-A (Form 1040)</h3>
-              <p class="muted-sm" data-i18n="s1aDesc">Tips, Overtime, Car Loan Interest & Seniors 65+ Deductions.</p>
-              <button class="btn-secondary export-trigger" data-target="schedule_1a">📄 <span data-i18n="generatePdfBtn">Generate PDF</span></button>
-            </div>
-            <div class="card export-item">
-              <h3>Schedule 2 (Form 1040)</h3>
-              <p class="muted-sm" data-i18n="s2Desc">Additional Taxes (SE Tax, NIIT, Addl Medicare, Early IRA).</p>
-              <button class="btn-secondary export-trigger" data-target="schedule_2">📄 <span data-i18n="generatePdfBtn">Generate PDF</span></button>
-            </div>
-            <div class="card export-item">
-              <h3>Schedule 3 (Form 1040)</h3>
-              <p class="muted-sm" data-i18n="s3Desc">Additional Credits and Payments (FTC, Excess SS, etc.).</p>
-              <button class="btn-secondary export-trigger" data-target="schedule_3">📄 <span data-i18n="generatePdfBtn">Generate PDF</span></button>
-            </div>
-            <div class="card export-item">
-              <h3>Schedule 3-A (2026 Draft)</h3>
-              <p class="muted-sm" data-i18n="s3aDesc">Federal Public Benefit Refundable Credit Check (Line 32b — IRS Draft).</p>
-              <button class="btn-secondary export-trigger" data-target="schedule_3a">📄 <span data-i18n="generatePdfBtn">Generate PDF</span></button>
-            </div>
-            <div class="card export-item">
-              <h3>Form 8962 (2026)</h3>
-              <p class="muted-sm" data-i18n="f8962Desc">Premium Tax Credit reconciliation from Form(s) 1095-A.</p>
-              <button class="btn-secondary export-trigger" data-target="8962">📄 <span data-i18n="generatePdfBtn">Generate PDF</span></button>
-            </div>
-            <div class="card export-item">
-              <h3>Form W-4 (2026)</h3>
-              <p class="muted-sm" data-i18n="w4Desc">Employee's Withholding Certificate filled for your employer.</p>
-              <button class="btn-secondary export-trigger" data-target="w4">📄 <span data-i18n="generatePdfBtn">Generate PDF</span></button>
-            </div>
-            <div class="card export-item">
-              <h3>Form 1040-ES (2026)</h3>
-              <p class="muted-sm" data-i18n="esDesc">2026 Estimated Tax Worksheet & Payment Vouchers 1–4.</p>
-              <button class="btn-secondary export-trigger" data-target="1040es">📄 <span data-i18n="generatePdfBtn">Generate PDF</span></button>
-            </div>
-            <div class="card export-item">
-              <h3>Form 4868 (Extension)</h3>
-              <p class="muted-sm" data-i18n="f4868Desc">Automatic 6-month extension to file Form 1040 (until October 15).</p>
-              <button class="btn-secondary export-trigger" data-target="4868">📄 <span data-i18n="generatePdfBtn">Generate PDF</span></button>
-            </div>
-            <div class="card export-item">
-              <h3>Form 9465 (Payment Plan)</h3>
-              <p class="muted-sm" data-i18n="f9465Desc">Monthly IRS Installment Agreement Request prefilled from Form 1040.</p>
-              <button class="btn-secondary export-trigger" data-target="9465">📄 <span data-i18n="generatePdfBtn">Generate PDF</span></button>
+            <div class="export-individual-section" id="individualFormsSection">
+              <button type="button" id="btnToggleIndividualForms" class="export-individual-toggle" aria-expanded="false" aria-controls="individualFormsBody">
+                <div class="export-ind-toggle-text">
+                  <div class="export-ind-title-row">
+                    <span class="export-ind-title" data-i18n="indFormsHead">Individual IRS Forms (Optional)</span>
+                    <span id="individualFormsSummaryPill" class="export-ind-summary-pill">19 forms</span>
+                  </div>
+                  <span class="export-ind-sub muted-sm" data-i18n="indFormsSub">If you already saved the Complete Packet above, you don't need to generate these one by one. Use this section only to preview or save a specific form separately.</span>
+                </div>
+                <span class="export-ind-chevron-pill">
+                  <span id="individualFormsToggleLbl" data-i18n="indFormsShowBtn">Show</span>
+                  <svg class="export-ind-chevron" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M5.5 7.5 10 12l4.5-4.5"></path>
+                  </svg>
+                </span>
+              </button>
+
+              <div id="individualFormsBody" class="export-individual-body hidden">
+                <div class="export-ind-filter-bar">
+                  <div class="export-ind-filter-seg" role="group" aria-label="Filter individual forms">
+                    <button type="button" id="btnIndFilterAll" class="export-ind-filter-btn active" data-ind-filter="all">All (19)</button>
+                    <button type="button" id="btnIndFilterActive" class="export-ind-filter-btn" data-ind-filter="active">With data (0)</button>
+                  </div>
+                </div>
+                <div id="individualFormsEmptyHint" class="muted-sm export-ind-empty hidden" data-i18n="indFormsNoDataHint">No individual forms have captured data in this profile yet.</div>
+
+                <div class="export-individual-grid" id="individualFormsGrid">
+                  <div class="card export-item" data-form-target="1040">
+                    <div class="export-item-head">
+                      <div class="export-item-title-wrap">
+                        <h3>Form 1040 (2026)</h3>
+                        <span class="export-has-data-pill hidden" data-i18n="exportHasDataPill">Has data</span>
+                      </div>
+                      <button type="button" class="btn-ghost-sm export-preview-btn" data-target="1040" data-title-i18n="previewFormTip" title="Preview PDF"><svg class="export-eye-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12Z"></path><circle cx="12" cy="12" r="3"></circle></svg><span data-i18n="previewBtnShort">View</span></button>
+                    </div>
+                    <p class="muted-sm" data-i18n="f1040Desc">U.S. Individual Income Tax Return (Pages 1 & 2).</p>
+                    <button class="btn-secondary export-trigger" data-target="1040">📄 <span data-i18n="generatePdfBtn">Generate PDF</span></button>
+                  </div>
+                  <div class="card export-item" data-form-target="schedule_a">
+                    <div class="export-item-head">
+                      <div class="export-item-title-wrap">
+                        <h3>Schedule A (Form 1040)</h3>
+                        <span class="export-has-data-pill hidden" data-i18n="exportHasDataPill">Has data</span>
+                      </div>
+                      <button type="button" class="btn-ghost-sm export-preview-btn" data-target="schedule_a" data-title-i18n="previewFormTip" title="Preview PDF"><svg class="export-eye-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12Z"></path><circle cx="12" cy="12" r="3"></circle></svg><span data-i18n="previewBtnShort">View</span></button>
+                    </div>
+                    <p class="muted-sm" data-i18n="saDesc">Itemized Deductions (Form 1098 Mortgage, SALT, Medical, Charity).</p>
+                    <button class="btn-secondary export-trigger" data-target="schedule_a">📄 <span data-i18n="generatePdfBtn">Generate PDF</span></button>
+                  </div>
+                  <div class="card export-item" data-form-target="schedule_b">
+                    <div class="export-item-head">
+                      <div class="export-item-title-wrap">
+                        <h3>Schedule B (Form 1040)</h3>
+                        <span class="export-has-data-pill hidden" data-i18n="exportHasDataPill">Has data</span>
+                      </div>
+                      <button type="button" class="btn-ghost-sm export-preview-btn" data-target="schedule_b" data-title-i18n="previewFormTip" title="Preview PDF"><svg class="export-eye-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12Z"></path><circle cx="12" cy="12" r="3"></circle></svg><span data-i18n="previewBtnShort">View</span></button>
+                    </div>
+                    <p class="muted-sm" data-i18n="sbDesc">Interest and Ordinary Dividends (Payer lines &amp; Part III Foreign Accounts).</p>
+                    <button class="btn-secondary export-trigger" data-target="schedule_b">📄 <span data-i18n="generatePdfBtn">Generate PDF</span></button>
+                  </div>
+                  <div class="card export-item" data-form-target="schedule_c">
+                    <div class="export-item-head">
+                      <div class="export-item-title-wrap">
+                        <h3>Schedule C (Form 1040)</h3>
+                        <span class="export-has-data-pill hidden" data-i18n="exportHasDataPill">Has data</span>
+                      </div>
+                      <button type="button" class="btn-ghost-sm export-preview-btn" data-target="schedule_c" data-title-i18n="previewFormTip" title="Preview PDF"><svg class="export-eye-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12Z"></path><circle cx="12" cy="12" r="3"></circle></svg><span data-i18n="previewBtnShort">View</span></button>
+                    </div>
+                    <p class="muted-sm" data-i18n="schcDesc">Profit or Loss From Business (1099-NEC/K &amp; Detailed Expenses).</p>
+                    <button class="btn-secondary export-trigger" data-target="schedule_c">📄 <span data-i18n="generatePdfBtn">Generate PDF</span></button>
+                  </div>
+                  <div class="card export-item" data-form-target="schedule_d">
+                    <div class="export-item-head">
+                      <div class="export-item-title-wrap">
+                        <h3>Schedule D (Form 1040)</h3>
+                        <span class="export-has-data-pill hidden" data-i18n="exportHasDataPill">Has data</span>
+                      </div>
+                      <button type="button" class="btn-ghost-sm export-preview-btn" data-target="schedule_d" data-title-i18n="previewFormTip" title="Preview PDF"><svg class="export-eye-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12Z"></path><circle cx="12" cy="12" r="3"></circle></svg><span data-i18n="previewBtnShort">View</span></button>
+                    </div>
+                    <p class="muted-sm" data-i18n="schdDesc">Capital Gains and Losses (Form 1099-B, Carryovers &amp; Net Gain/Loss).</p>
+                    <button class="btn-secondary export-trigger" data-target="schedule_d">📄 <span data-i18n="generatePdfBtn">Generate PDF</span></button>
+                  </div>
+                  <div class="card export-item" data-form-target="8949">
+                    <div class="export-item-head">
+                      <div class="export-item-title-wrap">
+                        <h3>Form 8949 (2026 Draft)</h3>
+                        <span class="export-has-data-pill hidden" data-i18n="exportHasDataPill">Has data</span>
+                      </div>
+                      <button type="button" class="btn-ghost-sm export-preview-btn" data-target="8949" data-title-i18n="previewFormTip" title="Preview PDF"><svg class="export-eye-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12Z"></path><circle cx="12" cy="12" r="3"></circle></svg><span data-i18n="previewBtnShort">View</span></button>
+                    </div>
+                    <p class="muted-sm" data-i18n="f8949Desc">Itemized 1099-B Stock/Crypto Sales &amp; Dispositions (Part I &amp; II — IRS Draft).</p>
+                    <button class="btn-secondary export-trigger" data-target="8949">📄 <span data-i18n="generatePdfBtn">Generate PDF</span></button>
+                  </div>
+                  <div class="card export-item" data-form-target="schedule_se">
+                    <div class="export-item-head">
+                      <div class="export-item-title-wrap">
+                        <h3>Schedule SE (Form 1040)</h3>
+                        <span class="export-has-data-pill hidden" data-i18n="exportHasDataPill">Has data</span>
+                      </div>
+                      <button type="button" class="btn-ghost-sm export-preview-btn" data-target="schedule_se" data-title-i18n="previewFormTip" title="Preview PDF"><svg class="export-eye-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12Z"></path><circle cx="12" cy="12" r="3"></circle></svg><span data-i18n="previewBtnShort">View</span></button>
+                    </div>
+                    <p class="muted-sm" data-i18n="schseDesc">Self-Employment Tax (15.3% Social Security &amp; Medicare on Net Profit).</p>
+                    <button class="btn-secondary export-trigger" data-target="schedule_se">📄 <span data-i18n="generatePdfBtn">Generate PDF</span></button>
+                  </div>
+                  <div class="card export-item" data-form-target="schedule_eic">
+                    <div class="export-item-head">
+                      <div class="export-item-title-wrap">
+                        <h3>Schedule EIC (Form 1040)</h3>
+                        <span class="export-has-data-pill hidden" data-i18n="exportHasDataPill">Has data</span>
+                      </div>
+                      <button type="button" class="btn-ghost-sm export-preview-btn" data-target="schedule_eic" data-title-i18n="previewFormTip" title="Preview PDF"><svg class="export-eye-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12Z"></path><circle cx="12" cy="12" r="3"></circle></svg><span data-i18n="previewBtnShort">View</span></button>
+                    </div>
+                    <p class="muted-sm" data-i18n="seicDesc">Earned Income Credit Qualifying Child Information (up to 3 children).</p>
+                    <button class="btn-secondary export-trigger" data-target="schedule_eic">📄 <span data-i18n="generatePdfBtn">Generate PDF</span></button>
+                  </div>
+                  <div class="card export-item" data-form-target="schedule_8812">
+                    <div class="export-item-head">
+                      <div class="export-item-title-wrap">
+                        <h3>Schedule 8812 (Form 1040)</h3>
+                        <span class="export-has-data-pill hidden" data-i18n="exportHasDataPill">Has data</span>
+                      </div>
+                      <button type="button" class="btn-ghost-sm export-preview-btn" data-target="schedule_8812" data-title-i18n="previewFormTip" title="Preview PDF"><svg class="export-eye-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12Z"></path><circle cx="12" cy="12" r="3"></circle></svg><span data-i18n="previewBtnShort">View</span></button>
+                    </div>
+                    <p class="muted-sm" data-i18n="s8812Desc">Child Tax Credit ($2,200), ODC ($500) &amp; Additional CTC ($1,700).</p>
+                    <button class="btn-secondary export-trigger" data-target="schedule_8812">📄 <span data-i18n="generatePdfBtn">Generate PDF</span></button>
+                  </div>
+                  <div class="card export-item" data-form-target="schedule_1">
+                    <div class="export-item-head">
+                      <div class="export-item-title-wrap">
+                        <h3>Schedule 1 (Form 1040)</h3>
+                        <span class="export-has-data-pill hidden" data-i18n="exportHasDataPill">Has data</span>
+                      </div>
+                      <button type="button" class="btn-ghost-sm export-preview-btn" data-target="schedule_1" data-title-i18n="previewFormTip" title="Preview PDF"><svg class="export-eye-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12Z"></path><circle cx="12" cy="12" r="3"></circle></svg><span data-i18n="previewBtnShort">View</span></button>
+                    </div>
+                    <p class="muted-sm" data-i18n="s1Desc">Additional Income and Adjustments to Income.</p>
+                    <button class="btn-secondary export-trigger" data-target="schedule_1">📄 <span data-i18n="generatePdfBtn">Generate PDF</span></button>
+                  </div>
+                  <div class="card export-item" data-form-target="schedule_1a">
+                    <div class="export-item-head">
+                      <div class="export-item-title-wrap">
+                        <h3>Schedule 1-A (Form 1040)</h3>
+                        <span class="export-has-data-pill hidden" data-i18n="exportHasDataPill">Has data</span>
+                      </div>
+                      <button type="button" class="btn-ghost-sm export-preview-btn" data-target="schedule_1a" data-title-i18n="previewFormTip" title="Preview PDF"><svg class="export-eye-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12Z"></path><circle cx="12" cy="12" r="3"></circle></svg><span data-i18n="previewBtnShort">View</span></button>
+                    </div>
+                    <p class="muted-sm" data-i18n="s1aDesc">Tips, Overtime, Car Loan Interest & Seniors 65+ Deductions.</p>
+                    <button class="btn-secondary export-trigger" data-target="schedule_1a">📄 <span data-i18n="generatePdfBtn">Generate PDF</span></button>
+                  </div>
+                  <div class="card export-item" data-form-target="schedule_2">
+                    <div class="export-item-head">
+                      <div class="export-item-title-wrap">
+                        <h3>Schedule 2 (Form 1040)</h3>
+                        <span class="export-has-data-pill hidden" data-i18n="exportHasDataPill">Has data</span>
+                      </div>
+                      <button type="button" class="btn-ghost-sm export-preview-btn" data-target="schedule_2" data-title-i18n="previewFormTip" title="Preview PDF"><svg class="export-eye-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12Z"></path><circle cx="12" cy="12" r="3"></circle></svg><span data-i18n="previewBtnShort">View</span></button>
+                    </div>
+                    <p class="muted-sm" data-i18n="s2Desc">Additional Taxes (SE Tax, NIIT, Addl Medicare, Early IRA).</p>
+                    <button class="btn-secondary export-trigger" data-target="schedule_2">📄 <span data-i18n="generatePdfBtn">Generate PDF</span></button>
+                  </div>
+                  <div class="card export-item" data-form-target="schedule_3">
+                    <div class="export-item-head">
+                      <div class="export-item-title-wrap">
+                        <h3>Schedule 3 (Form 1040)</h3>
+                        <span class="export-has-data-pill hidden" data-i18n="exportHasDataPill">Has data</span>
+                      </div>
+                      <button type="button" class="btn-ghost-sm export-preview-btn" data-target="schedule_3" data-title-i18n="previewFormTip" title="Preview PDF"><svg class="export-eye-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12Z"></path><circle cx="12" cy="12" r="3"></circle></svg><span data-i18n="previewBtnShort">View</span></button>
+                    </div>
+                    <p class="muted-sm" data-i18n="s3Desc">Additional Credits and Payments (FTC, Excess SS, etc.).</p>
+                    <button class="btn-secondary export-trigger" data-target="schedule_3">📄 <span data-i18n="generatePdfBtn">Generate PDF</span></button>
+                  </div>
+                  <div class="card export-item" data-form-target="schedule_3a">
+                    <div class="export-item-head">
+                      <div class="export-item-title-wrap">
+                        <h3>Schedule 3-A (2026 Draft)</h3>
+                        <span class="export-has-data-pill hidden" data-i18n="exportHasDataPill">Has data</span>
+                      </div>
+                      <button type="button" class="btn-ghost-sm export-preview-btn" data-target="schedule_3a" data-title-i18n="previewFormTip" title="Preview PDF"><svg class="export-eye-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12Z"></path><circle cx="12" cy="12" r="3"></circle></svg><span data-i18n="previewBtnShort">View</span></button>
+                    </div>
+                    <p class="muted-sm" data-i18n="s3aDesc">Federal Public Benefit Refundable Credit Check (Line 32b — IRS Draft).</p>
+                    <button class="btn-secondary export-trigger" data-target="schedule_3a">📄 <span data-i18n="generatePdfBtn">Generate PDF</span></button>
+                  </div>
+                  <div class="card export-item" data-form-target="8962">
+                    <div class="export-item-head">
+                      <div class="export-item-title-wrap">
+                        <h3>Form 8962 (2026)</h3>
+                        <span class="export-has-data-pill hidden" data-i18n="exportHasDataPill">Has data</span>
+                      </div>
+                      <button type="button" class="btn-ghost-sm export-preview-btn" data-target="8962" data-title-i18n="previewFormTip" title="Preview PDF"><svg class="export-eye-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12Z"></path><circle cx="12" cy="12" r="3"></circle></svg><span data-i18n="previewBtnShort">View</span></button>
+                    </div>
+                    <p class="muted-sm" data-i18n="f8962Desc">Premium Tax Credit reconciliation from Form(s) 1095-A.</p>
+                    <button class="btn-secondary export-trigger" data-target="8962">📄 <span data-i18n="generatePdfBtn">Generate PDF</span></button>
+                  </div>
+                  <div class="card export-item" data-form-target="w4">
+                    <div class="export-item-head">
+                      <div class="export-item-title-wrap">
+                        <h3>Form W-4 (2026)</h3>
+                        <span class="export-has-data-pill hidden" data-i18n="exportHasDataPill">Has data</span>
+                      </div>
+                      <button type="button" class="btn-ghost-sm export-preview-btn" data-target="w4" data-title-i18n="previewFormTip" title="Preview PDF"><svg class="export-eye-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12Z"></path><circle cx="12" cy="12" r="3"></circle></svg><span data-i18n="previewBtnShort">View</span></button>
+                    </div>
+                    <p class="muted-sm" data-i18n="w4Desc">Employee's Withholding Certificate filled for your employer.</p>
+                    <button class="btn-secondary export-trigger" data-target="w4">📄 <span data-i18n="generatePdfBtn">Generate PDF</span></button>
+                  </div>
+                  <div class="card export-item" data-form-target="1040es">
+                    <div class="export-item-head">
+                      <div class="export-item-title-wrap">
+                        <h3>Form 1040-ES (2026)</h3>
+                        <span class="export-has-data-pill hidden" data-i18n="exportHasDataPill">Has data</span>
+                      </div>
+                      <button type="button" class="btn-ghost-sm export-preview-btn" data-target="1040es" data-title-i18n="previewFormTip" title="Preview PDF"><svg class="export-eye-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12Z"></path><circle cx="12" cy="12" r="3"></circle></svg><span data-i18n="previewBtnShort">View</span></button>
+                    </div>
+                    <p class="muted-sm" data-i18n="esDesc">2026 Estimated Tax Worksheet & Payment Vouchers 1–4.</p>
+                    <button class="btn-secondary export-trigger" data-target="1040es">📄 <span data-i18n="generatePdfBtn">Generate PDF</span></button>
+                  </div>
+                  <div class="card export-item" data-form-target="4868">
+                    <div class="export-item-head">
+                      <div class="export-item-title-wrap">
+                        <h3>Form 4868 (Extension)</h3>
+                        <span class="export-has-data-pill hidden" data-i18n="exportHasDataPill">Has data</span>
+                      </div>
+                      <button type="button" class="btn-ghost-sm export-preview-btn" data-target="4868" data-title-i18n="previewFormTip" title="Preview PDF"><svg class="export-eye-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12Z"></path><circle cx="12" cy="12" r="3"></circle></svg><span data-i18n="previewBtnShort">View</span></button>
+                    </div>
+                    <p class="muted-sm" data-i18n="f4868Desc">Automatic 6-month extension to file Form 1040 (until October 15).</p>
+                    <button class="btn-secondary export-trigger" data-target="4868">📄 <span data-i18n="generatePdfBtn">Generate PDF</span></button>
+                  </div>
+                  <div class="card export-item" data-form-target="9465">
+                    <div class="export-item-head">
+                      <div class="export-item-title-wrap">
+                        <h3>Form 9465 (Payment Plan)</h3>
+                        <span class="export-has-data-pill hidden" data-i18n="exportHasDataPill">Has data</span>
+                      </div>
+                      <button type="button" class="btn-ghost-sm export-preview-btn" data-target="9465" data-title-i18n="previewFormTip" title="Preview PDF"><svg class="export-eye-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12Z"></path><circle cx="12" cy="12" r="3"></circle></svg><span data-i18n="previewBtnShort">View</span></button>
+                    </div>
+                    <p class="muted-sm" data-i18n="f9465Desc">Monthly IRS Installment Agreement Request prefilled from Form 1040.</p>
+                    <button class="btn-secondary export-trigger" data-target="9465">📄 <span data-i18n="generatePdfBtn">Generate PDF</span></button>
+                  </div>
+                </div>
+              </div>
             </div>
           </div>
         </section>
@@ -1313,6 +1366,152 @@
           <button type="button" id="btnFaqOpenAi" class="btn-secondary faq-open-ai-btn" data-i18n="faqOpenAiBtn">✨ Ask TaxPrep AI Assistant</button>
         </div>
         <button id="btnDoneFaq" class="btn-primary" data-i18n="closeBtn">Close</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Wide Modal: W-4, 1040-ES, Form 4868 & Form 9465 Planner (Tools Menu) -->
+  <div id="plannerModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="plannerModalTitle" style="z-index:130">
+    <div class="modal planner-modal-card">
+      <div class="modal-head">
+        <div>
+          <h2 id="plannerModalTitle" style="margin:0" data-i18n="w4esTitle">2026 Form W-4 Withholding, 1040-ES, Extension (4868) &amp; Payment Plan (9465)</h2>
+          <p class="muted-sm" style="margin:3px 0 0 0" data-i18n="plannerModalSub">Optional IRS planning tools synced live with your active profile. Changes save automatically.</p>
+        </div>
+        <button type="button" id="btnClosePlannerModal" class="btn-ghost-sm" data-title-i18n="tipClose" title="Close" aria-label="Close">✕</button>
+      </div>
+      <div class="modal-body planner-modal-body">
+        <div class="two-col">
+          <div class="card planner-card">
+            <div class="card-head-row planner-card-head">
+              <div class="planner-card-title-col">
+                <h2 data-i18n="w4Head">2026 Form W-4 Calculator</h2>
+                <button type="button" class="planner-info-toggle" aria-expanded="false">
+                  <svg class="planner-info-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"></circle><line x1="12" y1="16" x2="12" y2="12"></line><line x1="12" y1="8" x2="12.01" y2="8"></line></svg>
+                  <span data-i18n="plannerInfoBtn">How to use</span>
+                </button>
+              </div>
+              <div class="planner-card-actions">
+                <button type="button" class="btn-ghost-sm export-preview-btn" data-target="w4" data-title-i18n="previewFormTip" title="Preview PDF"><svg class="export-eye-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12Z"></path><circle cx="12" cy="12" r="3"></circle></svg><span data-i18n="previewBtnShort">View</span></button>
+                <button type="button" class="btn-secondary export-trigger" data-target="w4">📄 <span data-i18n="dlW4Btn">Export W-4 PDF</span></button>
+              </div>
+            </div>
+            <div class="planner-info-box hidden">
+              <div class="planner-info-line"><strong data-i18n="plannerPurposeLbl">Purpose:</strong> <span data-i18n="plannerW4Purpose">Adjusts how much federal income tax your employer withholds from each paycheck.</span></div>
+              <div class="planner-info-line"><strong data-i18n="plannerHowLbl">How to use:</strong> <span data-i18n="plannerW4How">Enter annual job wages, pay periods per year (26=biweekly), and optional extra withholding; export the PDF and give it to your employer / HR (do NOT mail it to the IRS).</span></div>
+            </div>
+            <div class="form-grid cols-2">
+              <div class="field"><label data-i18n="w4Job1">Highest-Paying Job Annual Wages</label><input type="number" data-bind-num="w4_job1_annual_wages" /></div>
+              <div class="field"><label data-i18n="w4Job2">2nd Job / Spouse Annual Wages</label><input type="number" data-bind-num="w4_job2_annual_wages" /></div>
+              <div class="field"><label data-i18n="w4Job3">3rd Job Annual Wages (Optional)</label><input type="number" data-bind-num="w4_job3_annual_wages" /></div>
+              <div class="field"><label data-i18n="w4Periods">Pay Periods Per Year (26=Biweekly)</label><input type="number" data-bind-int="w4_pay_periods_per_year" /></div>
+              <div class="field"><label data-i18n="w4Step4a">Step 4(a) Non-Job Other Income</label><input type="number" data-bind-num="w4_other_income_step4a" /></div>
+              <div class="field"><label data-i18n="w4Step4c">Step 4(c) Extra Voluntary / Period</label><input type="number" data-bind-num="w4_extra_withholding_step4c" /></div>
+            </div>
+            <div class="check-row">
+              <label><input type="checkbox" data-bind-check="w4_two_jobs_only_checkbox" /> <span data-i18n="w4Step2c">Step 2(c) Checkbox (2 similar-pay jobs)</span></label>
+              <label><input type="checkbox" data-bind-check="w4_exempt" /> <span data-i18n="w4Exempt">Claim Exempt</span></label>
+            </div>
+            <div id="w4ResultsBox" class="summary-kv"></div>
+          </div>
+
+          <div class="card planner-card">
+            <div class="card-head-row planner-card-head">
+              <div class="planner-card-title-col">
+                <h2 data-i18n="esHead">2026 Form 1040-ES & Payment Vouchers</h2>
+                <button type="button" class="planner-info-toggle" aria-expanded="false">
+                  <svg class="planner-info-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"></circle><line x1="12" y1="16" x2="12" y2="12"></line><line x1="12" y1="8" x2="12.01" y2="8"></line></svg>
+                  <span data-i18n="plannerInfoBtn">How to use</span>
+                </button>
+              </div>
+              <div class="planner-card-actions">
+                <button type="button" class="btn-ghost-sm export-preview-btn" data-target="1040es" data-title-i18n="previewFormTip" title="Preview PDF"><svg class="export-eye-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12Z"></path><circle cx="12" cy="12" r="3"></circle></svg><span data-i18n="previewBtnShort">View</span></button>
+                <button type="button" class="btn-secondary export-trigger" data-target="1040es">📄 <span data-i18n="dlEsBtn">Export 1040-ES PDF</span></button>
+              </div>
+            </div>
+            <div class="planner-info-box hidden">
+              <div class="planner-info-line"><strong data-i18n="plannerPurposeLbl">Purpose:</strong> <span data-i18n="plannerEsPurpose">Calculates 4 quarterly estimated tax vouchers (Apr, Jun, Sep, Jan) if you are self-employed or have untaxed income and expect to owe $1,000+.</span></div>
+              <div class="planner-info-line"><strong data-i18n="plannerHowLbl">How to use:</strong> <span data-i18n="plannerEsHow">Enter prior-year total tax and AGI for Safe Harbor protection; pay quarterly via IRS Direct Pay / EFTPS or mail the exported vouchers.</span></div>
+            </div>
+            <div class="form-grid cols-2">
+              <div class="field"><label data-i18n="esPriorTax">2025 Prior Year Total Tax</label><input type="number" data-bind-num="es_prior_year_2025_tax" /></div>
+              <div class="field"><label data-i18n="esPriorAgi">2025 Prior Year AGI (110% if &gt;$150k)</label><input type="number" data-bind-num="es_prior_year_2025_agi" /></div>
+              <div class="field"><label data-i18n="esOverpay">2025 Overpayment Applied to 2026</label><input type="number" data-bind-num="es_2025_overpayment_applied" /></div>
+              <div class="field check-stack check-align-input">
+                <label><input type="checkbox" data-bind-check="es_farming_or_fishing" /> <span data-i18n="esFarm">Qualified Farmer / Fisherman (66⅔%)</span></label>
+              </div>
+            </div>
+            <div id="esVouchersBox" class="summary-kv"></div>
+          </div>
+        </div>
+
+        <div class="two-col" style="margin-top:16px">
+          <div class="card planner-card">
+            <div class="card-head-row planner-card-head">
+              <div class="planner-card-title-col">
+                <h2 data-i18n="f4868Head">Form 4868 — Filing Extension (Oct 15)</h2>
+                <button type="button" class="planner-info-toggle" aria-expanded="false">
+                  <svg class="planner-info-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"></circle><line x1="12" y1="16" x2="12" y2="12"></line><line x1="12" y1="8" x2="12.01" y2="8"></line></svg>
+                  <span data-i18n="plannerInfoBtn">How to use</span>
+                </button>
+              </div>
+              <div class="planner-card-actions">
+                <button type="button" class="btn-ghost-sm export-preview-btn" data-target="4868" data-title-i18n="previewFormTip" title="Preview PDF"><svg class="export-eye-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12Z"></path><circle cx="12" cy="12" r="3"></circle></svg><span data-i18n="previewBtnShort">View</span></button>
+                <button type="button" class="btn-secondary export-trigger" data-target="4868">📄 <span data-i18n="dl4868Btn">Export 4868 PDF</span></button>
+              </div>
+            </div>
+            <div class="planner-info-box hidden">
+              <div class="planner-info-line"><strong data-i18n="plannerPurposeLbl">Purpose:</strong> <span data-i18n="planner4868Purpose">Requests an automatic 6-month extension to FILE Form 1040 (until October 15). Important: it extends filing time only, NOT payment time.</span></div>
+              <div class="planner-info-line"><strong data-i18n="plannerHowLbl">How to use:</strong> <span data-i18n="planner4868How">Enter any amount you can pay now on Line 7 and submit/pay by April 15 via IRS Direct Pay (selecting Extension) or mail Form 4868 to reduce late-payment interest.</span></div>
+            </div>
+            <div class="form-grid cols-2">
+              <div class="field span-2">
+                <label data-i18n="f4868PayingLbl">Line 7: Amount You Are Paying Now with Extension ($)</label>
+                <input type="number" data-bind-num="f4868_amount_paying" />
+              </div>
+            </div>
+            <div class="check-row">
+              <label><input type="checkbox" data-bind-check="f4868_out_of_country" /> <span data-i18n="f4868OutCountry">Line 8: Out of country U.S. citizen/resident</span></label>
+              <label><input type="checkbox" data-bind-check="f4868_form_1040nr_no_withholding" /> <span data-i18n="f4868NrNoWh">Line 9: Form 1040-NR without wage withholding</span></label>
+            </div>
+            <div id="f4868SummaryBox" class="summary-kv"></div>
+          </div>
+
+          <div class="card planner-card">
+            <div class="card-head-row planner-card-head">
+              <div class="planner-card-title-col">
+                <h2 data-i18n="f9465Head">Form 9465 — Installment Agreement (Monthly Plan)</h2>
+                <button type="button" class="planner-info-toggle" aria-expanded="false">
+                  <svg class="planner-info-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"></circle><line x1="12" y1="16" x2="12" y2="12"></line><line x1="12" y1="8" x2="12.01" y2="8"></line></svg>
+                  <span data-i18n="plannerInfoBtn">How to use</span>
+                </button>
+              </div>
+              <div class="planner-card-actions">
+                <button type="button" class="btn-ghost-sm export-preview-btn" data-target="9465" data-title-i18n="previewFormTip" title="Preview PDF"><svg class="export-eye-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12Z"></path><circle cx="12" cy="12" r="3"></circle></svg><span data-i18n="previewBtnShort">View</span></button>
+                <button type="button" class="btn-secondary export-trigger" data-target="9465">📄 <span data-i18n="dl9465Btn">Export 9465 PDF</span></button>
+              </div>
+            </div>
+            <div class="planner-info-box hidden">
+              <div class="planner-info-line"><strong data-i18n="plannerPurposeLbl">Purpose:</strong> <span data-i18n="planner9465Purpose">Requests a monthly IRS installment plan if you owe a tax balance and cannot pay it all at once.</span></div>
+              <div class="planner-info-line"><strong data-i18n="plannerHowLbl">How to use:</strong> <span data-i18n="planner9465How">Enter your initial payment, proposed monthly amount, and due day (1–28). If you owe $50,000 or less, applying online via IRS Online Payment Agreement (OPA) has lower fees than mailing paper Form 9465.</span></div>
+            </div>
+            <div class="form-grid cols-2">
+              <div class="field"><label data-i18n="f9465FormsLbl">Form(s) Covered</label><input type="text" data-bind="f9465_forms_text" placeholder="Form 1040" /></div>
+              <div class="field"><label data-i18n="f9465InitPayLbl">Line 8: Initial Payment Enclosed ($)</label><input type="number" data-bind-num="f9465_initial_payment_line8" /></div>
+              <div class="field"><label data-i18n="f9465MonthlyLbl">Line 10: Proposed Monthly Payment ($)</label><input type="number" data-bind-num="f9465_monthly_payment_line10" /></div>
+              <div class="field"><label data-i18n="f9465DayLbl">Line 11: Monthly Due Day (1–28)</label><input type="number" min="1" max="28" data-bind-int="f9465_payment_day_line11" /></div>
+              <div class="field"><label data-i18n="f9465BestTimeLbl">Line 3: Best Time to Call (Home)</label><input type="text" data-bind="f9465_best_time_home_3" placeholder="e.g. 6pm-8pm" /></div>
+              <div class="field"><label data-i18n="f9465WorkPhoneLbl">Line 4: Work Phone (Optional)</label><input type="text" data-bind="f9465_work_phone_4" /></div>
+              <div class="field"><label data-i18n="f9465RoutingLbl">Line 12a: Routing # (Direct Debit)</label><input type="text" maxlength="9" data-bind="f9465_routing_12a" placeholder="9 digits (optional)" /></div>
+              <div class="field"><label data-i18n="f9465AccountLbl">Line 12b: Checking Account #</label><input type="text" maxlength="17" data-bind="f9465_account_12b" placeholder="Account # (optional)" /></div>
+            </div>
+            <div class="check-row">
+              <label><input type="checkbox" data-bind-check="f9465_new_address_1b" /> <span data-i18n="f9465NewAddrLbl">Line 1b: New address since last return</span></label>
+              <label><input type="checkbox" data-bind-check="f9465_low_income_12c" /> <span data-i18n="f9465LowIncomeLbl">Line 12c: Low-income fee waiver</span></label>
+            </div>
+            <div id="f9465SummaryBox" class="summary-kv"></div>
+          </div>
+        </div>
       </div>
     </div>
   </div>
@@ -1533,7 +1732,7 @@
         <div class="settings-section">
           <div class="card-head-row" style="margin-bottom:6px">
             <h3 style="margin:0" data-i18n="setVersionHead">Application Version &amp; Updates</h3>
-            <span id="settingsAppVersionPill" class="pill parsed mono">v1.3.37</span>
+            <span id="settingsAppVersionPill" class="pill parsed mono">v1.3.38</span>
           </div>
           <div class="settings-version-meta">
             <strong data-i18n="setReleaseDateLbl">Update Date:</strong>
@@ -1822,28 +2021,6 @@
     </div>
   </div>
 
-  <!-- Floating Non-Blocking Missing Docs Checklist Window (Per-Profile) -->
-  <div id="floatingPendingWin" class="floating-tool-win floating-pending-win hidden" role="dialog" aria-label="Missing Docs Checklist">
-    <div id="floatingPendingHeader" class="floating-tool-head">
-      <span class="floating-tool-title" data-i18n="toolsPendingTitle">✅ Missing Docs (Profile)</span>
-      <div class="floating-tool-win-btns">
-        <button type="button" id="btnPendingMinimize" class="btn-ghost-sm" data-title-i18n="tipMinimize" title="Minimize" aria-label="Minimize">―</button>
-        <button type="button" id="btnPendingClose" class="btn-ghost-sm" data-title-i18n="tipClose" title="Close" aria-label="Close">✕</button>
-      </div>
-    </div>
-    <div class="floating-tool-body">
-      <div id="pendingToolList" class="pending-tool-list"></div>
-      <div class="adder-input-row">
-        <input type="text" id="pendingCustomInput" class="input-ctrl adder-desc-input" data-i18n-placeholder="toolsPendingCustomPlaceholder" placeholder="Add custom pending item..." />
-        <button type="button" id="btnPendingAddCustom" class="btn-primary adder-add-btn" aria-label="Add">+</button>
-      </div>
-      <div class="pending-footer">
-        <button type="button" id="btnPendingClear" class="btn-secondary pending-foot-btn">🗑️ <span data-i18n="toolsNotesClearBtn">Clear</span></button>
-        <button type="button" id="btnPendingCopy" class="btn-primary pending-foot-btn pending-copy-btn" data-i18n="toolsPendingCopyBtn">📋 Copy Missing List</button>
-      </div>
-    </div>
-  </div>
-
   <!-- Floating Non-Blocking Local IRS AI Assistant Window (100% Offline, RAM-Only Chat) -->
   <div id="floatingAiWin" class="floating-tool-win floating-ai-win hidden" role="dialog" aria-label="TaxPrep AI Assistant">
     <div id="floatingAiHeader" class="floating-tool-head ai-win-head">
@@ -1871,6 +2048,14 @@
         <button type="button" id="btnAiMinimize" class="ai-head-btn" data-title-i18n="tipMinimize" title="Minimize" aria-label="Minimize">
           <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <line x1="6" y1="12" x2="18" y2="12"></line>
+          </svg>
+        </button>
+        <button type="button" id="btnAiExpand" class="ai-head-btn" data-title-i18n="tipMaximize" title="Expand / Restore" aria-label="Expand / Restore" aria-pressed="false">
+          <svg class="ai-ico-expand" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <polyline points="15 3 21 3 21 9"></polyline>
+            <polyline points="9 21 3 21 3 15"></polyline>
+            <line x1="21" y1="3" x2="14" y2="10"></line>
+            <line x1="3" y1="21" x2="10" y2="14"></line>
           </svg>
         </button>
         <button type="button" id="btnAiClose" class="ai-head-btn ai-head-btn-close" data-title-i18n="tipClose" title="Close" aria-label="Close">

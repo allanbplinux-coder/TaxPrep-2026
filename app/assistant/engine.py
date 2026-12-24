@@ -15,7 +15,7 @@ import threading
 import unicodedata
 from typing import TYPE_CHECKING, Any, Optional
 
-from app.assistant.glossary import lookup_glossary_term
+from app.assistant.glossary import lookup_glossary_term, suggest_glossary_chips
 from app.assistant.knowledge_base import KNOWLEDGE_ENTRIES, SYNONYM_GROUPS, build_rule_vars
 from app.assistant.simulator import detect_mentioned_filing_status, try_run_what_if_simulation
 from app.engine.models import FilingStatus, TaxReturnInput
@@ -213,6 +213,15 @@ _ABOUT_HOW_TO_HELP_RE = re.compile(
     r"ayudame a llenar|ayudar a llenar|guia para llenar|"
     r"who are you|what are you|are you human|are you chatgpt|do you use internet|are you offline|"
     r"what can you do|how do you work|how can you help|how can i help|how do i start|how do i fill out.*1040|help me fill out.*1040"
+    r")\b",
+    re.IGNORECASE,
+)
+
+_WHAT_CAN_I_ASK_RE = re.compile(
+    r"\b("
+    r"que te puedo preguntar|que puedo preguntar|que preguntas puedo hacer|"
+    r"temas del diccionario|ver diccionario|que contiene el diccionario|lista de temas|que temas sabes|"
+    r"what can i ask|what questions can i ask|glossary topics|show glossary|what topics do you know"
     r")\b",
     re.IGNORECASE,
 )
@@ -701,15 +710,15 @@ def get_assistant_suggestions(tax_year: int = 2026, lang: str = "en", active_tab
     if is_es:
         by_tab = {
             "vault": [
+                "¿Qué te puedo preguntar?",
+                "¿Qué es la Bóveda de Documentos y cómo se usa?",
+                "¿Cuáles documentos necesito?",
                 "¿Cómo funciona el cifrado de la Bóveda?",
-                "¿Qué significa la casilla 12 código TP y TT del W-2?",
-                "¿Qué debo revisar antes de exportar?",
-                "¿Cómo hago un respaldo portátil .zip?",
             ],
             "personal": [
+                "¿Qué te puedo preguntar?",
                 "¿Cuáles son los 5 estados civiles federales?",
                 "¿Quién califica como dependiente?",
-                "Explica el Crédito por Hijos (Schedule 8812)",
                 "Explica el resumen de mi declaración actual",
             ],
             "income": [
@@ -755,15 +764,15 @@ def get_assistant_suggestions(tax_year: int = 2026, lang: str = "en", active_tab
 
     by_tab_en = {
         "vault": [
+            "What can I ask you?",
+            "What is the Document Vault and how do I use it?",
+            "Which documents do I need?",
             "How does Vault encryption work?",
-            "What do W-2 Box 12 codes TP and TT mean?",
-            "What should I double-check before exporting?",
-            "How do I back up my data (.zip)?",
         ],
         "personal": [
+            "What can I ask you?",
             "Explain the 5 federal filing statuses",
             "Who qualifies as a dependent?",
-            "Explain Child Tax Credit (Schedule 8812)",
             "Explain my refund or balance due in this profile",
         ],
         "income": [
@@ -1731,6 +1740,54 @@ def ask_tax_assistant(
             "meta": meta,
         }
 
+    if _WHAT_CAN_I_ASK_RE.search(norm_q):
+        return {
+            "ok": True,
+            "topic_id": "welcome",
+            "title": (
+                f"¿Qué puedes preguntarle a TaxPrep IA? ({yr})"
+                if is_es
+                else f"What Can You Ask TaxPrep AI? ({yr})"
+            ),
+            "summary": (
+                "Domino **4 áreas clave** 100 % offline en tu computadora (enfocadas en el Form 1040 federal y el uso de TaxPrep Local):"
+                if is_es
+                else "I cover **4 core areas** 100% offline on your PC (focused on Federal Form 1040 and using TaxPrep Local):"
+            ),
+            "bullets": (
+                [
+                    "**1. Diccionario IRS y de la app (109 términos y casillas):** pregúntame *'¿Qué es el IRS?'*, *'¿Qué significa P.O. Box?'*, *'¿Qué significa Discap. perm. (4b)?'*, *'¿Qué es Plan de Retiro Laboral?'*, *'¿Qué es la Bóveda de Documentos?'* o *'¿Qué es el Visor PDF y cómo se usa?'*.",
+                    "**2. Tus cálculos en vivo (en RAM, sin mostrar SSN):** *'Explica mi reembolso o saldo'*, *'Compara mi Deducción Estándar vs. Schedule A'* o *'¿Por qué califiqué o no para EIC?'*.",
+                    "**3. Simulaciones '¿Qué pasa si…?':** *'¿Qué pasa si gano $5,000 más?'*, *'¿Cuánto ahorro si aporto $3,000 a una IRA?'* o *'¿Y si agrego 1 hijo?'*.",
+                    "**4. Guías y reglas oficiales del IRS:** *'¿Cuáles documentos necesito?'*, *'¿Cómo uso la aplicación?'*, *'¿Cuál es la tarifa de millaje en 2026?'* o *'Explica prórroga Form 4868 y plan de pagos Form 9465'*.",
+                ]
+                if is_es
+                else [
+                    "**1. IRS & App Glossary (109 terms & checkboxes):** ask *'What is the IRS?'*, *'What does P.O. Box mean?'*, *'What does Perm. disabled (4b) mean?'*, *'What is Workplace Retirement Plan?'*, *'What is the Document Vault?'*, or *'What is the PDF Viewer and how do I use it?'*.",
+                    "**2. Live Profile Diagnostics (RAM-only, zero SSNs):** *'Explain my refund or balance due'*, *'Compare my Standard vs. Schedule A deduction'*, or *'Why did or didn't I qualify for EIC?'*.",
+                    "**3. 'What if…?' Simulations:** *'What if I earn $5,000 more?'*, *'How much would I save contributing $3,000 to an IRA?'*, or *'What if I add 1 child?'*.",
+                    "**4. IRS Rules & App Guides:** *'Which documents do I need?'*, *'How do I use this app?'*, *'What is the 2026 IRS standard mileage rate?'*, or *'Explain Form 4868 extension & Form 9465 payment plan'*.",
+                ]
+            ),
+            "source": f"TaxPrep Local Offline AI ({yr}) — Guía de Capacidades" if is_es else f"TaxPrep Local Offline AI ({yr}) — Capabilities Guide",
+            "action": {"modal": "guide", "label": "Abrir Guía Paso a Paso" if is_es else "Open Step-by-Step Guide"},
+            "followups": (
+                [
+                    "¿Qué es el IRS?",
+                    "¿Cuáles documentos necesito?",
+                    "Explica mi reembolso o saldo en este perfil",
+                ]
+                if is_es
+                else [
+                    "What is the IRS?",
+                    "Which documents do I need?",
+                    "Explain my refund or balance due in this profile",
+                ]
+            ),
+            "live_diagnostic": False,
+            "meta": meta,
+        }
+
     if _HOW_TO_USE_APP_RE.search(norm_q):
         return {
             "ok": True,
@@ -1748,20 +1805,20 @@ def ask_tax_assistant(
             "bullets": (
                 [
                     "**1. Perfil (arriba izquierda):** pulsa `+ Nuevo perfil` (o elige uno existente), selecciona el Año Fiscal y tu Estado Civil.",
-                    "**2. Documentos (Bóveda):** pulsa `+ Adjuntar PDF` para guardar tus W-2, 1099, 1098 o 1095-A; las 20 formas compatibles se autodetectan y puedes abrirlas lado a lado mientras llenas los campos.",
-                    "**3. Datos Personales y Dependientes:** ingresa nombre, apellidos, SSN (oculto con el botón Mostrar/Ocultar), fecha de nacimiento, dirección y dependientes.",
+                    "**2. Datos Personales y Dependientes:** ingresa nombre, apellidos, SSN (oculto con el botón Mostrar/Ocultar), fecha de nacimiento, dirección y dependientes.",
+                    "**3. Documentos (Bóveda — opcional):** pulsa `+ Adjuntar PDF` para guardar tus W-2, 1099, 1098 o 1095-A; las 20 formas compatibles se autodetectan y puedes abrirlas lado a lado al pasar a Ingresos.",
                     "**4. Ingresos, Schedule 1/1-A y Deducciones:** llena tus W-2, 1098, 1095-A, 1099 y gastos; la app compara automáticamente Deducción Estándar vs. Schedule A y calcula tu reembolso en vivo arriba.",
-                    "**5. Resumen Línea por Línea y W-4/1040-ES:** revisa cada línea del Form 1040 y sus anexos, o genera tu W-4, pagos estimados 1040-ES, prórroga 4868 o plan de pagos 9465.",
-                    "**6. PDFs Oficiales del IRS:** verifica los 6 puntos de la Lista Pre-Exportación y pulsa **Guardar Paquete Completo** (o **Ver Paquete Completo**). Si tienes duda con cualquier campo (ej. *Titular*, *EIN*, *PMI*), pregúntame aquí.",
+                    "**5. PDFs Oficiales del IRS y Resumen 1040:** verifica los 6 puntos de la Lista Pre-Exportación (incluido el **Resumen Línea por Línea 1040**) y pulsa **Guardar Paquete Completo** o **Ver Paquete Completo** (o despliega Formularios Individuales para ver/guardar cualquiera por separado).",
+                    "**6. Herramientas (arriba derecha):** abre el **Planificador W-4, 1040-ES y Prórrogas (4868/9465)**, Calculadora, Sumadora de Millas 2026, Validador en RAM, Bloc de Notas o TextoDocx. Si tienes duda con cualquier campo (ej. *Titular*, *EIN*, *PMI*), pregúntame aquí.",
                 ]
                 if is_es
                 else [
                     "**1. Return Profile (top-left):** click `+ New Profile` (or select an existing one), set the Tax Year, and pick your Filing Status.",
-                    "**2. Documents (Vault):** click `+ Attach PDF` for your W-2, 1099, 1098, or 1095-A PDFs—all 20 supported forms auto-detect and open side-by-side while typing.",
-                    "**3. Personal & Dependents:** enter names, SSN (masked with the Show/Hide toggle), date of birth, address, and dependents.",
+                    "**2. Personal & Dependents:** enter names, SSN (masked with the Show/Hide toggle), date of birth, address, and dependents.",
+                    "**3. Documents (Vault — optional):** click `+ Attach PDF` for your W-2, 1099, 1098, or 1095-A PDFs—all 20 supported forms auto-detect and open side-by-side when entering Income.",
                     "**4. Income, Schedule 1/1-A & Deductions:** enter W-2, 1098, 1095-A, 1099, and expenses; TaxPrep auto-compares Standard vs. Schedule A and updates your live refund/balance in the top bar.",
-                    "**5. Form 1040 Line Summary & W-4/1040-ES:** inspect every line across Form 1040 and its Schedules, or generate W-4, 1040-ES vouchers, Form 4868 extension, or Form 9465 payment plan.",
-                    "**6. Official IRS PDFs:** verify the 6-item Pre-Export Checklist and click **Save Complete Packet** (or **View Complete Packet**). Ask me anytime about any field (e.g., *Owner*, *EIN*, *PMI*).",
+                    "**5. Official IRS PDFs & 1040 Summary:** verify the 6-item Pre-Export Checklist (including the **Line-by-Line Form 1040 Summary**) and click **Save Complete Packet** or **View Complete Packet** (or expand Individual IRS Forms to preview/save any form separately).",
+                    "**6. Tools (top right):** open the **W-4, 1040-ES & Extensions Planner (4868/9465)**, Calculator, 2026 Mileage Adder, RAM Validator, Notes, or TextoDocx. Ask me anytime about any field (e.g., *Owner*, *EIN*, *PMI*).",
                 ]
             ),
             "source": f"TaxPrep Local Offline AI ({yr}) — Guía Rápida" if is_es else f"TaxPrep Local Offline AI ({yr}) — Quick Guide",
@@ -2076,8 +2133,16 @@ def ask_tax_assistant(
 
         # Level 2 Recovery: Ambiguous / moderate similarity -> ask "Did you mean...?" with clickable rephrased questions
         plausible = [(tid, sc) for tid, sc in ranked_recovery if sc >= 0.8]
-        if plausible:
-            rephrased_chips = [_topic_as_question(idx.entries[tid], is_es) for tid, _ in plausible[:3]]
+        glossary_chips = suggest_glossary_chips(q_raw, is_es=is_es, limit=3)
+        rephrased_chips: list[str] = []
+        for tid, _ in plausible[:3]:
+            q_chip = _topic_as_question(idx.entries[tid], is_es)
+            if q_chip and q_chip not in rephrased_chips:
+                rephrased_chips.append(q_chip)
+        for gc in glossary_chips:
+            if gc not in rephrased_chips and len(rephrased_chips) < 3:
+                rephrased_chips.append(gc)
+        if rephrased_chips:
             return {
                 "ok": True,
                 "topic_id": "clarify",
@@ -2106,6 +2171,38 @@ def ask_tax_assistant(
                 "live_diagnostic": False,
                 "meta": meta,
             }
+
+    # Also check close glossary suggestions even when FTS5 had 0 hits (avoids false "Outside federal tax scope")
+    fallback_glossary_chips = suggest_glossary_chips(q_raw, is_es=is_es, limit=3)
+    if fallback_glossary_chips:
+        return {
+            "ok": True,
+            "topic_id": "clarify",
+            "title": (
+                "¿Quisiste preguntar alguna de estas opciones?"
+                if is_es
+                else "Did you mean one of these questions?"
+            ),
+            "summary": (
+                "Encontré términos muy cercanos en el diccionario de TaxPrep. Haz clic en la opción que buscas o escribe tu pregunta con más detalle:"
+                if is_es
+                else "I found closely related terms in the TaxPrep glossary. Click the option you meant or add a bit more detail:"
+            ),
+            "bullets": (
+                [
+                    "También puedes preguntar **'¿Qué te puedo preguntar?'** para ver todas las categorías del diccionario, simulaciones y guías."
+                ]
+                if is_es
+                else [
+                    "You can also ask **'What can I ask you?'** to see all glossary categories, simulations, and guides."
+                ]
+            ),
+            "source": f"TaxPrep Local Offline AI ({yr}) — Smart Clarification",
+            "action": None,
+            "followups": fallback_glossary_chips,
+            "live_diagnostic": False,
+            "meta": meta,
+        }
 
     # Level 3 Recovery: Completely vague / unmatched -> clearly state IRS 1040-only scope + rephrasing guide
     return {

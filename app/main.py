@@ -72,7 +72,7 @@ from app.engine.models import (
     W2Entry,
 )
 from app.assistant import ask_tax_assistant, get_assistant_meta, get_assistant_suggestions
-from app.pdf.filler import FormKind, generate_all_packet_pdf, generate_form_pdf
+from app.pdf.filler import FormKind, generate_all_packet_pdf, generate_form_pdf, generate_form_pdf_bytes
 from app.pdf.pdf_utils import render_pdf_page_png_and_boxes
 from app.pdf.textodocx_export import (
     check_textodocx_spelling,
@@ -163,6 +163,7 @@ class TaxPrepApi:
         self._window: Optional[webview.Window] = None
         self._unlocked: bool = False
         self._failed_logins: int = 0
+        self._form_preview_cache: dict[str, Any] = {}
         self._login_cooldown_until: float = 0.0
         self._ingest_installer_seed()
         self._migrate_legacy_vault_files()
@@ -345,6 +346,7 @@ class TaxPrepApi:
         if not self._is_auth_enabled():
             return {"locked": False, "auth_enabled": False}
         self._unlocked = False
+        self._form_preview_cache.clear()
         return {"locked": True, "auth_enabled": True}
 
     def configure_auth(
@@ -625,6 +627,87 @@ class TaxPrepApi:
             "page_index": safe_idx,
             "zoom": zoom_pct / 100.0,
             "data_url": data_url,
+            "text_boxes": text_boxes,
+        }
+
+    def preview_form_pdf_page(
+        self,
+        return_id: str,
+        target: str,
+        page_index: int = 0,
+        zoom: float = 1.5,
+        assistant_name: str = "",
+    ) -> dict[str, Any]:
+        """Render a single page of an individual IRS form or Liability Waiver in RAM without touching Vault or PC."""
+        self._require_unlocked()
+        clean_target = (target or "").strip().lower()
+        form_labels: dict[str, tuple[str, str]] = {
+            "1040": ("Form 1040", "FORM-1040"),
+            "schedule_a": ("Schedule A", "SCH-A"),
+            "schedule_b": ("Schedule B", "SCH-B"),
+            "schedule_c": ("Schedule C", "SCH-C"),
+            "schedule_d": ("Schedule D", "SCH-D"),
+            "8949": ("Form 8949", "FORM-8949"),
+            "schedule_se": ("Schedule SE", "SCH-SE"),
+            "schedule_eic": ("Schedule EIC", "SCH-EIC"),
+            "schedule_8812": ("Schedule 8812", "SCH-8812"),
+            "schedule_1": ("Schedule 1", "SCH-1"),
+            "schedule_1a": ("Schedule 1-A", "SCH-1A"),
+            "schedule_2": ("Schedule 2", "SCH-2"),
+            "schedule_3": ("Schedule 3", "SCH-3"),
+            "schedule_3a": ("Schedule 3-A", "SCH-3A"),
+            "8962": ("Form 8962", "FORM-8962"),
+            "w4": ("Form W-4", "W-4"),
+            "1040es": ("Form 1040-ES", "1040-ES"),
+            "4868": ("Form 4868", "FORM-4868"),
+            "9465": ("Form 9465", "FORM-9465"),
+            "waiver": ("Liability Waiver (EN + ES)", "WAIVER"),
+        }
+        if clean_target not in form_labels:
+            return {"ok": False, "error": f"Unsupported form target: {target}"}
+
+        rec = self.db.get_return(return_id)
+        if not rec:
+            return {"ok": False, "error": "Return not found"}
+
+        inp = TaxReturnInput.from_dict(rec["input"])
+        clean_asst = (assistant_name or "").strip()
+        cache_key = (return_id, clean_target, str(rec.get("updated_at") or ""), clean_asst)
+        cached = self._form_preview_cache.get("entry")
+        if cached and cached.get("key") == cache_key:
+            pdf_bytes: bytes = cached["pdf_bytes"]
+        else:
+            if clean_target == "waiver":
+                with tempfile.TemporaryDirectory() as tmp_dir:
+                    tmp_pdf = Path(tmp_dir) / "waiver_preview.pdf"
+                    generate_waiver_pdf(inp, tmp_pdf, assistant_name=clean_asst)
+                    pdf_bytes = tmp_pdf.read_bytes()
+            else:
+                kind: FormKind = clean_target  # type: ignore[assignment]
+                pdf_bytes = generate_form_pdf_bytes(inp, kind)
+            self._form_preview_cache["entry"] = {"key": cache_key, "pdf_bytes": pdf_bytes}
+
+        zoom_pct = int(round(max(0.6, min(3.0, float(zoom))) * 100))
+        scale = max(0.6, min(3.0, zoom_pct / 100.0))
+        page_count, safe_idx, png_bytes, text_boxes = render_pdf_page_png_and_boxes(
+            pdf_bytes, page_index=int(page_index), scale=scale
+        )
+        title_label, pill_code = form_labels[clean_target]
+        display_name = (
+            f"{title_label} ({inp.tax_year})"
+            if clean_target != "waiver"
+            else title_label
+        )
+        return {
+            "ok": True,
+            "preview_mode": True,
+            "target": clean_target,
+            "filename": display_name,
+            "doc_type": pill_code,
+            "page_count": page_count,
+            "page_index": safe_idx,
+            "zoom": zoom_pct / 100.0,
+            "data_url": "data:image/png;base64," + base64.b64encode(png_bytes).decode("ascii"),
             "text_boxes": text_boxes,
         }
 

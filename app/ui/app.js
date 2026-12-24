@@ -13,7 +13,7 @@
     documents: [],
     toolsData: {},
     activeSubtab: "f1040",
-    activeTab: "vault",
+    activeTab: "personal",
     activeFaqFilter: "all",
     modalContext: null,
     supportedTaxYears: [2026, 2027],
@@ -31,8 +31,11 @@
     authEnabled: false,
     authUsername: "",
     pdfPickerFilter: "",
+    individualFormsExpanded: false,
+    individualFormsFilter: "all",
     pdfViewer: {
       docId: null,
+      previewTarget: null,
       pageIndex: 0,
       pageCount: 1,
       zoom: 1.0,
@@ -53,7 +56,7 @@
   let saveDirtyVersion = 0;
   let savedVersion = 0;
   let saveFlushPromise = null;
-  const dirtyTabs = new Set(["vault", "personal", "income", "sch1_1a", "deductions", "inspector", "w4_es", "export"]);
+  const dirtyTabs = new Set(["vault", "personal", "income", "sch1_1a", "deductions", "inspector", "export"]);
 
   function t(key) {
     const dict = window.I18N[state.lang] || window.I18N.en;
@@ -138,7 +141,7 @@
       "floatingAdderWin",
       "floatingDatesWin",
       "floatingValidatorWin",
-      "floatingPendingWin",
+      "plannerModal",
       "floatingTextoDocxWin",
       "floatingAiWin",
     ].forEach((id) => document.getElementById(id)?.classList.add("hidden"));
@@ -378,6 +381,7 @@
     if (typeof window.refreshAllToolsI18n === "function") {
       window.refreshAllToolsI18n();
     }
+    renderIndividualFormsSection();
   }
 
   async function flushSaves() {
@@ -420,8 +424,16 @@
 
   function applyBundle(resp, opts = {}) {
     if (resp.returns) state.returns = resp.returns;
+    const prevReturnId = state.activeReturnId;
     if (resp.active) {
       state.activeReturnId = resp.active.return.id;
+      if (prevReturnId && prevReturnId !== state.activeReturnId) {
+        state.individualFormsExpanded = false;
+        state.individualFormsFilter = "all";
+        if (state.pdfViewer && state.pdfViewer.previewTarget) {
+          closeFloatingPdfViewer();
+        }
+      }
       if (!opts.preserveLocalInput) {
         state.input = resp.active.return.input;
       }
@@ -817,17 +829,29 @@
                 ? `${L("Encrypted local reference PDF (manual entry).", "PDF de referencia local cifrado (entrada manual).")}`
                 : (efEntries || `${L("Manual entry / attachment", "Entrada manual / adjunto")}`)));
 
+      const cleanBtnLabel = (s) => String(s || "").replace(/^[\s\u{1F300}-\u{1FAFF}\u2600-\u27BF\uFE0F]+/gu, "").trim();
+      const viewPdfLbl = escHtml(cleanBtnLabel(t("viewPdfBtn")));
+      const savePcLbl = escHtml(cleanBtnLabel(t("saveToPcBtn")));
+      const removeLbl = escHtml(t("removeBtn"));
+      const eyeSvg = `<svg class="vault-act-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12Z"></path><circle cx="12" cy="12" r="3"></circle></svg>`;
+      const saveSvg = `<svg class="vault-act-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12"></path><path d="m7 10 5 5 5-5"></path><path d="M4 20h16"></path></svg>`;
+      const trashSvg = `<svg class="vault-act-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18"></path><path d="M8 6V4a1 1 0 0 1 1-1h6a1 1 0 0 1 1 1v2"></path><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"></path><line x1="10" y1="11" x2="10" y2="17"></line><line x1="14" y1="11" x2="14" y2="17"></line></svg>`;
+
       const actionBtnsHtml = (isGen1040 || isRefOnly)
         ? `
-          <button class="btn-primary btn-view-float">${t("viewPdfBtn")}</button>
-          <button class="btn-secondary btn-save-pc">${t("saveToPcBtn")}</button>
-          <button class="btn-danger-sm btn-del-doc">🗑️ ${t("removeBtn")}</button>
+          <div class="vault-actions-row">
+            <button type="button" class="btn-primary btn-view-float vault-act-btn">${eyeSvg}<span>${viewPdfLbl}</span></button>
+            <button type="button" class="btn-secondary btn-save-pc vault-act-btn">${saveSvg}<span>${savePcLbl}</span></button>
+            <button type="button" class="btn-danger-sm btn-del-doc vault-del-icon-btn" title="${removeLbl}" aria-label="${removeLbl}">${trashSvg}</button>
+          </div>
         `
         : `
-          <button class="btn-primary btn-review-doc">${t("reviewApplyBtn")}</button>
-          <button class="btn-secondary btn-view-float">${t("viewPdfBtn")}</button>
-          <button class="btn-secondary btn-save-pc">${t("saveToPcBtn")}</button>
-          <button class="btn-danger-sm btn-del-doc">🗑️ ${t("removeBtn")}</button>
+          <button type="button" class="btn-primary btn-review-doc vault-review-full-btn">${escHtml(t("reviewApplyBtn"))}</button>
+          <div class="vault-actions-row">
+            <button type="button" class="btn-secondary btn-view-float vault-act-btn">${eyeSvg}<span>${viewPdfLbl}</span></button>
+            <button type="button" class="btn-secondary btn-save-pc vault-act-btn">${saveSvg}<span>${savePcLbl}</span></button>
+            <button type="button" class="btn-danger-sm btn-del-doc vault-del-icon-btn" title="${removeLbl}" aria-label="${removeLbl}">${trashSvg}</button>
+          </div>
         `;
 
       const isOtherDoc = doc.doc_type === "OTHER";
@@ -1739,6 +1763,36 @@
     });
   }
 
+  function getInspectorReviewFingerprint() {
+    if (!state.input || !state.calc1040) return "";
+    const inp = state.input;
+    const c = state.calc1040;
+    const n = (v) => Number(v || 0).toFixed(2);
+    return [
+      inp.tax_year || 2026,
+      inp.filing_status || "single",
+      n(c.line_9_total_income),
+      n(c.line_11a_agi),
+      n(c.line_15_taxable_income),
+      n(c.line_24_total_tax),
+      n(c.line_33_total_payments),
+      n(c.line_34_overpaid),
+      n(c.line_37_amount_owed),
+    ].join("|");
+  }
+
+  function markInspectorReviewedAndReturn() {
+    const fp = getInspectorReviewFingerprint();
+    if (!fp) return;
+    persistToolStateEncrypted("inspector_review", {
+      fingerprint: fp,
+      reviewed_at: new Date().toISOString(),
+    }, 0);
+    renderReadinessChecklist();
+    showToast(t("inspectorReviewedToast"));
+    returnToPreExportChecklist();
+  }
+
   function renderReadinessChecklist() {
     const box = document.getElementById("readinessChecklist");
     const badge = document.getElementById("readinessBadge");
@@ -1775,13 +1829,15 @@
     if (!(inp.zip_code || "").trim()) addrMissing.push('input[data-bind="zip_code"]');
     const addrOk = addrMissing.length === 0;
 
-    const importedSources = getImportedSourceSet(inp);
-    const pendingDocs = (state.documents || []).filter((d) => getDocImportStatus(d, inp, importedSources) === "pending");
+    const currentFp = getInspectorReviewFingerprint();
+    const savedInsp = (state.toolsData && typeof state.toolsData.inspector_review === "object")
+      ? state.toolsData.inspector_review
+      : null;
+    const inspReviewed = Boolean(savedInsp && savedInsp.fingerprint && savedInsp.fingerprint === currentFp);
+    const inspStale = Boolean(savedInsp && savedInsp.fingerprint && savedInsp.fingerprint !== currentFp);
 
     const hasIncome = (c.line_9_total_income || 0) !== 0;
     const hasSig = Boolean((inp.tp_signature_image || "").trim() || (inp.tp_signature_text || "").trim());
-    const pendingDocId = pendingDocs[0] ? String(pendingDocs[0].id) : "";
-    const pendingCardSel = pendingDocId ? `#vaultList .vault-card[data-doc-id="${pendingDocId}"]` : "#vaultList";
 
     const checks = [
       {
@@ -1817,14 +1873,16 @@
           : L("Enter street address, city, 2-letter state, and ZIP code.", "Falta calle, ciudad, estado (2 letras) o código postal (ZIP)."),
       },
       {
-        ok: pendingDocs.length === 0,
-        tab: "vault",
-        target: pendingCardSel,
-        focus: pendingDocId ? `${pendingCardSel} .btn-review-doc` : "",
+        ok: inspReviewed,
+        tab: "inspector",
+        target: "#ledgerTable",
+        focus: "#btnMarkInspectorReviewed",
         missing: [],
-        text: pendingDocs.length === 0
-          ? L("All Vault documents accounted for.", "Todos los documentos de la Bóveda están procesados.")
-          : L(`${pendingDocs.length} Vault document(s) not yet imported via 'Review & Import'.`, `Tienes ${pendingDocs.length} documento(s) en Bóveda sin importar ('Revisar e Importar').`),
+        text: inspReviewed
+          ? L("Line-by-Line Form 1040 Summary verified.", "Resumen Línea por Línea 1040 verificado.")
+          : (inspStale
+              ? L("Your return numbers changed — review the Line-by-Line 1040 Summary again.", "Tus números cambiaron — revisa de nuevo el Resumen Línea por Línea 1040.")
+              : L("Review the Line-by-Line Form 1040 Summary before exporting.", "Revisa el Resumen Línea por Línea 1040 antes de exportar.")),
       },
       {
         ok: hasIncome,
@@ -1886,10 +1944,123 @@
       renderSignaturePads();
     } else if (tabName === "inspector") {
       renderInspector();
-    } else if (tabName === "w4_es") {
-      renderW4AndES();
     } else if (tabName === "export") {
       renderReadinessChecklist();
+      renderIndividualFormsSection();
+    }
+  }
+
+  function getIndividualFormsDataMap() {
+    const inp = state.input || {};
+    const c = state.calc1040 || {};
+    const s1 = c.schedule_1 || {};
+    const s2 = c.schedule_2 || {};
+    const s3 = c.schedule_3 || {};
+    const w4 = state.calcW4 || {};
+    const es = state.calc1040es || {};
+    const f48 = state.calc4868 || {};
+    const f94 = state.calc9465 || {};
+    return {
+      "1040": Boolean(
+        Number(c.line_9_total_income || 0) > 0 ||
+        Number(c.line_33_total_payments || 0) > 0 ||
+        (inp.taxpayer && (inp.taxpayer.first_name || inp.taxpayer.last_name)) ||
+        (Array.isArray(inp.w2s) && inp.w2s.length > 0) ||
+        (Array.isArray(inp.dependents) && inp.dependents.length > 0)
+      ),
+      schedule_a: Boolean(c.std_ded_detail && (c.std_ded_detail.is_itemizing || Number(c.std_ded_detail.itemized_total || 0) > 0)),
+      schedule_b: Boolean(
+        (c.schedule_b && c.schedule_b.has_schedule_b) ||
+        (Array.isArray(inp.form_1099_ints) && inp.form_1099_ints.length > 0) ||
+        (Array.isArray(inp.form_1099_divs) && inp.form_1099_divs.length > 0)
+      ),
+      schedule_c: Boolean(c.schedule_c && c.schedule_c.has_schedule_c),
+      schedule_d: Boolean(c.schedule_d && c.schedule_d.has_schedule_d),
+      "8949": Boolean(Array.isArray(inp.form_1099_bs) && inp.form_1099_bs.length > 0),
+      schedule_se: Boolean(c.schedule_se && c.schedule_se.has_schedule_se),
+      schedule_eic: Boolean(c.eic_detail && c.eic_detail.eligible && Number(c.eic_detail.qualifying_children_count || 0) > 0),
+      schedule_8812: Boolean(c.schedule_8812 && c.schedule_8812.has_schedule_8812),
+      schedule_1: Boolean(
+        s1.top_1099k_error_or_loss ||
+        s1.line_10_additional_income ||
+        s1.line_26_total_adjustments ||
+        s1.line_3_business_income ||
+        s1.line_7_unemployment ||
+        s1.line_8s_medicaid_nontaxable
+      ),
+      schedule_1a: Boolean(c.schedule_1a && Number(c.schedule_1a.line_44_total_additional_deductions || 0) > 0),
+      schedule_2: Boolean(Number(s2.line_3_to_1040_line17 || 0) > 0 || Number(s2.line_21_to_1040_line23 || 0) > 0),
+      schedule_3: Boolean(Number(s3.line_8_to_1040_line20 || 0) > 0 || Number(s3.line_15_to_1040_line31 || 0) > 0),
+      schedule_3a: Boolean(c.schedule_3a && c.schedule_3a.has_schedule_3a),
+      "8962": Boolean(c.form_8962 && c.form_8962.has_1095a),
+      w4: Boolean(
+        Number(w4.step2_extra_per_period || 0) > 0 ||
+        Number(w4.step3_total || 0) > 0 ||
+        Number(w4.step4b_deductions || 0) > 0 ||
+        Number(w4.step4c_extra_withholding_per_period || 0) > 0
+      ),
+      "1040es": Boolean(es.estimated_payments_required),
+      "4868": Boolean(
+        Number(f48.line_7_amount_paying || 0) > 0 ||
+        inp.f4868_out_of_country ||
+        inp.f4868_form_1040nr_no_withholding
+      ),
+      "9465": Boolean(
+        Number(inp.f9465_monthly_payment_line10 || 0) > 0 ||
+        Number(inp.f9465_initial_payment_line8 || 0) > 0
+      ),
+    };
+  }
+
+  function renderIndividualFormsSection() {
+    const toggleBtn = document.getElementById("btnToggleIndividualForms");
+    const bodyEl = document.getElementById("individualFormsBody");
+    const summaryPill = document.getElementById("individualFormsSummaryPill");
+    const toggleLbl = document.getElementById("individualFormsToggleLbl");
+    const btnAll = document.getElementById("btnIndFilterAll");
+    const btnActive = document.getElementById("btnIndFilterActive");
+    const emptyHint = document.getElementById("individualFormsEmptyHint");
+    const cards = document.querySelectorAll("#individualFormsGrid .export-item[data-form-target]");
+    if (!toggleBtn || !bodyEl || !cards.length) return;
+
+    const dataMap = getIndividualFormsDataMap();
+    const totalCount = cards.length;
+    let activeCount = 0;
+    let visibleCount = 0;
+
+    cards.forEach((card) => {
+      const target = card.dataset.formTarget || "";
+      const hasData = Boolean(dataMap[target]);
+      if (hasData) activeCount += 1;
+      const pill = card.querySelector(".export-has-data-pill");
+      if (pill) pill.classList.toggle("hidden", !hasData);
+      card.classList.toggle("has-profile-data", hasData);
+      const shouldShow = state.individualFormsFilter !== "active" || hasData;
+      card.classList.toggle("hidden", !shouldShow);
+      if (shouldShow) visibleCount += 1;
+    });
+
+    const expanded = Boolean(state.individualFormsExpanded);
+    toggleBtn.setAttribute("aria-expanded", expanded ? "true" : "false");
+    bodyEl.classList.toggle("hidden", !expanded);
+    if (toggleLbl) {
+      toggleLbl.textContent = expanded ? t("indFormsHideBtn") : t("indFormsShowBtn");
+    }
+    if (summaryPill) {
+      summaryPill.textContent = activeCount > 0
+        ? `${totalCount} ${t("indFormsCountLbl")} • ${activeCount} ${t("indFormsWithDataLbl")}`
+        : `${totalCount} ${t("indFormsCountLbl")}`;
+    }
+    if (btnAll) {
+      btnAll.textContent = `${t("indFormsFilterAll")} (${totalCount})`;
+      btnAll.classList.toggle("active", state.individualFormsFilter !== "active");
+    }
+    if (btnActive) {
+      btnActive.textContent = `${t("indFormsFilterActive")} (${activeCount})`;
+      btnActive.classList.toggle("active", state.individualFormsFilter === "active");
+    }
+    if (emptyHint) {
+      emptyHint.classList.toggle("hidden", visibleCount > 0);
     }
   }
 
@@ -1901,7 +2072,7 @@
     if (!preserveLocalInput) {
       syncSimpleInputs();
     }
-    ["vault", "personal", "income", "sch1_1a", "deductions", "inspector", "w4_es", "export"].forEach((tb) => {
+    ["vault", "personal", "income", "sch1_1a", "deductions", "inspector", "export"].forEach((tb) => {
       dirtyTabs.add(tb);
     });
     if (forceAll) {
@@ -1912,9 +2083,13 @@
       renderW4AndES();
       renderSignaturePads();
       renderReadinessChecklist();
+      renderIndividualFormsSection();
       dirtyTabs.clear();
     } else {
-      renderTabContent(state.activeTab || "vault");
+      renderTabContent(state.activeTab || "personal");
+      if (!document.getElementById("plannerModal")?.classList.contains("hidden")) {
+        renderW4AndES();
+      }
     }
     if (!document.getElementById("guideModal").classList.contains("hidden")) {
       renderGuideModal();
@@ -1927,7 +2102,23 @@
     }
   }
 
+  function openPlannerModal() {
+    const modal = document.getElementById("plannerModal");
+    if (!modal) return;
+    syncSimpleInputs();
+    renderW4AndES();
+    modal.classList.remove("hidden");
+  }
+
+  function closePlannerModal() {
+    document.getElementById("plannerModal")?.classList.add("hidden");
+  }
+
   function switchTab(tabName) {
+    if (tabName === "w4_es") {
+      openPlannerModal();
+      return;
+    }
     state.activeTab = tabName;
     document.querySelectorAll(".nav-item").forEach((b) => {
       b.classList.toggle("active", b.dataset.tab === tabName);
@@ -2153,12 +2344,7 @@
     if (btnMJmp) {
       btnMJmp.onclick = () => {
         closeIrsPay();
-        document.querySelectorAll(".nav-item").forEach((b) => b.classList.remove("active"));
-        document.querySelectorAll(".tab-panel").forEach((p) => p.classList.remove("active"));
-        const navBtn = document.querySelector('.nav-item[data-tab="w4_es"]');
-        const panel = document.getElementById("tab-w4_es");
-        if (navBtn) navBtn.classList.add("active");
-        if (panel) panel.classList.add("active");
+        openPlannerModal();
       };
     }
     document.getElementById("guideSearchInput")?.addEventListener("input", () => renderGuideModal());
@@ -3027,103 +3213,66 @@
       toolsValInput?.focus();
     });
 
-    // 6) Missing Docs Checklist (Per-Profile, 100% Local)
-    const floatingPendingWin = document.getElementById("floatingPendingWin");
-    const pendingToolList = document.getElementById("pendingToolList");
-    const pendingCustomInput = document.getElementById("pendingCustomInput");
-    makeToolDraggable(floatingPendingWin, document.getElementById("floatingPendingHeader"));
-    const DEFAULT_PENDING_ITEMS = [
-      "W-2",
-      "1099-INT / 1099-DIV",
-      "1099-NEC / 1099-K",
-      "1099-R / SSA-1099",
-      "Form 1098 / 1098-VLI",
-      "Form 1095-A",
-      "IRS IP PIN",
-      "Bank Routing & Account #",
-    ];
-    const getPendingItemDisplay = (key) => {
-      if (state.lang === "es" && key === "Bank Routing & Account #") {
-        return "Ruta y cuenta bancaria";
-      }
-      return key;
-    };
-    const getPendingKey = () => `taxprep_pending_${state.activeReturnId || "default"}`;
-    let pendingState = { checked: [], custom: [] };
-    const savePendingLocal = () => {
-      persistToolStateEncrypted("pending", pendingState, 120, getPendingKey());
-    };
-    const renderPendingTool = () => {
-      if (!pendingToolList) return;
-      const allItems = [...DEFAULT_PENDING_ITEMS, ...(pendingState.custom || [])];
-      pendingToolList.innerHTML = allItems
-        .map((key) => {
-          const isChk = (pendingState.checked || []).includes(key);
-          const displayLabel = getPendingItemDisplay(key);
-          return `<label class="pending-tool-item${isChk ? " is-checked" : ""}"><input type="checkbox" data-pend-item="${escHtml(key)}" ${isChk ? "checked" : ""} /><span>${escHtml(displayLabel)}</span></label>`;
-        })
-        .join("");
-    };
-    document.getElementById("btnMenuOpenPending")?.addEventListener("click", () => {
+    // 6) W-4, 1040-ES, Form 4868 & Form 9465 Wide Planner Modal (Tools Menu)
+    const plannerModalEl = document.getElementById("plannerModal");
+    document.getElementById("btnMenuOpenPlanner")?.addEventListener("click", () => {
       closeToolsMenu();
-      renderPendingTool();
-      floatingPendingWin?.classList.remove("hidden", "minimized");
-      bringToolToFront(floatingPendingWin);
+      openPlannerModal();
     });
-    document.getElementById("btnPendingMinimize")?.addEventListener("click", () => floatingPendingWin?.classList.toggle("minimized"));
-    document.getElementById("btnPendingClose")?.addEventListener("click", () => floatingPendingWin?.classList.add("hidden"));
-    pendingToolList?.addEventListener("change", (e) => {
-      const cb = e.target.closest("[data-pend-item]");
-      if (!cb) return;
-      const lbl = cb.dataset.pendItem;
-      const set = new Set(pendingState.checked || []);
-      if (cb.checked) set.add(lbl);
-      else set.delete(lbl);
-      pendingState.checked = Array.from(set);
-      cb.closest(".pending-tool-item")?.classList.toggle("is-checked", cb.checked);
-      savePendingLocal();
-    });
-    const addCustomPending = () => {
-      const val = (pendingCustomInput && pendingCustomInput.value.trim()) || "";
-      if (!val) return;
-      if (!pendingState.custom.includes(val)) pendingState.custom.push(val);
-      if (!pendingState.checked.includes(val)) pendingState.checked.push(val);
-      if (pendingCustomInput) pendingCustomInput.value = "";
-      savePendingLocal();
-      renderPendingTool();
-    };
-    document.getElementById("btnPendingAddCustom")?.addEventListener("click", addCustomPending);
-    pendingCustomInput?.addEventListener("keydown", (e) => {
-      if (e.key === "Enter") {
-        e.preventDefault();
-        addCustomPending();
-      }
-    });
-    document.getElementById("btnPendingClear")?.addEventListener("click", () => {
-      pendingState = { checked: [], custom: [] };
-      savePendingLocal();
-      renderPendingTool();
-    });
-    document.getElementById("btnPendingCopy")?.addEventListener("click", async () => {
-      const list = pendingState.checked || [];
-      if (!list.length) {
-        showToast(t("toolsPendingNoneMsg"));
+    document.getElementById("btnClosePlannerModal")?.addEventListener("click", closePlannerModal);
+    plannerModalEl?.addEventListener("click", (e) => {
+      if (e.target && e.target.id === "plannerModal") {
+        closePlannerModal();
         return;
       }
-      const txt = list.map((item) => `- ${getPendingItemDisplay(item)}`).join("\n");
-      await copyTextReliable(txt);
-      showToast(t("toolsPendingCopiedMsg"));
+      const infoBtn = e.target.closest(".planner-info-toggle");
+      if (infoBtn) {
+        const card = infoBtn.closest(".planner-card");
+        const box = card?.querySelector(".planner-info-box");
+        const nextOpen = infoBtn.getAttribute("aria-expanded") !== "true";
+        infoBtn.setAttribute("aria-expanded", nextOpen ? "true" : "false");
+        box?.classList.toggle("hidden", !nextOpen);
+        return;
+      }
+      const prevBtn = e.target.closest(".export-preview-btn");
+      if (prevBtn) {
+        openFormPdfPreview(prevBtn.dataset.target);
+        return;
+      }
+      const expBtn = e.target.closest(".export-trigger");
+      if (expBtn) {
+        triggerExport(expBtn.dataset.target);
+      }
     });
+    plannerModalEl?.addEventListener("input", (e) => {
+      if (!state.input) return;
+      const el = e.target;
+      if (el.dataset.bind) {
+        setByPath(state.input, el.dataset.bind, el.value);
+        scheduleSave();
+      } else if (el.dataset.bindNum) {
+        setByPath(state.input, el.dataset.bindNum, parseFloat(el.value || "0") || 0);
+        scheduleSave();
+      } else if (el.dataset.bindInt) {
+        setByPath(state.input, el.dataset.bindInt, parseInt(el.value || "0", 10) || 0);
+        scheduleSave();
+      }
+    });
+    plannerModalEl?.addEventListener("change", (e) => {
+      if (!state.input) return;
+      const el = e.target;
+      if (el.dataset.bindCheck) {
+        setByPath(state.input, el.dataset.bindCheck, el.checked);
+        saveImmediate();
+      }
+    });
+    document.getElementById("btnMarkInspectorReviewed")?.addEventListener("click", markInspectorReviewedAndReturn);
+    document.getElementById("btnMarkInspectorReviewedBottom")?.addEventListener("click", markInspectorReviewedAndReturn);
 
     window.syncProfileToolsState = () => {
       const parsedA = readToolStateWithMigration("adder", getAdderKey());
       adderItems = Array.isArray(parsedA) ? parsedA : [];
       renderAdder();
-      const parsedP = readToolStateWithMigration("pending", getPendingKey());
-      pendingState = parsedP && typeof parsedP === "object"
-        ? { checked: Array.isArray(parsedP.checked) ? parsedP.checked : [], custom: Array.isArray(parsedP.custom) ? parsedP.custom : [] }
-        : { checked: [], custom: [] };
-      renderPendingTool();
       if (typeof window.syncTextoDocxForProfile === "function") window.syncTextoDocxForProfile();
       if (typeof window.refreshLocalAiNotice === "function") window.refreshLocalAiNotice();
     };
@@ -3360,7 +3509,7 @@
         const res = await window.pywebview.api.get_assistant_bootstrap(
           state.activeReturnId || "",
           state.lang || "en",
-          state.activeTab || "vault"
+          state.activeTab || "personal"
         );
         updateAiYearDisplays(res?.meta);
         if (forceWelcomeIfEmpty && aiChatHistory.length === 0) {
@@ -3374,9 +3523,26 @@
       }
     };
 
+    const centerAiWindowOverWorkspace = () => {
+      if (!floatingAiWin || floatingAiWin.classList.contains("is-expanded")) return;
+      const ws = document.getElementById("workspace");
+      const wsRect = ws ? ws.getBoundingClientRect() : { left: 0, width: window.innerWidth, top: 64 };
+      const winW = floatingAiWin.offsetWidth || Math.min(740, Math.round(window.innerWidth * 0.86));
+      const winH = floatingAiWin.offsetHeight || Math.min(630, Math.round(window.innerHeight * 0.82));
+      const targetLeft = Math.round(wsRect.left + Math.max(12, (wsRect.width - winW) / 2));
+      const targetTop = Math.round(Math.max(66, Math.min(window.innerHeight - winH - 18, wsRect.top + 18)));
+      floatingAiWin.style.left = `${Math.max(12, Math.min(window.innerWidth - winW - 12, targetLeft))}px`;
+      floatingAiWin.style.top = `${targetTop}px`;
+      floatingAiWin.style.right = "auto";
+    };
+
     const revealAiWindow = async () => {
       if (!floatingAiWin) return;
       floatingAiWin.classList.remove("hidden", "minimized");
+      if (!floatingAiWin.dataset.aiCenteredOnce) {
+        floatingAiWin.dataset.aiCenteredOnce = "1";
+        centerAiWindowOverWorkspace();
+      }
       bringToolToFront(floatingAiWin);
       clampFloatingToolPosition(floatingAiWin);
       await syncAiBootstrap(true);
@@ -3525,7 +3691,31 @@
       closeToolsMenu();
       window.openLocalAiAssistant();
     });
+    const btnAiExpand = document.getElementById("btnAiExpand");
+    const syncAiExpandBtn = () => {
+      if (!btnAiExpand || !floatingAiWin) return;
+      const expanded = floatingAiWin.classList.contains("is-expanded");
+      btnAiExpand.setAttribute("aria-pressed", expanded ? "true" : "false");
+      btnAiExpand.innerHTML = expanded
+        ? `<svg class="ai-ico-expand" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="4 14 10 14 10 20"></polyline><polyline points="20 10 14 10 14 4"></polyline><line x1="14" y1="10" x2="21" y2="3"></line><line x1="3" y1="21" x2="10" y2="14"></line></svg>`
+        : `<svg class="ai-ico-expand" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="15 3 21 3 21 9"></polyline><polyline points="9 21 3 21 3 15"></polyline><line x1="21" y1="3" x2="14" y2="10"></line><line x1="3" y1="21" x2="10" y2="14"></line></svg>`;
+    };
+    btnAiExpand?.addEventListener("click", () => {
+      if (!floatingAiWin) return;
+      floatingAiWin.classList.remove("minimized");
+      floatingAiWin.classList.toggle("is-expanded");
+      syncAiExpandBtn();
+      if (!floatingAiWin.classList.contains("is-expanded")) {
+        clampFloatingToolPosition(floatingAiWin);
+      }
+      bringToolToFront(floatingAiWin);
+      aiPromptInput?.focus();
+    });
     document.getElementById("btnAiMinimize")?.addEventListener("click", () => {
+      if (floatingAiWin?.classList.contains("is-expanded")) {
+        floatingAiWin.classList.remove("is-expanded");
+        syncAiExpandBtn();
+      }
       floatingAiWin?.classList.toggle("minimized");
     });
     document.getElementById("btnAiClose")?.addEventListener("click", () => {
@@ -3575,6 +3765,8 @@
           document.getElementById("btnOpenGuide")?.click();
         } else if (aType === "tool" && aVal === "textodocx") {
           document.getElementById("btnMenuOpenTextoDocx")?.click();
+        } else if (aType === "tool" && aVal === "planner") {
+          openPlannerModal();
         }
       }
     });
@@ -5469,7 +5661,9 @@
       renderAdder();
       updateDatesTool();
       runFormatCheck();
-      renderPendingTool();
+      if (!document.getElementById("plannerModal")?.classList.contains("hidden")) {
+        renderW4AndES();
+      }
       if (syncDocLang) {
         tdxDoc.lang = state.lang === "en" ? "en" : "es";
         saveTdxLocal(true, false);
@@ -5820,7 +6014,14 @@
       });
     });
     document.addEventListener("keydown", (e) => {
-      if (e.key === "Escape") customModalDropdowns.forEach((d) => d.close());
+      if (e.key === "Escape") {
+        customModalDropdowns.forEach((d) => d.close());
+        const pm = document.getElementById("plannerModal");
+        const pdfEl = document.getElementById("floatingPdfViewer");
+        if (pm && !pm.classList.contains("hidden") && (!pdfEl || pdfEl.classList.contains("hidden"))) {
+          closePlannerModal();
+        }
+      }
     });
 
     const closeNewProfileModal = () => {
@@ -6005,6 +6206,11 @@
             saveImmediate();
           },
         });
+        return;
+      }
+      const prevBtn = e.target.closest(".export-preview-btn");
+      if (prevBtn) {
+        openFormPdfPreview(prevBtn.dataset.target);
         return;
       }
       const exp = e.target.closest(".export-trigger");
@@ -6213,6 +6419,16 @@
     });
     document.getElementById("btnPreviewPacketInApp")?.addEventListener("click", async () => {
       await previewPacketInAppFloating();
+    });
+    document.getElementById("btnToggleIndividualForms")?.addEventListener("click", () => {
+      state.individualFormsExpanded = !state.individualFormsExpanded;
+      renderIndividualFormsSection();
+    });
+    document.querySelectorAll(".export-ind-filter-btn").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        state.individualFormsFilter = btn.dataset.indFilter === "active" ? "active" : "all";
+        renderIndividualFormsSection();
+      });
     });
     document.getElementById("btnCheckStoreUpdates")?.addEventListener("click", () => {
       window.pywebview.api.open_external_url(state.storeUrl);
@@ -6741,6 +6957,8 @@
     document.body.classList.remove("pdf-docked-open");
     state.pdfViewer.fullscreen = false;
     state.pdfViewer.docId = null;
+    state.pdfViewer.previewTarget = null;
+    document.getElementById("floatingPdfDocSelect")?.classList.remove("hidden");
   }
 
   async function loadFloatingPdfPage() {
@@ -6752,18 +6970,29 @@
     const zoomLbl = document.getElementById("floatingPdfZoomLbl");
     const titleEl = document.getElementById("floatingPdfFilename");
     const pillEl = document.getElementById("floatingPdfTypePill");
-    if (!viewer || !state.pdfViewer.docId) return;
+    const isFormPreview = Boolean(state.pdfViewer.previewTarget);
+    if (!viewer || (!state.pdfViewer.docId && !isFormPreview)) return;
 
     if (statusEl) {
       statusEl.textContent = state.lang === "es" ? "Cargando vista..." : "Loading preview...";
       statusEl.classList.remove("hidden");
     }
     const renderScale = Math.max(1.5, state.pdfViewer.zoom * 1.4);
-    const res = await window.pywebview.api.get_document_preview(
-      state.pdfViewer.docId,
-      state.pdfViewer.pageIndex,
-      renderScale
-    );
+    const res = isFormPreview
+      ? await window.pywebview.api.preview_form_pdf_page(
+          state.activeReturnId,
+          state.pdfViewer.previewTarget,
+          state.pdfViewer.pageIndex,
+          renderScale,
+          state.pdfViewer.previewTarget === "waiver"
+            ? (document.getElementById("waiverAssistantNameInput")?.value || "").trim()
+            : ""
+        )
+      : await window.pywebview.api.get_document_preview(
+          state.pdfViewer.docId,
+          state.pdfViewer.pageIndex,
+          renderScale
+        );
     if (!res || !res.ok) {
       if (statusEl) {
         statusEl.textContent = state.lang === "es" ? "No se pudo abrir el archivo." : "Unable to load preview.";
@@ -6793,6 +7022,7 @@
     const viewer = document.getElementById("floatingPdfViewer");
     if (!viewer || !docId) return;
     state.pdfViewer.docId = docId;
+    state.pdfViewer.previewTarget = null;
     state.pdfViewer.pageIndex = 0;
     state.pdfViewer.minimized = false;
     state.pdfViewer.fullscreen = false;
@@ -6800,6 +7030,7 @@
     if (typeof opts.docked === "boolean") {
       state.pdfViewer.docked = opts.docked;
     }
+    document.getElementById("floatingPdfDocSelect")?.classList.remove("hidden");
     viewer.classList.remove("hidden", "minimized", "fullscreen");
     viewer.classList.toggle("docked", Boolean(state.pdfViewer.docked));
     document.body.classList.toggle("pdf-docked-open", Boolean(state.pdfViewer.docked));
@@ -6811,6 +7042,28 @@
     updatePdfDockBtnLabel();
     applyPdfCursorMode();
     syncFloatingPdfDocSelect();
+    await loadFloatingPdfPage();
+  }
+
+  async function openFormPdfPreview(target) {
+    const viewer = document.getElementById("floatingPdfViewer");
+    if (!viewer || !state.activeReturnId || !target) return;
+    await saveImmediate();
+    state.pdfViewer.docId = null;
+    state.pdfViewer.previewTarget = target;
+    state.pdfViewer.pageIndex = 0;
+    state.pdfViewer.minimized = false;
+    state.pdfViewer.fullscreen = false;
+    state.pdfViewer.docked = false;
+    state.pdfViewer.cursorMode = "select";
+    document.getElementById("floatingPdfDocSelect")?.classList.add("hidden");
+    viewer.classList.remove("hidden", "minimized", "fullscreen", "docked");
+    document.body.classList.remove("pdf-docked-open");
+    viewer.style.left = "";
+    viewer.style.top = "84px";
+    viewer.style.right = "18px";
+    updatePdfDockBtnLabel();
+    applyPdfCursorMode();
     await loadFloatingPdfPage();
   }
 
@@ -6985,6 +7238,14 @@
       }
     });
     document.getElementById("btnPdfSaveToPc")?.addEventListener("click", () => {
+      if (state.pdfViewer.previewTarget) {
+        if (state.pdfViewer.previewTarget === "waiver") {
+          document.querySelector(".waiver-open-modal-btn")?.click();
+        } else {
+          triggerExport(state.pdfViewer.previewTarget);
+        }
+        return;
+      }
       if (state.pdfViewer.docId) {
         saveDocumentToPc(state.pdfViewer.docId);
       }

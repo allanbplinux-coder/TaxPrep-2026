@@ -478,3 +478,117 @@ def test_layer2_final_2026_form8962_schedule_d_pdf_and_mileage_ai(tmp_path: Path
         assert ans["topic_id"] == "irs_mileage_rates_2026", f"Unexpected topic for {mq!r}: {ans.get('topic_id')}"
         combined = ans["summary"] + " " + " ".join(ans.get("bullets") or [])
         assert "0.725" in combined and "0.76" in combined
+
+
+def test_layer3_export_individual_preview_accordion_and_filter(tmp_path: Path):
+    """Verify collapsible individual forms UI, 19 Preview buttons + Waiver Preview, and in-RAM PDF preview API."""
+    from app.main import TaxPrepApi
+    from app.storage.db import TaxDatabase
+
+    html = (ROOT / "app" / "ui" / "index.html").read_text(encoding="utf-8")
+    assert 'id="btnToggleIndividualForms"' in html
+    assert 'aria-expanded="false"' in html
+    assert 'id="individualFormsBody" class="export-individual-body hidden"' in html
+    assert 'id="btnIndFilterAll"' in html and 'id="btnIndFilterActive"' in html
+    assert 'id="btnPreviewWaiverPdf"' in html
+
+    # All 19 individual form cards must have data-form-target, Has-data pill, and Option-A View button
+    targets = re.findall(r'class="card export-item"\s+data-form-target="([^"]+)"', html)
+    assert len(targets) == 19, f"Expected 19 individual form cards, found {len(targets)}"
+    preview_targets = re.findall(r'export-preview-btn[^"]*"\s+data-target="([^"]+)"', html)
+    assert "waiver" in preview_targets
+    for tgt in targets:
+        assert tgt in preview_targets, f"Missing View preview button for form target {tgt}"
+
+    # Verify in-RAM preview_form_pdf_page works for individual IRS forms + waiver without touching Vault
+    db = TaxDatabase(db_path=tmp_path / "preview_test.db")
+    api = TaxPrepApi(db=db)
+    boot = api.bootstrap()
+    ret_id = boot["active"]["return"]["id"]
+    assert len(db.list_documents(ret_id)) == 0
+
+    for target in ("1040", "schedule_a", "8962", "w4", "waiver"):
+        res = api.preview_form_pdf_page(ret_id, target, page_index=0, zoom=1.2)
+        assert res["ok"] is True, f"Preview failed for {target}: {res}"
+        assert res["preview_mode"] is True
+        assert res["page_count"] >= 1
+        assert res["data_url"].startswith("data:image/png;base64,")
+    assert len(db.list_documents(ret_id)) == 0, "In-RAM preview must never add files to the Vault"
+
+    # Verify streamlined 6-step sidebar, Checklist Line Summary confirm buttons, wide Planner modal + 4 info pills, and removal of Missing Docs
+    nav_tabs = re.findall(r'class="nav-item[^"]*"\s+data-tab="([^"]+)"', html)
+    assert nav_tabs == ["personal", "vault", "income", "sch1_1a", "deductions", "export"], f"Unexpected sidebar tabs: {nav_tabs}"
+    assert 'id="btnMenuOpenPlanner"' in html
+    assert 'id="btnMenuOpenPending"' not in html and 'id="floatingPendingWin"' not in html
+    assert 'id="plannerModal"' in html
+    assert html.count('class="planner-info-toggle"') == 4
+    assert html.count('class="planner-info-box hidden"') == 4
+    assert 'id="btnMarkInspectorReviewed"' in html and 'id="btnMarkInspectorReviewedBottom"' in html
+
+    bad = api.preview_form_pdf_page(ret_id, "unknown_form")
+    assert bad["ok"] is False
+
+
+def test_layer3_taxprep_ai_expanded_glossary_and_natural_queries():
+    """Verify expanded 75+ term bilingual glossary handles all real app/IRS vocabulary, typos, inverted phrasing & capabilities."""
+    from app.assistant.engine import ask_tax_assistant
+    from app.assistant.glossary import GLOSSARY_ENTRIES
+
+    assert len(GLOSSARY_ENTRIES) >= 100
+
+    cases = [
+        ("que es el IRS", "es", "glossary_irs_agency", "Internal Revenue Service"),
+        ("que son los datos personales", "es", "glossary_datos_personales_def", "Form 1040"),
+        ("que es formulario", "es", "glossary_formulario_fiscal", "W-2"),
+        ("qué son deducciones", "es", "glossary_deducciones_concept", "Deducción Estándar"),
+        ("qué es crédito", "es", "glossary_credito_fiscal", "dólar por dólar"),
+        ("qué son pagos", "es", "glossary_pagos_retenciones", "Líneas 25–33"),
+        ("qué es schedule", "es", "glossary_schedules_overview", "Schedule A"),
+        ("qué son ingresos", "es", "glossary_ingresos_concept", "W-2"),
+        ("qué es dependiente", "es", "glossary_dependiente_def", "CTC"),
+        ("cuáles documentos", "es", "glossary_cuales_documentos", "W-2"),
+        ("qué es el asistente IA", "es", "glossary_asistente_ia_def", "offline"),
+        ("qué es cifrado", "es", "glossary_cifrado_aes256", "AES-256-GCM"),
+        ("qué es bilingüe", "es", "glossary_bilingue_def", "Español e Inglés"),
+        ("qué significa exención de responsabilidad", "es", "glossary_exencion_responsabilidad", "bilingüe"),
+        ("qué significa asistencia gratuita", "es", "glossary_asistencia_gratuita", "PTIN"),
+        ("qué significan las tres letras PDF", "es", "glossary_pdf_siglas", "Portable Document Format"),
+        ("qué quieren decir las siglas PDF", "es", "glossary_pdf_siglas", "Portable Document Format"),
+        ("qué significa estado civil", "es", "glossary_estado_civil_def", "31 de diciembre"),
+        ("qué es un perfil", "es", "glossary_perfil_def", "expediente"),
+        ("qué es visor PDF y cómo se usa", "es", "glossary_visor_pdf", "recuadro azul"),
+        ("bóveda de documentos, qué es, cómo se usa", "es", "glossary_boveda_documentos", "Adjuntar PDF"),
+        # App checkboxes, abbreviations & form-box labels
+        ("que significa P.O. BOX", "es", "glossary_po_box", "Post Office Box"),
+        ("que significa Discap. perm. (4b)", "es", "glossary_discap_perm_4b", "Schedule EIC"),
+        ("que es plan de retiro laboral", "es", "glossary_statutory_and_retirement_box13", "401(k)"),
+        ("que significa Fondo Presidencial ($3)", "es", "glossary_fondo_presidencial", "NO aumenta"),
+        ("que significa Activos Digitales", "es", "glossary_activos_digitales_chk", "Página 1"),
+        ("que significa Estudiante 19–23 (4a)", "es", "glossary_estudiante_4a", "5 meses"),
+        ("que significa TTOC", "es", "glossary_ttoc_code", "14b"),
+        ("que significa Elección Lump-Sum SSA", "es", "glossary_lump_sum_ssa", "6c"),
+        ("que significa Exención Medicaid", "es", "glossary_medicaid_waiver_1d", "2014-7"),
+        ("que significa Ceguera (Línea 12d)", "es", "glossary_ceguera_12d", "12d"),
+        ("que significa Reclamado como Dependiente (12a)", "es", "glossary_reclamado_dependiente_12a", "12a"),
+        # Typo tolerance
+        ("que son deduciones", "es", "glossary_deducciones_concept", "AGI"),
+        ("que es un dependiete", "es", "glossary_dependiente_def", "Form 1040"),
+        # English equivalents
+        ("What is the IRS?", "en", "glossary_irs_agency", "Internal Revenue Service"),
+        ("What does PDF stand for?", "en", "glossary_pdf_siglas", "Portable Document Format"),
+        ("What does P.O. Box mean?", "en", "glossary_po_box", "Post Office Box"),
+        ("What does Perm. disabled (4b) mean?", "en", "glossary_discap_perm_4b", "Schedule EIC"),
+        ("What is the Document Vault and how do I use it?", "en", "glossary_boveda_documentos", "Attach PDF"),
+        ("What is the PDF Viewer and how do I use it?", "en", "glossary_visor_pdf", "blue selection box"),
+    ]
+    for q, lang, expected_tid, expected_snip in cases:
+        res = ask_tax_assistant(q, lang=lang)
+        assert res["topic_id"] == expected_tid, f"Query {q!r} got {res.get('topic_id')} instead of {expected_tid}"
+        combined = res["title"] + " " + res["summary"] + " " + " ".join(res.get("bullets") or [])
+        assert expected_snip.lower() in combined.lower(), f"Expected {expected_snip!r} in answer for {q!r}"
+
+    # Capabilities overview ("¿Qué te puedo preguntar?" / "What can I ask you?")
+    cap_es = ask_tax_assistant("¿Qué te puedo preguntar?", lang="es")
+    assert cap_es["topic_id"] == "welcome" and len(cap_es["bullets"]) == 4
+    cap_en = ask_tax_assistant("What can I ask you?", lang="en")
+    assert cap_en["topic_id"] == "welcome" and len(cap_en["bullets"]) == 4

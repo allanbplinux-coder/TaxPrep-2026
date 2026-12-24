@@ -7,6 +7,7 @@ exact placement inside TaxPrep Local.
 """
 from __future__ import annotations
 
+import difflib
 import re
 import unicodedata
 from typing import Any, Optional
@@ -17,26 +18,44 @@ def _norm(text: str) -> str:
     return s.lower().strip()
 
 
-# Trigger patterns for definitional queries ("¿Qué es X?", "¿Qué pongo en X?", "What is X?")
+# Trigger patterns for definitional & usage queries ("¿Qué es X?", "¿Qué significa X?", "¿Cómo se usa X?", "What is X?")
 _DEF_PREFIX_RE = re.compile(
     r"^[¿¡\s]*(?:"
-    r"que es(?: un| una| el| la| los| las)?|"
-    r"que son(?: los| las)?|"
-    r"que significa(?:n)?(?: el| la| un| una)?|"
-    r"que quiere decir(?: el| la)?|"
-    r"que pongo en(?: el| la)?|"
-    r"que va en(?: el| la)?|"
-    r"a que se refiere(?: el| la)?|"
-    r"definicion de(?:l| la| el)?|"
+    r"dime\s+que\s+(?:es|son|significa(?:n)?)(?:\s+(?:un|una|el|la|los|las))?|"
+    r"que\s+es(?:\s+(?:un|una|el|la|los|las))?|"
+    r"que\s+son(?:\s+(?:un|una|el|la|los|las))?|"
+    r"que\s+significa(?:n)?(?:\s+(?:las\s+tres\s+letras|las\s+letras|las\s+siglas|la\s+sigla|las\s+palabras|la\s+palabra|el|la|los|las|un|una))?|"
+    r"que\s+quiere(?:n)?\s+decir(?:\s+(?:las\s+tres\s+letras|las\s+letras|las\s+siglas|la\s+sigla|las\s+palabras|la\s+palabra|el|la|los|las|un|una))?|"
+    r"que\s+pongo\s+en(?:\s+(?:el|la|los|las))?|"
+    r"que\s+va\s+en(?:\s+(?:el|la|los|las))?|"
+    r"a\s+que\s+se\s+refiere(?:\s+(?:el|la|los|las))?|"
+    r"para\s+que\s+(?:sirve(?:n)?|es|son)(?:\s+(?:el|la|los|las|un|una))?|"
+    r"como\s+(?:se\s+usa(?:n)?|usar)(?:\s+(?:el|la|los|las|un|una))?|"
+    r"cuales\s+son(?:\s+(?:el|la|los|las))?|"
+    r"cuales(?:\s+(?:son\s+)?(?:los|las))?|"
+    r"definicion\s+de(?:l|\s+la|\s+el|\s+los|\s+las)?|"
     r"diccionario(?:\s+de)?|"
-    r"what is(?: a| an| the)?|"
-    r"what are(?: the)?|"
-    r"what does|"
-    r"what do i put in(?: the)?|"
-    r"what goes in(?: the)?|"
-    r"define(?: the)?|"
-    r"meaning of(?: the)?"
+    r"what\s+is(?:\s+(?:a|an|the))?|"
+    r"what\s+are(?:\s+(?:the))?|"
+    r"what\s+does(?:\s+(?:the))?|"
+    r"what\s+do(?:\s+(?:the\s+(?:three\s+)?letters|the))?|"
+    r"what\s+do\s+i\s+put\s+in(?:\s+(?:the))?|"
+    r"what\s+goes\s+in(?:\s+(?:the))?|"
+    r"how\s+(?:do\s+i\s+use|to\s+use)(?:\s+(?:the|a|an))?|"
+    r"which(?:\s+(?:are\s+)?(?:the))?|"
+    r"define(?:\s+(?:the|a|an))?|"
+    r"meaning\s+of(?:\s+(?:the|a|an))?"
     r")\s+",
+    re.IGNORECASE,
+)
+
+# Inverted / trailing definitional patterns ("bóveda de documentos, qué es, cómo se usa", "visor pdf y cómo se usa")
+_DEF_SUFFIX_RE = re.compile(
+    r"(?:,\s*|\s+)(?:"
+    r"y\s+como\s+se\s+usa(?:n)?|como\s+se\s+usa(?:n)?|como\s+usarlo|como\s+usarla|"
+    r"que\s+es|que\s+son|que\s+significa(?:n)?|para\s+que\s+sirve(?:n)?|"
+    r"what\s+is\s+it|what\s+does\s+it\s+mean|stand\s+for|used\s+for|how\s+to\s+use|and\s+how\s+to\s+use|how\s+do\s+i\s+use\s+it"
+    r")[?\s.!]*$",
     re.IGNORECASE,
 )
 
@@ -48,7 +67,8 @@ _DEEP_RULE_GUARD_RE = re.compile(
     r"deducir|deducible|tributa|tributan|impuesto pago|penalidad|multa|diferencia|vs|versus|"
     r"compara|comparar|mi |mis |en mi caso|reembolso|debo|si tengo|si gano|si dono|que pasa si|"
     r"limit|limits|cap|caps|how much|can i|qualify|deduct|deductible|taxable|penalty|difference|"
-    r"compare|my |in my case|what if|two mortgages|dos hipotecas|casilla 12|box 12"
+    r"compare|my |in my case|what if|two mortgages|dos hipotecas|casilla 12|box 12|"
+    r"rate|rates|tarifa|tarifas|2026|2027"
     r")\b",
     re.IGNORECASE,
 )
@@ -305,7 +325,12 @@ GLOSSARY_ENTRIES: list[dict[str, Any]] = [
     },
     {
         "id": "statutory_and_retirement_box13",
-        "aliases": ["estatutario", "empleado estatutario", "statutory employee", "plan retiro", "plan de retiro laboral", "casilla 13", "box 13"],
+        "aliases": [
+            "estatutario", "empleado estatutario", "statutory employee",
+            "plan retiro", "plan de retiro", "plan de retiro laboral", "plan retiro laboral",
+            "retiro laboral", "retirement plan", "workplace retirement plan",
+            "casilla 13", "box 13",
+        ],
         "term_es": "W-2 Casilla 13: Plan de Retiro y Empleado Estatutario",
         "term_en": "W-2 Box 13: Retirement Plan & Statutory Employee",
         "def_es": "**Plan de Retiro** (*Retirement plan*) marcada en tu W-2 significa que participaste en un 401(k)/403(b)/pensión laboral ese año (esto activa límites de MAGI para deducir una IRA Tradicional). **Empleado Estatutario** (*Statutory employee*) aplica a ciertos vendedores/agentes cuya W-2 permite reportar gastos en Schedule C.",
@@ -404,9 +429,9 @@ GLOSSARY_ENTRIES: list[dict[str, Any]] = [
         "term_en": "Form W-4 (Employee's Withholding Certificate)",
         "def_es": "Es el formulario que le entregas a tu **empleador** (no al IRS) para indicarle cuánto impuesto federal debe retener de cada cheque de pago según tu estado civil, dependientes y otros empleos.",
         "def_en": "The form you give your **employer** (not the IRS) telling them how much federal income tax to withhold from each paycheck based on your filing status, dependents, and multiple jobs.",
-        "where_es": "Puedes calcularlo y exportar el **PDF oficial W-4** en **Planificador W-4, 1040-ES y Prórrogas**.",
-        "where_en": "Calculate and export a filled **official Form W-4 PDF** under **W-4, 1040-ES & Extensions**.",
-        "action": {"tab": "w4_es", "label_es": "Ir a Calculadora W-4", "label_en": "Open W-4 Calculator"},
+        "where_es": "Puedes calcularlo y exportar el **PDF oficial W-4** en **Herramientas → Planificador W-4, 1040-ES y Prórrogas**.",
+        "where_en": "Calculate and export a filled **official Form W-4 PDF** under **Tools → W-4, 1040-ES & Extensions**.",
+        "action": {"tool": "planner", "label_es": "Abrir Calculadora W-4", "label_en": "Open W-4 Calculator"},
         "followups_es": ["¿Cómo funcionan el Form W-4 y 1040-ES?"],
         "followups_en": ["How do Form W-4 and 1040-ES work?"],
     },
@@ -542,52 +567,1043 @@ GLOSSARY_ENTRIES: list[dict[str, Any]] = [
     },
     {
         "id": "form_4868_9465_1040es",
-        "aliases": ["4868", "form 4868", "forma 4868", "9465", "form 9465", "forma 9465", "1040-es", "1040es", "form 1040-es", "1040-x", "1040x", "form 1040-x"],
-        "term_es": "Form 4868 (Prórroga), Form 9465 (Plan de Pagos), 1040-ES y 1040-X",
-        "term_en": "Form 4868 (Extension), Form 9465 (Payment Plan), 1040-ES & 1040-X",
-        "def_es": "**Form 4868** da 6 meses extra para *radicar* hasta el 15 de octubre (no para pagar). **Form 9465** solicita un plan de pagos mensuales al IRS. **1040-ES** calcula pagos trimestrales estimados. **1040-X** sirve para enmendar/corregir una declaración ya radicada.",
-        "def_en": "**Form 4868** gives 6 extra months to *file* until Oct 15 (not to pay). **Form 9465** requests a monthly IRS payment plan. **1040-ES** covers quarterly estimated tax vouchers. **1040-X** amends a previously filed return.",
-        "where_es": "Puedes calcular y exportar **4868, 9465 y 1040-ES** directo en **Planificador W-4, 1040-ES y Prórrogas**.",
-        "where_en": "Calculate and export filled **4868, 9465, and 1040-ES** PDFs under **W-4, 1040-ES & Extensions**.",
-        "action": {"tab": "w4_es", "label_es": "Ir a Planificador y Prórrogas", "label_en": "Open W-4 / 1040-ES / Extensions"},
+        "aliases": ["4868", "form 4868", "forma 4868", "9465", "form 9465", "forma 9465", "1040-es", "1040es", "form 1040-es", "prorroga", "extension", "plan de pagos"],
+        "term_es": "Form 4868 (Prórroga), Form 9465 (Plan de Pagos) y Form 1040-ES",
+        "term_en": "Form 4868 (Extension), Form 9465 (Payment Plan) & Form 1040-ES",
+        "def_es": "**Form 4868** da 6 meses extra para *radicar* hasta el 15 de octubre (no extiende el plazo para pagar). **Form 9465** solicita un plan de pagos mensuales al IRS si tienes saldo pendiente. **Form 1040-ES** calcula los 4 pagos trimestrales estimados.",
+        "def_en": "**Form 4868** gives 6 extra months to *file* until Oct 15 (does not extend payment time). **Form 9465** requests a monthly IRS installment plan. **Form 1040-ES** covers quarterly estimated tax vouchers.",
+        "where_es": "Puedes calcular, previsualizar y exportar **4868, 9465 y 1040-ES** directo en **Herramientas → Planificador W-4, 1040-ES y Prórrogas**.",
+        "where_en": "Calculate, preview, and export filled **4868, 9465, and 1040-ES** PDFs under **Tools → W-4, 1040-ES & Extensions**.",
+        "action": {"tool": "planner", "label_es": "Abrir Planificador y Prórrogas", "label_en": "Open W-4 / 1040-ES / Extensions"},
         "followups_es": ["¿La prórroga Form 4868 extiende el plazo para pagar?", "¿Cómo funciona el plan de pagos Form 9465?"],
         "followups_en": ["Does Form 4868 give extra time to pay?", "How does Form 9465 installment plan work?"],
     },
     {
         "id": "schedules_overview",
-        "aliases": ["schedule 1", "schedule 1-a", "schedule 1a", "schedule a", "schedule b", "schedule c", "schedule d", "schedule se", "schedule 8812", "schedules", "anexos"],
+        "aliases": ["schedule", "schedules", "anexo", "anexos", "anexo del 1040", "schedule 1", "schedule 1-a", "schedule 1a", "schedule a", "schedule b", "schedule c", "schedule d", "schedule se", "schedule 2", "schedule 3", "schedule 8812", "schedule eic"],
         "term_es": "Schedules (Anexos Oficiales del Form 1040)",
         "term_en": "Form 1040 Schedules (Official Attachments)",
-        "def_es": "Son anexos que se adjuntan al Form 1040 según tu caso: **Schedule A** (deducciones detalladas), **B** (intereses/dividendos >$1,500), **C** (negocio propio), **D** (ventas 1099-B), **SE** (impuesto trabajo propio), **1** (otros ingresos/ajustes), **1-A** (propinas/horas extra/auto/Seniors 2026+) y **8812** (crédito por hijos).",
-        "def_en": "Attachments filed with Form 1040 as needed: **Schedule A** (itemized deductions), **B** (interest/dividends >$1,500), **C** (business profit/loss), **D** (capital gains), **SE** (self-employment tax), **1** (additional income/adjustments), **1-A** (2026+ tips/overtime/car/Seniors), and **8812** (Child Tax Credit).",
-        "where_es": "TaxPrep genera automáticamente **solo los Schedules que aplican a tu perfil** y los une en orden oficial en **PDFs Oficiales del IRS**.",
-        "where_en": "TaxPrep automatically generates **only the Schedules your profile needs** and merges them in official IRS order under **Official IRS PDFs**.",
-        "action": {"tab": "inspector", "label_es": "Ver Resumen 1040 y Schedules", "label_en": "Open 1040 & Schedules Summary"},
-        "followups_es": ["¿Cómo uso la aplicación?", "Explica mi reembolso o saldo en este perfil"],
-        "followups_en": ["How do I use this app?", "Explain my refund or balance due in this profile"],
+        "def_es": "Un **Schedule** (anexo) es un formulario adicional del IRS que se adjunta al Form 1040 solo si aplica a tu caso: **Schedule A** (deducciones detalladas), **B** (intereses/dividendos >$1,500), **C** (negocio propio), **D** (ganancias de capital), **SE** (impuesto trabajo propio), **1** (otros ingresos/ajustes), **1-A** (propinas, horas extra, auto y Seniors 65+ en 2026+), **2/3** (otros impuestos y créditos) y **8812/EIC** (créditos por hijos y EIC).",
+        "def_en": "A **Schedule** is an official IRS attachment filed with Form 1040 only when applicable: **Schedule A** (itemized deductions), **B** (interest/dividends >$1,500), **C** (business profit/loss), **D** (capital gains), **SE** (self-employment tax), **1** (additional income/adjustments), **1-A** (2026+ tips/overtime/car/Seniors), **2/3** (other taxes & credits), and **8812/EIC** (Child & Earned Income Credits).",
+        "where_es": "TaxPrep genera automáticamente **solo los Schedules que aplican a tu perfil** y los une en orden oficial dentro del **Paquete Completo** en **PDFs Oficiales del IRS**.",
+        "where_en": "TaxPrep automatically generates **only the Schedules your profile needs** and merges them in official IRS order inside the **Complete Packet** under **Official IRS PDFs**.",
+        "action": {"tab": "export", "label_es": "Ir a PDFs Oficiales del IRS", "label_en": "Open Official IRS PDFs"},
+        "followups_es": ["¿Qué es un formulario fiscal?", "¿Cómo uso la aplicación?", "Explica mi reembolso o saldo en este perfil"],
+        "followups_en": ["What is a tax form?", "How do I use this app?", "Explain my refund or balance due in this profile"],
+    },
+
+    # --- Core IRS & Federal Tax Fundamentals ---
+    {
+        "id": "irs_agency",
+        "aliases": ["irs", "el irs", "internal revenue service", "servicio de impuestos internos", "hacienda federal"],
+        "term_es": "IRS (Internal Revenue Service — Servicio de Impuestos Internos)",
+        "term_en": "IRS (Internal Revenue Service)",
+        "def_es": "El **IRS** (*Internal Revenue Service*) es la agencia tributaria del gobierno federal de Estados Unidos encargada de recaudar los impuestos federales sobre el ingreso, procesar las declaraciones **Form 1040** y emitir los reembolsos.",
+        "def_en": "The **IRS** (*Internal Revenue Service*) is the U.S. federal tax agency responsible for collecting federal income taxes, processing **Form 1040** returns, and issuing tax refunds.",
+        "where_es": "TaxPrep Local es una herramienta independiente 100 % offline (no afiliada al IRS) que llena las plantillas oficiales PDF del IRS y te enlaza directo a **IRS Free File (irs.gov)** en **PDFs Oficiales del IRS**.",
+        "where_en": "TaxPrep Local is an independent 100% offline tool (not affiliated with the IRS) that fills official IRS PDF templates and links straight to **IRS Free File (irs.gov)** under **Official IRS PDFs**.",
+        "action": {"tab": "export", "label_es": "Ir a PDFs Oficiales del IRS", "label_en": "Open Official IRS PDFs"},
+        "followups_es": ["¿Qué es el Form 1040?", "¿Qué es IRS Free File?", "¿Cómo uso la aplicación?"],
+        "followups_en": ["What is Form 1040?", "What is IRS Free File?", "How do I use this app?"],
+    },
+    {
+        "id": "impuesto_federal",
+        "aliases": ["impuesto", "impuestos", "impuesto federal", "impuestos federales", "federal tax", "income tax", "federal income tax", "taxes", "taxes federales", "contribuciones federales"],
+        "term_es": "Impuesto Federal sobre el Ingreso (Federal Income Tax)",
+        "term_en": "Federal Income Tax",
+        "def_es": "Es el tributo que cobra el gobierno federal de EE. UU. (a través del IRS) sobre tus ingresos anuales después de restar deducciones. Se calcula por **tramos progresivos** (10 % al 37 %) y luego se le restan créditos y pagos/retenciones ya realizados.",
+        "def_en": "The tax collected by the U.S. federal government (via the IRS) on your annual taxable income after deductions. It uses **progressive tax brackets** (10% to 37%) and is then reduced by tax credits and payments/withholding already made.",
+        "where_es": "En la barra superior ves en vivo tu **Impuesto Total (L.24c)**, **Pagos y Créditos (L.33)** y si obtienes **Reembolso** o **Saldo a Pagar**.",
+        "where_en": "The top bar displays live **Total Tax (L.24c)**, **Payments & Credits (L.33)**, and your estimated **Refund** or **Amount You Owe**.",
+        "action": {"tab": "inspector", "label_es": "Ver Resumen Línea por Línea 1040", "label_en": "Open 1040 Line Summary"},
+        "followups_es": ["¿Qué es el IRS?", "¿Qué son deducciones?", "¿Qué es un crédito fiscal?"],
+        "followups_en": ["What is the IRS?", "What are deductions?", "What is a tax credit?"],
+    },
+    {
+        "id": "ingresos_concept",
+        "aliases": ["ingreso", "ingresos", "income", "total income", "ingreso total", "ingresos y formularios", "income and forms", "salarios"],
+        "term_es": "Ingresos (Income — Form 1040 Líneas 1a a 9)",
+        "term_en": "Income (Form 1040 Lines 1a–9)",
+        "def_es": "Es todo el dinero que recibiste durante el año fiscal que debe reportarse al IRS: salarios de empleo (**W-2**), trabajo por cuenta propia (**1099-NEC / 1099-K**), intereses y dividendos (**1099-INT / 1099-DIV**), retiros/pensiones (**1099-R / SSA-1099**), venta de acciones/cripto (**1099-B**) o desempleo (**1099-G**).",
+        "def_en": "All money earned or received during the tax year that must be reported to the IRS: job wages (**W-2**), self-employment (**1099-NEC / 1099-K**), interest & dividends (**1099-INT / 1099-DIV**), retirement (**1099-R / SSA-1099**), stock/crypto sales (**1099-B**), or unemployment (**1099-G**).",
+        "where_es": "Se capturan en la pestaña **Ingresos y Formularios** (y cualquier ingreso adicional en **Schedule 1**). Su suma aparece arriba como **Ingreso Total (L.9)**.",
+        "where_en": "Entered in the **Income & Forms** tab (plus additional income in **Schedule 1**). The sum updates live in the top bar as **Total Income (L.9)**.",
+        "action": {"tab": "income", "label_es": "Ir a Ingresos y Formularios", "label_en": "Open Income & Forms"},
+        "followups_es": ["¿Cuáles documentos necesito?", "¿Qué es la W-2?", "¿Qué es el AGI?"],
+        "followups_en": ["Which documents do I need?", "What is Form W-2?", "What is AGI?"],
+    },
+    {
+        "id": "deducciones_concept",
+        "aliases": ["deduccion", "deducciones", "deduction", "deductions", "deduccion estandar", "deduccion detallada", "deducciones detalladas", "standard deduction", "itemized deductions"],
+        "term_es": "Deducciones (Estándar, Detalladas Schedule A y Schedule 1-A)",
+        "term_en": "Tax Deductions (Standard, Itemized Schedule A & Schedule 1-A)",
+        "def_es": "Las **deducciones** restan dinero de tu **Ingreso Bruto Ajustado (AGI)** para reducir el ingreso sobre el cual pagas impuestos. Puedes usar la **Deducción Estándar** (monto fijo automático según tu estado civil) o **Deducciones Detalladas (Schedule A)** (intereses hipotecarios, SALT, médicos, caridad) — TaxPrep elige automáticamente la que más te convenga. Además en 2026+ existe el **Schedule 1-A** (propinas, horas extra, interés de auto nuevo y Seniors 65+).",
+        "def_en": "**Deductions** subtract from your **Adjusted Gross Income (AGI)** to lower your taxable income. You take either the **Standard Deduction** (automatic flat amount by filing status) or **Itemized Deductions (Schedule A)** (mortgage interest, SALT, medical, charity)—TaxPrep automatically picks whichever saves you more. Starting in 2026, **Schedule 1-A** adds extra deductions for tips, overtime, new auto loan interest, and Seniors 65+.",
+        "where_es": "Se configuran en **Deducciones, Créditos y Pagos** y en **Schedule 1 y 1-A**. En el banner superior la app te avisa automáticamente si conviene Estándar o Schedule A.",
+        "where_en": "Configured in **Deductions, Credits & Pay** and **Schedule 1 & 1-A**. The top banner automatically tells you whether Standard or Schedule A saves more.",
+        "action": {"tab": "deductions", "label_es": "Ir a Deducciones, Créditos y Pagos", "label_en": "Open Deductions, Credits & Pay"},
+        "followups_es": ["¿Cuál es la Deducción Estándar y el límite SALT en 2026?", "¿Qué es un crédito fiscal?", "Compara mi Deducción Estándar vs. Schedule A"],
+        "followups_en": ["What are the 2026 Standard Deduction and SALT caps?", "What is a tax credit?", "Compare my Standard vs. Schedule A deduction"],
+    },
+    {
+        "id": "credito_fiscal",
+        "aliases": ["credito", "creditos", "credito fiscal", "creditos fiscales", "tax credit", "tax credits", "ctc", "eic", "eitc", "odc"],
+        "term_es": "Crédito Fiscal (Tax Credit — Reduce tu Impuesto Dólar por Dólar)",
+        "term_en": "Tax Credit (Dollar-for-Dollar Tax Reduction)",
+        "def_es": "A diferencia de una deducción (que baja tu ingreso tributable), un **crédito fiscal** descuenta **dólar por dólar directamente de tu impuesto a pagar**. Ejemplos clave: **Crédito por Hijos (CTC)**, **Crédito por Otros Dependientes (ODC)**, **Crédito por Ingreso del Trabajo (EIC)** y **Crédito de Prima de Salud (Form 8962)**.",
+        "def_en": "Unlike a deduction (which lowers taxable income), a **tax credit** reduces your actual tax bill **dollar for dollar**. Key examples include the **Child Tax Credit (CTC)**, **Other Dependent Credit (ODC)**, **Earned Income Credit (EIC)**, and **Premium Tax Credit (Form 8962)**.",
+        "where_es": "Los créditos por hijos/dependientes se calculan automáticamente al ingresar tus dependientes en **Datos Personales**, y otros créditos se añaden en **Deducciones, Créditos y Pagos**.",
+        "where_en": "Child/dependent credits calculate automatically from **Personal & Dependents**, while additional credits are entered in **Deductions, Credits & Pay**.",
+        "action": {"tab": "deductions", "label_es": "Ir a Deducciones, Créditos y Pagos", "label_en": "Open Deductions, Credits & Pay"},
+        "followups_es": ["¿Qué es un crédito reembolsable vs. no reembolsable?", "¿Qué son deducciones?", "¿Quién califica como dependiente?"],
+        "followups_en": ["What is a refundable vs. nonrefundable credit?", "What are deductions?", "Who qualifies as a dependent?"],
+    },
+    {
+        "id": "pagos_retenciones",
+        "aliases": ["pago", "pagos", "pagos y creditos", "payments", "tax payments", "pagos estimados", "estimated payments", "adelantos"],
+        "term_es": "Pagos y Retenciones (Form 1040 Líneas 25–33)",
+        "term_en": "Payments & Withholding (Form 1040 Lines 25–33)",
+        "def_es": "Son las cantidades de impuesto federal que **ya adelantaste al IRS durante el año**: retenciones de tus cheques (**W-2 Casilla 2**), retenciones en formularios **1099**, **pagos estimados trimestrales (1040-ES)** que enviaste por tu cuenta, sobrepago del año anterior y créditos reembolsables.",
+        "def_en": "Federal tax amounts you **already paid toward the year**: paycheck withholding (**W-2 Box 2**), withholding on **1099** forms, **quarterly estimated payments (1040-ES)**, prior-year overpayments applied, and refundable credits.",
+        "where_es": "Las retenciones se toman automáticamente de tus W-2/1099 en **Ingresos**; los pagos estimados hechos durante el año se ingresan en **Deducciones, Créditos y Pagos**.",
+        "where_en": "Withholding flows automatically from your W-2/1099 entries in **Income**; quarterly estimated payments already sent are entered in **Deductions, Credits & Pay**.",
+        "action": {"tab": "deductions", "label_es": "Ir a Deducciones, Créditos y Pagos", "label_en": "Open Deductions, Credits & Pay"},
+        "followups_es": ["¿Qué es un reembolso?", "¿Qué es saldo a pagar?", "¿Qué es la retención federal?"],
+        "followups_en": ["What is a tax refund?", "What is balance due?", "What is federal withholding?"],
+    },
+    {
+        "id": "reembolso_def",
+        "aliases": ["reembolso", "reembolso estimado", "devolucion", "refund", "tax refund", "overpayment", "sobrepago"],
+        "term_es": "Reembolso (Tax Refund — Form 1040 Línea 34 / 35a)",
+        "term_en": "Tax Refund (Form 1040 Line 34 / 35a)",
+        "def_es": "Ocurre cuando tus **Pagos y Créditos Reembolsables (Línea 33)** son **mayores** que tu **Impuesto Total (Línea 24)**. El IRS te devuelve esa diferencia por **Depósito Directo** a tu cuenta bancaria (más rápido) o mediante cheque.",
+        "def_en": "Occurs when your **Total Payments & Refundable Credits (Line 33)** exceed your **Total Tax (Line 24)**. The IRS sends back the difference via **Direct Deposit** to your bank account (fastest) or by check.",
+        "where_es": "Se muestra en verde arriba a la derecha como **Reembolso Estimado**; puedes configurar tu ruta y cuenta bancaria en **Deducciones, Créditos y Pagos → Depósito Directo**.",
+        "where_en": "Shown in green at the top right as **Estimated Refund**; enter your bank routing/account under **Deductions, Credits & Pay → Direct Deposit**.",
+        "action": {"tab": "deductions", "label_es": "Configurar Depósito Directo", "label_en": "Set Up Direct Deposit"},
+        "followups_es": ["Explica mi reembolso o saldo en este perfil", "¿Qué es el número de ruta bancaria?", "¿Qué es saldo a pagar?"],
+        "followups_en": ["Explain my refund or balance due in this profile", "What is a bank routing number?", "What is balance due?"],
+    },
+    {
+        "id": "saldo_a_pagar_def",
+        "aliases": ["saldo a pagar", "saldo pendiente", "balance due", "amount you owe", "deuda al irs", "monto a pagar"],
+        "term_es": "Saldo a Pagar (Amount You Owe — Form 1040 Línea 37)",
+        "term_en": "Amount You Owe / Balance Due (Form 1040 Line 37)",
+        "def_es": "Ocurre cuando tu **Impuesto Total (Línea 24)** es **mayor** que tus **Pagos y Créditos (Línea 33)**. Debes pagar la diferencia al IRS antes del **15 de abril** (por IRS Direct Pay, EFTPS o cheque) o solicitar un plan de pagos (**Form 9465 / Online OPA**).",
+        "def_en": "Occurs when your **Total Tax (Line 24)** is **greater** than your **Payments & Credits (Line 33)**. Pay the balance by **April 15** (via IRS Direct Pay, EFTPS, or check) or request an installment plan (**Form 9465 / Online OPA**).",
+        "where_es": "Aparece en rojo arriba a la derecha con un enlace rápido a **Opciones del IRS**, y puedes preparar un plan mensual en **Herramientas → Planificador W-4, 1040-ES y Prórrogas**.",
+        "where_en": "Appears in red at the top right with an **IRS Options** guide, and you can prepare a monthly payment plan under **Tools → W-4, 1040-ES & Extensions**.",
+        "action": {"tool": "planner", "label_es": "Abrir Planificador (4868 / 9465)", "label_en": "Open Planner (4868 / 9465)"},
+        "followups_es": ["Explica prórroga Form 4868 y plan de pagos Form 9465", "Explica mi reembolso o saldo en este perfil"],
+        "followups_en": ["Explain Form 4868 extension & Form 9465 payment plan", "Explain my refund or balance due in this profile"],
+    },
+    {
+        "id": "formulario_fiscal",
+        "aliases": ["formulario", "formularios", "forma", "formas", "forma fiscal", "formulario fiscal", "tax form", "tax forms", "irs form", "irs forms"],
+        "term_es": "Formulario Fiscal del IRS (Tax Form)",
+        "term_en": "IRS Tax Form",
+        "def_es": "Un **formulario fiscal** es un documento oficial numerado del IRS. Se dividen en dos tipos: **(1) Informativos que tú recibes** de empleadores, bancos o aseguradoras (`W-2`, `1099-INT/DIV/NEC/R/B`, `1098`, `1095-A`) y **(2) Formularios que tú presentas** al IRS (`Form 1040` y sus anexos `Schedules` + `Form 8962`, `8949`, `4868`, `9465`).",
+        "def_en": "An official numbered IRS document, falling into two groups: **(1) Information statements you receive** from employers, banks, or insurers (`W-2`, `1099-INT/DIV/NEC/R/B`, `1098`, `1095-A`) and **(2) Filing forms you submit** to the IRS (`Form 1040` and its `Schedules` + `Form 8962`, `8949`, `4868`, `9465`).",
+        "where_es": "Los formularios que recibes se adjuntan en **Documentos (Bóveda)** y se registran en **Ingresos y Formularios**; los formularios oficiales llenos para el IRS se generan en **PDFs Oficiales del IRS**.",
+        "where_en": "Forms you receive are attached in **Documents (Vault)** and entered in **Income & Forms**; official filled IRS forms are generated under **Official IRS PDFs**.",
+        "action": {"tab": "export", "label_es": "Ir a PDFs Oficiales del IRS", "label_en": "Open Official IRS PDFs"},
+        "followups_es": ["¿Cuáles documentos necesito?", "¿Qué es un Schedule?", "¿Qué es el Form 1040?"],
+        "followups_en": ["Which documents do I need?", "What is a Schedule?", "What is Form 1040?"],
+    },
+    {
+        "id": "dependiente_def",
+        "aliases": ["dependiente", "dependientes", "dependent", "dependents", "hijo calificado", "pariente calificado", "qualifying child", "qualifying relative"],
+        "term_es": "Dependiente (Hijo Calificado o Pariente Calificado)",
+        "term_en": "Dependent (Qualifying Child or Qualifying Relative)",
+        "def_es": "Es una persona (generalmente un hijo menor de 19 años, estudiante hasta 24 años, persona con discapacidad o familiar que depende económicamente de ti) a quien sostienes y puedes incluir en tu **Form 1040** para acceder a créditos como **CTC ($2,200)**, **ODC ($500)**, **EIC** o estado **Cabeza de Familia (HOH)**.",
+        "def_en": "A person (typically a child under 19, full-time student under 24, permanently disabled person, or financially supported relative) whom you can claim on **Form 1040** for credits such as **CTC ($2,200)**, **ODC ($500)**, **EIC**, or **Head of Household (HOH)** status.",
+        "where_es": "Se agregan en **Datos Personales y Dependientes → Dependientes** (con nombre, apellidos, SSN/ITIN, relación, fecha de nacimiento y meses vividos en EE. UU.).",
+        "where_en": "Added under **Personal & Dependents → Dependents** (name, SSN/ITIN, relationship, date of birth, and months lived in the U.S.).",
+        "action": {"tab": "personal", "label_es": "Ir a Datos Personales y Dependientes", "label_en": "Open Personal & Dependents"},
+        "followups_es": ["¿Quién califica como dependiente?", "¿Qué es un crédito fiscal?", "¿Y si agrego 1 hijo?"],
+        "followups_en": ["Who qualifies as a dependent?", "What is a tax credit?", "What if I add 1 child?"],
+    },
+    {
+        "id": "estado_civil_def",
+        "aliases": ["estado civil", "filing status", "status civil", "soltero", "casado en conjunto", "casado por separado", "cabeza de familia", "mfj", "mfs", "hoh", "qss"],
+        "term_es": "Estado Civil Fiscal (Filing Status — Form 1040)",
+        "term_en": "Filing Status (Form 1040)",
+        "def_es": "Define tu categoría ante el IRS según tu situación familiar al **31 de diciembre** y determina tu Deducción Estándar y tramos de impuestos. Las 5 opciones son: **Soltero (Single)**, **Casados en Conjunto (MFJ)**, **Casados por Separado (MFS)**, **Cabeza de Familia (HOH)** y **Cónyuge Sobreviviente Calificado (QSS)**.",
+        "def_en": "Determines your IRS category based on your marital/household status on **December 31**, setting your Standard Deduction and tax brackets. The 5 options are **Single**, **Married Filing Jointly (MFJ)**, **Married Filing Separately (MFS)**, **Head of Household (HOH)**, and **Qualifying Surviving Spouse (QSS)**.",
+        "where_es": "Se selecciona en el panel izquierdo bajo **Estado Civil (Form 1040)** o al crear un perfil nuevo.",
+        "where_en": "Selected in the left sidebar under **Filing Status (Form 1040)** or when creating a new profile.",
+        "action": {"tab": "personal", "label_es": "Ir a Datos Personales", "label_en": "Open Personal Info"},
+        "followups_es": ["¿Cuáles son los 5 estados civiles federales?", "¿Qué pasa si cambio a Casado en Conjunto (MFJ)?"],
+        "followups_en": ["Explain the 5 federal filing statuses", "What if I switch to Married Filing Jointly (MFJ)?"],
+    },
+    {
+        "id": "datos_personales_def",
+        "aliases": ["datos personales", "informacion personal", "personal info", "personal information", "datos personales y dependientes", "personal and dependents"],
+        "term_es": "Datos Personales y Dependientes",
+        "term_en": "Personal Information & Dependents",
+        "def_es": "Son los datos de identificación que exige la parte superior del **Form 1040**: nombre completo (incluyendo segundo apellido si aplica), **SSN o ITIN**, fecha de nacimiento, ocupación, dirección postal en EE. UU. o PR, datos del cónyuge (si declaras casado) y tus **dependientes**.",
+        "def_en": "The identity details required at the top of **Form 1040**: full legal name (including second last name if applicable), **SSN or ITIN**, date of birth, occupation, U.S./PR mailing address, spouse details (if married), and your **dependents**.",
+        "where_es": "Se llenan en el paso 1 del menú izquierdo (**Datos Personales y Dependientes**). Todos los campos se cifran en disco con **AES-256-GCM** y los SSN permanecen ocultos tipo contraseña.",
+        "where_en": "Completed in step 1 of the left sidebar (**Personal & Dependents**). All fields are encrypted on disk with **AES-256-GCM** and SSNs stay password-masked.",
+        "action": {"tab": "personal", "label_es": "Ir a Datos Personales y Dependientes", "label_en": "Open Personal & Dependents"},
+        "followups_es": ["¿Qué es el SSN o ITIN?", "¿Qué es un dependiente?", "¿Qué es el cifrado AES-256?"],
+        "followups_en": ["What is an SSN or ITIN?", "What is a dependent?", "What is AES-256 encryption?"],
+    },
+    {
+        "id": "contribuyente_conyuge",
+        "aliases": ["contribuyente", "conyuge", "esposo", "esposa", "taxpayer", "spouse"],
+        "term_es": "Contribuyente y Cónyuge (Taxpayer & Spouse)",
+        "term_en": "Taxpayer & Spouse",
+        "def_es": "El **Contribuyente** (*Taxpayer*) es la persona principal a nombre de quien se presenta el Form 1040. El **Cónyuge** (*Spouse*) es su esposo o esposa legal cuando el estado civil es **Casados en Conjunto (MFJ)** o **Casados por Separado (MFS)**.",
+        "def_en": "The **Taxpayer** is the primary person filing Form 1040. The **Spouse** is their legal husband or wife when filing **Married Filing Jointly (MFJ)** or **Married Filing Separately (MFS)**.",
+        "where_es": "Los datos de ambos se completan en **Datos Personales y Dependientes** (el bloque del Cónyuge y su firma solo aparecen cuando eliges estado civil casado).",
+        "where_en": "Entered under **Personal & Dependents** (spouse fields appear when married, and the spouse signature pad appears only for MFJ).",
+        "action": {"tab": "personal", "label_es": "Ir a Datos Personales", "label_en": "Open Personal Info"},
+        "followups_es": ["¿Qué es un titular?", "¿Qué significa estado civil?", "¿Qué son los datos personales?"],
+        "followups_en": ["What is Owner (Taxpayer/Spouse)?", "What is Filing Status?", "What is Personal Information?"],
+    },
+    {
+        "id": "exencion_responsabilidad",
+        "aliases": ["exencion de responsabilidad", "exencion", "waiver", "liability waiver", "carta de exencion", "exencion pdf", "relevo de responsabilidad"],
+        "term_es": "Exención de Responsabilidad (Liability Waiver Bilingüe)",
+        "term_en": "Unpaid Assistance & Liability Waiver (Bilingual PDF)",
+        "def_es": "Es un documento legal informativo **bilingüe (Inglés pág. 1 + Español pág. 2)** para firmar cuando ayudas gratuitamente a un familiar o amigo a usar el software con su Form 1040. Deja constancia por escrito de que la ayuda técnica fue **sin cobro (no CPA)** y que el contribuyente asume el 100 % de la revisión y verificación antes de radicar al IRS.",
+        "def_en": "A ready-to-sign **bilingual agreement (English p. 1 + Spanish p. 2)** used when giving free technical software help to a family member or friend with Form 1040. It documents that help was **unpaid (non-CPA)** and that the taxpayer remains 100% responsible for reviewing and verifying everything before IRS filing.",
+        "how_es": "Ve a **PDFs Oficiales del IRS → Exención de Responsabilidad**, pulsa **Ver** para revisarla en pantalla o **Generar Exención PDF** para agregar tu nombre opcional como asistente gratuito y guardarla.",
+        "how_en": "Go to **Official IRS PDFs → Unpaid Assistance & Liability Waiver**, click **View** to preview it in RAM, or **Generate Waiver PDF** to add your optional unpaid assistant name and save it.",
+        "where_es": "Está disponible en la pantalla **PDFs Oficiales del IRS** justo debajo de los enlaces oficiales del IRS.",
+        "where_en": "Located on the **Official IRS PDFs** screen right below the official IRS links.",
+        "action": {"tab": "export", "label_es": "Ir a PDFs Oficiales del IRS", "label_en": "Open Official IRS PDFs"},
+        "followups_es": ["¿Qué significa asistencia gratuita?", "¿Qué es un CPA o PTIN?", "¿Qué significa bilingüe?"],
+        "followups_en": ["What does unpaid assistance mean?", "What is a CPA or PTIN?", "What does bilingual mean?"],
+    },
+    {
+        "id": "asistencia_gratuita",
+        "aliases": ["asistencia gratuita", "ayuda gratuita", "unpaid assistance", "free technical help", "ayuda sin cobro", "no cpa"],
+        "term_es": "Asistencia Técnica Gratuita (Sin Honorarios / No CPA)",
+        "term_en": "Unpaid Technical Assistance (Non-CPA)",
+        "def_es": "Significa ayudar a otra persona a organizar o digitar datos en TaxPrep **sin cobrar dinero ni compensación** y sin actuar como preparador profesional. Por ley federal del IRS, **nadie puede cobrar por preparar un Form 1040 sin un PTIN activo del IRS**.",
+        "def_en": "Helping someone else enter or organize data in TaxPrep **for zero fee or compensation** without acting as a paid tax preparer. Under IRS federal rules, **no one may charge for preparing Form 1040 without an active IRS PTIN**.",
+        "where_es": "Si ayudas gratis a un familiar o amigo, puedes imprimir la **Exención de Responsabilidad Bilingüe** desde **PDFs Oficiales del IRS** para respaldo mutuo.",
+        "where_en": "When helping family or friends for free, you can generate the **Bilingual Liability Waiver** under **Official IRS PDFs** for mutual clarity.",
+        "action": {"tab": "export", "label_es": "Ver Exención en PDFs Oficiales", "label_en": "View Waiver under Official PDFs"},
+        "followups_es": ["¿Qué significa exención de responsabilidad?", "¿Qué es un CPA o PTIN?", "¿Debo firmar la 1040 en la app?"],
+        "followups_en": ["What is the Liability Waiver?", "What is a CPA or PTIN?", "Should I sign Form 1040 inside the app?"],
+    },
+    {
+        "id": "cpa_ptin",
+        "aliases": ["cpa", "ptin", "preparador pagado", "paid preparer", "contador publico autorizado", "certified public accountant"],
+        "term_es": "CPA y PTIN (Profesional Licenciado / Preparador del IRS)",
+        "term_en": "CPA & PTIN (Licensed Professional / IRS Preparer ID)",
+        "def_es": "Un **CPA** (*Certified Public Accountant*) es un Contador Público Autorizado licenciado para asesorar y representar contribuyentes. El **PTIN** (*Preparer Tax Identification Number*) es el registro obligatorio del IRS para cualquier persona que **cobre** por preparar declaraciones federales.",
+        "def_en": "A **CPA** (*Certified Public Accountant*) is a licensed accounting professional authorized to advise and represent taxpayers. A **PTIN** (*Preparer Tax Identification Number*) is the IRS registration required for anyone who **charges a fee** to prepare federal tax returns.",
+        "where_es": "TaxPrep Local es para uso propio o asistencia gratuita; siempre recomienda corroborar casos complejos con un CPA licenciado antes de enviar al IRS.",
+        "where_en": "TaxPrep Local is designed for self-preparation or free assistance and recommends verifying complex situations with a licensed CPA before filing.",
+        "action": {"tab": "export", "label_es": "Ir a PDFs Oficiales del IRS", "label_en": "Open Official IRS PDFs"},
+        "followups_es": ["¿Qué significa asistencia gratuita?", "¿Qué significa exención de responsabilidad?"],
+        "followups_en": ["What does unpaid assistance mean?", "What is the Liability Waiver?"],
+    },
+    {
+        "id": "irs_free_file",
+        "aliases": ["free file", "irs free file", "e-file", "efile", "e-file gratis", "radicar gratis", "fillable forms", "free file fillable forms"],
+        "term_es": "IRS Free File (Radicación Electrónica Gratuita en IRS.gov)",
+        "term_en": "IRS Free File (Free Federal E-Filing at IRS.gov)",
+        "def_es": "Es el portal oficial y gratuito de **IRS.gov/freefile** para enviar tu Form 1040 electrónicamente ($0 federal). Ofrece software guiado gratis si tu AGI está bajo el umbral del IRS, o **Free File Fillable Forms** (100 % gratis a **cualquier nivel de ingreso**).",
+        "def_en": "The official free portal at **IRS.gov/freefile** to e-file your federal Form 1040 for $0. It offers Guided Tax Software if your AGI is below the IRS threshold, or **Free File Fillable Forms** (100% free at **any income level**).",
+        "where_es": "TaxPrep no envía datos por internet (es 100 % offline), pero incluye botones directos a `irs.gov/freefile` y botones de copiar línea por línea en **Resumen 1040** y **PDFs Oficiales del IRS**.",
+        "where_en": "TaxPrep never transmits online (100% offline), but provides direct links to `irs.gov/freefile` plus one-click line copy buttons in **1040 Line Summary** and **Official IRS PDFs**.",
+        "action": {"tab": "export", "label_es": "Abrir Enlaces IRS Free File", "label_en": "Open IRS Free File Links"},
+        "followups_es": ["¿Qué es el Resumen Línea por Línea 1040?", "¿Debo firmar la 1040 en la app?"],
+        "followups_en": ["What is the 1040 Line-by-Line Summary?", "Should I sign Form 1040 in the app?"],
+    },
+
+    # --- App Vocabulary, Privacy, PDFs & Built-In Tools ---
+    {
+        "id": "pdf_siglas",
+        "aliases": ["pdf", "siglas pdf", "letras pdf", "tres letras pdf", "archivo pdf", "formato pdf", "portable document format", "pdfs"],
+        "term_es": "PDF (Portable Document Format — Formato de Documento Portátil)",
+        "term_en": "PDF (Portable Document Format)",
+        "def_es": "**PDF** significa ***Portable Document Format*** (*Formato de Documento Portátil*). Es el estándar universal de documentos que conserva exactamente el mismo diseño, casillas y texto en cualquier computadora o impresora — por eso el IRS publica todos sus formularios oficiales (`Form 1040`, `W-2`, `1099`) en PDF.",
+        "def_en": "**PDF** stands for ***Portable Document Format***. It is the universal document format that preserves exact layout, boxes, and text across any computer or printer—which is why the IRS publishes all official tax forms (`Form 1040`, `W-2`, `1099`) as PDFs.",
+        "where_es": "En TaxPrep adjuntas tus PDFs recibidos en **Documentos (Bóveda)** y generas tus formularios oficiales llenos en **PDFs Oficiales del IRS**.",
+        "where_en": "In TaxPrep you attach received PDFs in **Documents (Vault)** and generate filled official forms in **Official IRS PDFs**.",
+        "action": {"tab": "vault", "label_es": "Ir a Bóveda de Documentos", "label_en": "Open Document Vault"},
+        "followups_es": ["¿Qué es el Visor PDF y cómo se usa?", "¿Qué es la Bóveda de Documentos?", "¿Cuáles documentos necesito?"],
+        "followups_en": ["What is the PDF Viewer and how do I use it?", "What is the Document Vault?", "Which documents do I need?"],
+    },
+    {
+        "id": "visor_pdf",
+        "aliases": ["visor pdf", "visor de pdf", "visor lado a lado", "pdf viewer", "side by side pdf", "ver pdf", "copiar texto del pdf", "sombrear pdf"],
+        "term_es": "Visor PDF Integrado (Lado a Lado / Flotante) y Cómo Se Usa",
+        "term_en": "Built-In PDF Viewer (Side-by-Side / Floating) & How to Use It",
+        "def_es": "Es el lector de PDF integrado dentro de TaxPrep que te permite ver tus W-2, 1098, 1099 o 1095-A **lado a lado junto a las casillas del formulario**, sin salir de la aplicación ni abrir programas externos.",
+        "def_en": "TaxPrep's built-in offline PDF reader that lets you view your W-2, 1098, 1099, or 1095-A **side by side next to your form fields** without leaving the app or opening external software.",
+        "how_es": "1) Pulsa **Ver PDF** en cualquier tarjeta de la Bóveda (o el botón **Ver** en cualquier formulario). 2) **Arrastra un recuadro azul** sobre cualquier nombre o monto para copiarlo exacto sin invadir casillas vecinas (`Ctrl+C` o clic en Copiar). 3) Para mover la hoja, pulsa **✋ Mover** o mantén/toca la **barra espaciadora**.",
+        "how_en": "1) Click **View PDF** on any Vault card (or **View** on any IRS form). 2) **Drag a blue selection box** over any name or number to copy it cleanly without bleeding into neighboring boxes (`Ctrl+C` or click Copy). 3) Click **✋ Move** or hold/tap **Spacebar** to pan the page.",
+        "where_es": "Se abre desde **Documentos (Bóveda)**, desde los botones **Ver PDF** de cada sección de ingresos o con el botón **Ver** en **PDFs Oficiales del IRS**.",
+        "where_en": "Opens from **Documents (Vault)**, from **View PDF** buttons on income cards, or from **View** buttons under **Official IRS PDFs**.",
+        "action": {"tab": "vault", "label_es": "Ir a Documentos (Bóveda)", "label_en": "Open Documents (Vault)"},
+        "followups_es": ["¿Qué es la Bóveda de Documentos?", "¿Qué significan las letras PDF?", "¿Qué es el cifrado AES-256?"],
+        "followups_en": ["What is the Document Vault?", "What does PDF stand for?", "What is AES-256 encryption?"],
+    },
+    {
+        "id": "boveda_documentos",
+        "aliases": ["boveda", "boveda de documentos", "documentos boveda", "vault", "document vault", "carpeta boveda"],
+        "term_es": "Bóveda de Documentos (Document Vault) y Cómo Se Usa",
+        "term_en": "Document Vault & How to Use It",
+        "def_es": "Es el archivo digital privado y cifrado (AES-256-GCM) dentro de tu computadora donde guardas los PDFs de cada perfil (W-2, 1099, 1098, 1095-A, notas y tus borradores del Form 1040). Cada perfil tiene su propia Bóveda aislada.",
+        "def_en": "Your private, AES-256-GCM encrypted local archive inside TaxPrep where each profile's PDFs (W-2, 1099, 1098, 1095-A, notes, and Form 1040 drafts) are stored securely on your PC. Every taxpayer profile has its own isolated Vault.",
+        "how_es": "1) Entra a **Documentos** (segundo paso del menú izquierdo, justo antes de Ingresos). 2) Pulsa **`+ Adjuntar PDF`** y elige uno o varios archivos a la vez: las 20 formas compatibles se autodetectan automáticamente. 3) Desde cada tarjeta puedes pulsar **Ver PDF** (lado a lado), **Guardar en PC** o el ícono de papelera para quitarlo.",
+        "how_en": "1) Open **Documents** (step 2 in the left sidebar, right before Income). 2) Click **`+ Attach PDF`** and pick one or multiple files at once—all 20 supported IRS forms auto-detect automatically. 3) From each card, click **View PDF** (side-by-side), **Save to PC**, or the trash icon to remove it.",
+        "where_es": "Está en la segunda pestaña del menú izquierdo (**Documentos**) e incluye también un acceso directo a la **Carpeta de PDFs Exportados**.",
+        "where_en": "Located in the second sidebar tab (**Documents**) and includes a direct shortcut to your **Exported PDFs Folder**.",
+        "action": {"tab": "vault", "label_es": "Abrir Bóveda de Documentos", "label_en": "Open Document Vault"},
+        "followups_es": ["¿Cuáles documentos necesito?", "¿Qué es el Visor PDF y cómo se usa?", "¿Qué es el cifrado AES-256?"],
+        "followups_en": ["Which documents do I need?", "What is the PDF Viewer and how do I use it?", "What is AES-256 encryption?"],
+    },
+    {
+        "id": "cuales_documentos",
+        "aliases": ["documentos", "cuales documentos", "que documentos", "documentos necesito", "documentos compatibles", "documentos para declarar", "which documents", "what documents", "documents needed", "supported documents"],
+        "term_es": "¿Cuáles Documentos Necesitas? (20 Formas Compatibles)",
+        "term_en": "Which Documents Do You Need? (20 Supported Forms)",
+        "def_es": "Depende de tu situación durante el año. Los principales documentos que debes reunir antes de llenar tu Form 1040 son: **W-2** (empleos), **1099-INT / 1099-DIV** (intereses/dividendos bancarios), **1099-NEC / 1099-K / 1099-MISC** (trabajo independiente), **1099-B / 1099-DA** (acciones/cripto), **1099-R / SSA-1099** (retiro/Seguro Social), **1099-G / 1099-SA** (desempleo/HSA), **1098 / 1098-VLI / 1098-E / 1098-T** (hipoteca, préstamo de auto, estudios), **1095-A** (seguro médico del Mercado) y tu **número de ruta y cuenta bancaria** si quieres depósito directo.",
+        "def_en": "It depends on your year's activity. The main documents to gather before filling Form 1040 are: **W-2** (jobs), **1099-INT / 1099-DIV** (bank interest/dividends), **1099-NEC / 1099-K / 1099-MISC** (self-employment), **1099-B / 1099-DA** (stocks/crypto), **1099-R / SSA-1099** (retirement/Social Security), **1099-G / 1099-SA** (unemployment/HSA), **1098 / 1098-VLI / 1098-E / 1098-T** (mortgage, auto loan, tuition), **1095-A** (Marketplace health insurance), plus your **bank routing & account numbers** for direct deposit.",
+        "where_es": "Adjúntalos todos de una vez en **Documentos → `+ Adjuntar PDF`**; TaxPrep detecta automáticamente las 20 formas compatibles.",
+        "where_en": "Attach them all at once under **Documents → `+ Attach PDF`**; TaxPrep auto-detects all 20 supported forms.",
+        "action": {"tab": "vault", "label_es": "Ir a Documentos (Bóveda)", "label_en": "Open Documents (Vault)"},
+        "followups_es": ["¿Qué es la Bóveda de Documentos?", "¿Qué es la W-2?", "¿Qué es la 1095-A?"],
+        "followups_en": ["What is the Document Vault?", "What is Form W-2?", "What is Form 1095-A?"],
+    },
+    {
+        "id": "perfil_def",
+        "aliases": ["perfil", "perfiles", "perfil de declaracion", "nuevo perfil", "profile", "profiles", "return profile", "tax profile"],
+        "term_es": "Perfil de Declaración (Return Profile)",
+        "term_en": "Tax Return Profile",
+        "def_es": "Un **Perfil** es un expediente separado y completamente aislado para una declaración específica (por ejemplo, *'Juan 2026'*, *'María 2026'* o una prueba *'Planificación 2027'*). Cada perfil guarda aparte sus datos personales, documentos de Bóveda, notas, sumadora, TextoDocx y cálculos fiscales.",
+        "def_en": "A **Profile** is a completely isolated workspace for one specific tax return (e.g., *'Alex 2026'*, *'Maria 2026'*, or *'2027 Planning'*). Each profile keeps its own personal info, Vault PDFs, notes, adder items, TextoDocx documents, and tax calculations separate.",
+        "how_es": "Arriba en la barra izquierda pulsa **`+ Nuevo perfil`** para crear uno (eligiendo nombre, año fiscal y estado civil), usa el menú desplegable para cambiar entre perfiles o **`Eliminar`** para borrarlo por completo de tu PC.",
+        "how_en": "At the top-left sidebar click **`+ New Profile`** to create one (name, tax year, and filing status), use the dropdown to switch profiles, or **`Delete`** to permanently wipe it from your PC.",
+        "where_es": "Se administra siempre desde la parte superior izquierda de la barra lateral (**Perfil de Declaración**).",
+        "where_en": "Managed anytime from the top-left section of the sidebar (**Return Profile**).",
+        "action": {"tab": "personal", "label_es": "Ver Datos del Perfil", "label_en": "View Profile Details"},
+        "followups_es": ["¿Qué es el cifrado AES-256?", "¿Cómo hago un respaldo portátil .zip?", "¿Cómo uso la aplicación?"],
+        "followups_en": ["What is AES-256 encryption?", "How do I create a portable .zip backup?", "How do I use this app?"],
+    },
+    {
+        "id": "asistente_ia_def",
+        "aliases": ["asistente ia", "asistente de ia", "taxprep ia", "taxprep ai", "ia", "inteligencia artificial", "ai assistant", "asistente"],
+        "term_es": "TaxPrep IA (Asistente de Inteligencia Artificial Local 100 % Offline)",
+        "term_en": "TaxPrep AI (100% Offline Local AI Assistant)",
+        "def_es": "Soy el **asistente fiscal local integrado** dentro de TaxPrep Local. Funciono **100 % offline en tu computadora** (sin internet, sin nube y sin enviar tus datos a terceros) usando una base oficial de reglas federales del IRS, un diccionario fiscal bilingüe, diagnóstico en vivo en memoria RAM (sin mostrar SSN) y un simulador *'¿Qué pasa si...?'*.",
+        "def_en": "I am TaxPrep Local's **built-in local tax assistant**, running **100% offline on your computer** (zero internet, zero cloud, zero data sharing) using official federal IRS rules, a bilingual tax glossary, live RAM return diagnostics (never showing SSNs), and a *'What if...?'* simulator.",
+        "how_es": "Puedes preguntarme: 1) Definiciones (*'¿Qué es SALT?'*, *'¿Qué es el IRS?'*), 2) Tus números reales (*'Explica mi reembolso'*), 3) Simulaciones (*'¿Qué pasa si gano $5,000 más?'*) o 4) Cómo usar cualquier herramienta de la app.",
+        "how_en": "You can ask me: 1) Definitions (*'What is SALT?'*, *'What is the IRS?'*), 2) Your live numbers (*'Explain my refund'*), 3) Simulations (*'What if I earn $5,000 more?'*), or 4) How to use any feature in the app.",
+        "where_es": "Se abre desde el botón **✨ Preguntar al Asistente IA** abajo a la izquierda, desde **Herramientas** o desde **Preguntas Frecuentes (?)**.",
+        "where_en": "Opens from **✨ Ask TaxPrep AI Assistant** at bottom-left, from the **Tools** menu, or from **FAQs (?)**.",
+        "action": {"modal": "guide", "label_es": "Abrir Guía Paso a Paso", "label_en": "Open Step-by-Step Guide"},
+        "followups_es": ["¿Qué te puedo preguntar?", "Explica mi reembolso o saldo en este perfil", "¿Qué pasa si gano $5,000 más?"],
+        "followups_en": ["What can I ask you?", "Explain my refund or balance due in this profile", "What if I earn $5,000 more?"],
+    },
+    {
+        "id": "cifrado_aes256",
+        "aliases": ["cifrado", "cifrado local", "aes-256", "aes 256", "aes-256-gcm", "encriptacion", "encriptado", "dpapi", "encryption", "encrypted", "seguridad", "privacidad"],
+        "term_es": "Cifrado Local (AES-256-GCM + Windows DPAPI)",
+        "term_en": "Local Encryption (AES-256-GCM + Windows DPAPI)",
+        "def_es": "El **cifrado** convierte tus datos fiscales (nombres, SSN, ingresos, notas y todos los PDFs de la Bóveda) en código ilegible antes de guardarlos en el disco de tu computadora usando el estándar bancario **AES-256-GCM**, con una clave maestra protegida exclusivamente por tu sesión de **Windows (DPAPI)**.",
+        "def_en": "**Encryption** scrambles your tax data (names, SSNs, income, notes, and every Vault PDF) into unreadable ciphertext before saving to disk using bank-grade **AES-256-GCM**, with a master key protected strictly by your **Windows user account (DPAPI)**.",
+        "where_es": "Funciona automáticamente sin que tengas que configurar nada. Puedes verificar su estado o activar además una contraseña de acceso en **Ajustes (⚙️)**.",
+        "where_en": "Works automatically with zero setup. You can check encryption status or add an optional login password under **Settings (⚙️)**.",
+        "action": {"modal": "settings", "label_es": "Abrir Ajustes de Seguridad", "label_en": "Open Security Settings"},
+        "followups_es": ["¿Cómo hago un respaldo portátil .zip?", "¿Qué significa 100% local / offline?", "¿Qué es el bloqueo por contraseña?"],
+        "followups_en": ["How do I create a portable .zip backup?", "What does 100% local / offline mean?", "What is the Password Lock?"],
+    },
+    {
+        "id": "bilingue_def",
+        "aliases": ["bilingue", "bilingüe", "bilingual", "idioma", "idiomas", "espanol e ingles", "english and spanish", "cambiar idioma"],
+        "term_es": "Bilingüe (Español / Inglés — EN + ES)",
+        "term_en": "Bilingual (English / Spanish — EN + ES)",
+        "def_es": "Significa que toda la aplicación TaxPrep Local (interfaz, ayudas, TaxPrep IA, corrector de TextoDocx y la **Exención de Responsabilidad PDF** de 2 páginas) funciona en **dos idiomas: Español e Inglés**. Los formularios oficiales del IRS que exportas conservan el idioma oficial requerido por el IRS.",
+        "def_en": "Means the entire TaxPrep Local app (interface, help guides, TaxPrep AI, TextoDocx spellchecker, and the 2-page **Liability Waiver PDF**) works seamlessly in **two languages: English and Spanish**, while exported official IRS PDFs follow official IRS form standards.",
+        "where_es": "Puedes alternar entre **Español** e **Inglés** al instante en **Ajustes (⚙️) → Idioma**.",
+        "where_en": "Switch between **English** and **Spanish** anytime under **Settings (⚙️) → Language**.",
+        "action": {"modal": "settings", "label_es": "Abrir Ajustes (Idioma)", "label_en": "Open Settings (Language)"},
+        "followups_es": ["¿Qué significa exención de responsabilidad?", "¿Cómo uso la aplicación?"],
+        "followups_en": ["What is the Liability Waiver?", "How do I use this app?"],
+    },
+    {
+        "id": "offline_local",
+        "aliases": ["offline", "100% offline", "100% local", "local", "sin internet", "sin conexion", "nube", "cloud"],
+        "term_es": "100 % Local y Offline (Sin Internet ni Nube)",
+        "term_en": "100% Local & Offline (No Internet or Cloud)",
+        "def_es": "Significa que TaxPrep Local **jamás se conecta a internet ni sube tus impuestos a la nube** (`connect-src 'none'`). Todos tus cálculos, PDFs, notas y consultas al Asistente IA ocurren exclusivamente dentro de tu propia computadora.",
+        "def_en": "Means TaxPrep Local **never connects to the internet or uploads your tax data to the cloud** (`connect-src 'none'`). All calculations, PDFs, notes, and AI Assistant queries run strictly inside your own PC.",
+        "where_es": "El único momento en que se abre tu navegador es cuando tú haces clic voluntariamente en un enlace oficial de `irs.gov` o en buscar actualizaciones en Microsoft Store.",
+        "where_en": "Your browser only opens when you intentionally click an official `irs.gov` link or check for updates in the Microsoft Store.",
+        "action": {"modal": "settings", "label_es": "Ver Privacidad en Ajustes", "label_en": "View Privacy in Settings"},
+        "followups_es": ["¿Qué es el cifrado AES-256?", "¿Cómo hago un respaldo portátil .zip?"],
+        "followups_en": ["What is AES-256 encryption?", "How do I create a portable .zip backup?"],
+    },
+    {
+        "id": "respaldo_zip",
+        "aliases": ["respaldo", "respaldo zip", "respaldo portatil", "backup", "backup zip", "exportar respaldo", "restaurar respaldo", "migrar pc"],
+        "term_es": "Respaldo Portátil (.zip)",
+        "term_en": "Portable Backup (.zip)",
+        "def_es": "Es un archivo `.zip` que reúne todos tus perfiles, Bóveda de PDFs, notas y documentos de TextoDocx para guardar una copia de seguridad (en un USB o disco externo) o **mudar tus datos a otra computadora Windows**.",
+        "def_en": "A `.zip` archive packaging all your return profiles, Vault PDFs, notes, and TextoDocx files so you can keep a backup (on a USB or external drive) or **move your data to another Windows PC**.",
+        "how_es": "Abre **Ajustes (⚙️)** → **Exportar Respaldo (.zip)** para crearlo, o **Restaurar Respaldo** en tu nueva PC (al restaurar, TaxPrep vuelve a cifrar todo automáticamente con el DPAPI de esa computadora).",
+        "how_en": "Open **Settings (⚙️)** → **Export Backup (.zip)** to create one, or **Restore Backup** on your new PC (TaxPrep automatically re-encrypts everything with that PC's Windows DPAPI).",
+        "where_es": "Se gestiona desde **Ajustes (⚙️) → Respaldo Portátil**.",
+        "where_en": "Managed under **Settings (⚙️) → Portable Backup**.",
+        "action": {"modal": "settings", "label_es": "Abrir Respaldos en Ajustes", "label_en": "Open Backups in Settings"},
+        "followups_es": ["¿Qué es el cifrado AES-256?", "¿Qué es un perfil?"],
+        "followups_en": ["What is AES-256 encryption?", "What is a Return Profile?"],
+    },
+    {
+        "id": "bloqueo_contrasena",
+        "aliases": ["candado", "contrasena", "contraseña", "bloqueo", "bloqueo de acceso", "password lock", "lock app", "bloquear app"],
+        "term_es": "Bloqueo por Usuario y Contraseña (Candado 🔒)",
+        "term_en": "Local Username & Password Lock (🔒)",
+        "def_es": "Es una capa opcional de privacidad que pide usuario y contraseña (protegida con hash **PBKDF2-HMAC-SHA256**) cada vez que abres TaxPrep o pulsas el ícono de candado 🔒 en la barra superior — ideal si compartes la computadora.",
+        "def_en": "An optional privacy lock requiring a local username and password (protected with **PBKDF2-HMAC-SHA256**) whenever you open TaxPrep or click the 🔒 lock icon in the top bar—ideal for shared computers.",
+        "where_es": "Se activa, cambia o desactiva en **Ajustes (⚙️) → Bloqueo de Acceso Local**.",
+        "where_en": "Enabled, updated, or disabled under **Settings (⚙️) → Local Access Lock**.",
+        "action": {"modal": "settings", "label_es": "Abrir Ajustes de Acceso", "label_en": "Open Access Settings"},
+        "followups_es": ["¿Qué es el cifrado AES-256?", "¿Cómo hago un respaldo portátil .zip?"],
+        "followups_en": ["What is AES-256 encryption?", "How do I create a portable .zip backup?"],
+    },
+    {
+        "id": "lista_pre_exportacion",
+        "aliases": ["lista pre-exportacion", "lista pre exportacion", "lista de verificacion", "pre-export", "pre-export checklist", "readiness checklist", "6/6", "verificacion pre exportacion"],
+        "term_es": "Lista de Verificación Pre-Exportación (6 Puntos)",
+        "term_en": "Pre-Export Readiness Checklist (6 Checks)",
+        "def_es": "Es el control automático de calidad arriba en **PDFs Oficiales del IRS** que revisa 6 puntos clave antes de guardar tu declaración: datos del contribuyente, cónyuge (si aplica), dirección, **revisión del Resumen Línea por Línea 1040**, ingresos registrados y firma opcional.",
+        "def_en": "The automated 6-point quality check at the top of **Official IRS PDFs**: primary taxpayer info, spouse info (if married), mailing address, **Line-by-Line 1040 Summary verification**, recorded income, and optional signature.",
+        "where_es": "Haz clic en cualquier punto amarillo para ir directo a corregirlo o revisar el Resumen 1040; cuando llega a **6/6 Listos**, la tarjeta **Paquete Completo** se resalta en verde.",
+        "where_en": "Click any yellow check to jump straight to that section or inspect the 1040 Summary; once it reaches **6/6 Ready**, the **Complete Packet** card highlights in green.",
+        "action": {"tab": "export", "label_es": "Ir a Lista Pre-Exportación", "label_en": "Open Pre-Export Checklist"},
+        "followups_es": ["¿Qué es el Resumen Línea por Línea 1040?", "¿Qué es el Paquete Completo?"],
+        "followups_en": ["What is the 1040 Line-by-Line Summary?", "What is the Complete Packet?"],
+    },
+    {
+        "id": "resumen_1040",
+        "aliases": ["resumen 1040", "resumen linea por linea", "resumen linea por linea 1040", "line summary", "line by line", "line-by-line summary", "inspector 1040"],
+        "term_es": "Resumen Línea por Línea 1040",
+        "term_en": "Form 1040 Line-by-Line Summary",
+        "def_es": "Es la vista de revisión detallada donde ves **cada línea oficial del Form 1040 y sus Schedules** con su monto exacto y un botón **Copiar** en cada fila (ideal para verificar números o pasarlos a IRS Free File).",
+        "def_en": "The detailed review table showing **every official Form 1040 and Schedule line** with exact calculated values and a **Copy** button per row (great for auditing numbers or entering into IRS Free File).",
+        "how_es": "Ábrelo haciendo clic en su fila dentro de la **Lista de Verificación Pre-Exportación** (en *PDFs Oficiales del IRS*). Cuando confirmes que todo está bien, pulsa **✓ Marcar Resumen Revisado y Volver** (se reinicia automáticamente si luego cambias algún monto).",
+        "how_en": "Open it by clicking its row in the **Pre-Export Readiness Checklist** (under *Official IRS PDFs*). Once verified, click **✓ Mark Summary Reviewed & Return** (resets automatically if you edit numbers later).",
+        "where_es": "Accesible directo desde **PDFs Oficiales del IRS → Lista Pre-Exportación**.",
+        "where_en": "Accessible directly from **Official IRS PDFs → Pre-Export Checklist**.",
+        "action": {"tab": "inspector", "label_es": "Abrir Resumen Línea por Línea 1040", "label_en": "Open 1040 Line Summary"},
+        "followups_es": ["¿Qué es la Lista Pre-Exportación?", "¿Qué es IRS Free File?"],
+        "followups_en": ["What is the Pre-Export Checklist?", "What is IRS Free File?"],
+    },
+    {
+        "id": "paquete_completo",
+        "aliases": ["paquete completo", "complete packet", "paquete 1040", "guardar paquete completo", "formularios individuales", "individual forms"],
+        "term_es": "Paquete Completo vs. Formularios Individuales (PDFs Oficiales)",
+        "term_en": "Complete Packet vs. Individual IRS Forms",
+        "def_es": "El **Paquete Completo** une automáticamente en **un solo archivo PDF** tu Form 1040 y todos los Schedules que aplican a tu perfil en el orden oficial del IRS. Los **Formularios Individuales** (bloque desplegable opcional abajo) te permiten ver o guardar cualquier forma específica por separado.",
+        "def_en": "The **Complete Packet** merges your Form 1040 and every applicable Schedule into **one single PDF** in official IRS attachment sequence. **Individual IRS Forms** (collapsible optional section below) let you preview or save any single form separately.",
+        "where_es": "Ambos están en **PDFs Oficiales del IRS**, con botones **Ver** en memoria RAM antes de guardar en tu PC.",
+        "where_en": "Both live under **Official IRS PDFs**, complete with in-RAM **View** previews before saving to your PC.",
+        "action": {"tab": "export", "label_es": "Ir a PDFs Oficiales del IRS", "label_en": "Open Official IRS PDFs"},
+        "followups_es": ["¿Qué es un Schedule?", "¿Qué es la Lista Pre-Exportación?"],
+        "followups_en": ["What is a Schedule?", "What is the Pre-Export Checklist?"],
+    },
+    {
+        "id": "planificador_w4_es",
+        "aliases": ["planificador", "planificador w-4", "planificador w4", "planificador 1040-es", "planner", "w-4 planner", "prorrogas"],
+        "term_es": "Planificador W-4, 1040-ES y Prórrogas (4868 / 9465)",
+        "term_en": "W-4, 1040-ES & Extensions Planner (4868 / 9465)",
+        "def_es": "Es una herramienta opcional en ventana amplia que reúne 4 formularios complementarios del IRS: **Form W-4** (retención de tu empleador), **Form 1040-ES** (pagos trimestrales estimados), **Form 4868** (prórroga hasta el 15 de octubre) y **Form 9465** (plan de pagos mensuales).",
+        "def_en": "An optional wide-modal planning suite combining 4 companion IRS forms: **Form W-4** (employer paycheck withholding), **Form 1040-ES** (quarterly estimated vouchers), **Form 4868** (Oct 15 filing extension), and **Form 9465** (monthly installment plan).",
+        "how_es": "Abre **Herramientas (arriba derecha) → Planificador W-4, 1040-ES y Prórrogas**. Cada tarjeta incluye una pastilla **`ⓘ ¿Para qué sirve?`** y botón **`Ver`** antes de exportar el PDF.",
+        "how_en": "Open **Tools (top right) → W-4, 1040-ES & Extensions**. Each card includes an **`ⓘ How to use`** pill and a **`View`** preview button before exporting.",
+        "where_es": "Ubicado en el menú **Herramientas** en la barra superior.",
+        "where_en": "Located inside the **Tools** menu in the top bar.",
+        "action": {"tool": "planner", "label_es": "Abrir Planificador W-4 / 4868 / 9465", "label_en": "Open W-4 / 4868 / 9465 Planner"},
+        "followups_es": ["¿Qué es el Form W-4?", "Explica prórroga Form 4868 y plan de pagos Form 9465"],
+        "followups_en": ["What is Form W-4?", "Explain Form 4868 extension & Form 9465 payment plan"],
+    },
+    {
+        "id": "textodocx_def",
+        "aliases": ["textodocx", "editor de texto", "editor carta", "docx", "documento docx", "cartas al irs"],
+        "term_es": "TextoDocx (Editor de Documentos Carta 100 % Offline)",
+        "term_en": "TextoDocx (100% Offline Letter Document Studio)",
+        "def_es": "Es el procesador de documentos integrado en TaxPrep para redactar cartas explicativas, resúmenes o notas formales en hoja Carta (`8.5\" × 11\"`), con corrector ortográfico offline ES/EN, imágenes con ajuste de texto y exportación a `.docx`, `.pdf` o a tu Bóveda cifrada.",
+        "def_en": "TaxPrep's built-in US Letter (`8.5\" × 11\"`) document studio for writing IRS explanation letters, summaries, or notes offline, featuring ES/EN spellchecking, wrapped images, and export to `.docx`, `.pdf`, or your encrypted Vault.",
+        "where_es": "Se abre desde **Herramientas (arriba derecha) → TextoDocx (Editor)** y guarda borradores cifrados por perfil.",
+        "where_en": "Opens from **Tools (top right) → TextoDocx (Studio)** and saves drafts encrypted per profile.",
+        "action": {"tool": "textodocx", "label_es": "Abrir TextoDocx", "label_en": "Open TextoDocx"},
+        "followups_es": ["¿Qué herramientas incluye TaxPrep?", "¿Qué es la Bóveda de Documentos?"],
+        "followups_en": ["What tools are built into TaxPrep?", "What is the Document Vault?"],
+    },
+    {
+        "id": "herramientas_flotantes",
+        "aliases": ["herramientas", "menu herramientas", "tools", "tools menu", "calculadora", "sumadora", "sumadora de millas", "validador", "bloc de notas", "notas", "dias y meses"],
+        "term_es": "Menú de Herramientas Integradas (100 % Offline)",
+        "term_en": "Built-In Tools Menu (100% Offline)",
+        "def_es": "Reúne utilidades prácticas disponibles desde cualquier pantalla sin perder tu avance: **Calculadora Básica**, **Bloc de Notas** (cifrado por perfil), **Sumadora de Montos y Millas** (tarifas IRS 2026 Ene–Jun `$0.725` y Jul–Dic `$0.76`), **Días y Meses** (regla de 183 días), **Validador en RAM** (Ruta/SSN/ITIN/EIN sin guardar), **Planificador W-4/1040-ES/4868/9465**, **TextoDocx** y **TaxPrep IA**.",
+        "def_en": "Provides handy utilities from any screen without losing your place: **Basic Calculator**, **Quick Notes** (encrypted per profile), **Amount & Mileage Adder** (2026 IRS rates `$0.725` H1 / `$0.76` H2), **Days & Months** (183-day rule), **RAM Format Validator** (Routing/SSN/ITIN/EIN, zero storage), **W-4/1040-ES/4868/9465 Planner**, **TextoDocx**, and **TaxPrep AI**.",
+        "where_es": "Pulsa el ícono de maletín **🧰 Herramientas** en la esquina superior derecha.",
+        "where_en": "Click the briefcase **🧰 Tools** icon in the top-right bar.",
+        "action": {"tool": "planner", "label_es": "Abrir Planificador (Herramientas)", "label_en": "Open Planner (Tools)"},
+        "followups_es": ["¿Qué es TextoDocx?", "¿Cuál es la tarifa de millaje en 2026?", "¿Qué es el Planificador W-4?"],
+        "followups_en": ["What is TextoDocx?", "What is the 2026 IRS standard mileage rate?", "What is the W-4 Planner?"],
+    },
+    {
+        "id": "enmienda_1040x",
+        "aliases": ["enmienda", "enmendar", "1040-x", "1040x", "form 1040-x", "declaracion enmendada", "amended return", "corregir declaracion"],
+        "term_es": "Declaración Enmendada (Form 1040-X)",
+        "term_en": "Amended Tax Return (Form 1040-X)",
+        "def_es": "El **Form 1040-X** es el formulario oficial del IRS para corregir un error importante **después** de haber radicado tu Form 1040 (por ejemplo, un W-2/1099 que llegó tarde, cambiar estado civil o agregar una deducción/crédito omitido). No se usa para errores aritméticos simples (el IRS los corrige solo).",
+        "def_en": "**Form 1040-X** is the official IRS form used to fix a material error **after** filing Form 1040 (such as a late W-2/1099, filing status change, or missed deduction/credit). Do not file it for simple math errors (the IRS fixes those automatically).",
+        "where_es": "Espera a que se procese tu declaración original antes de enmendar; generalmente tienes 3 años desde la fecha original para reclamar un reembolso adicional.",
+        "where_en": "Wait until your original return finishes processing before amending; you generally have 3 years from the original filing date to claim an additional refund.",
+        "action": {"tab": "export", "label_es": "Ir a PDFs Oficiales del IRS", "label_en": "Open Official IRS PDFs"},
+        "followups_es": ["¿Qué debo revisar antes de exportar?", "¿Por cuántos años debo guardar mis documentos?"],
+        "followups_en": ["What should I double-check before exporting?", "How long should I keep tax records?"],
+    },
+    {
+        "id": "ganancia_capital",
+        "aliases": ["ganancia de capital", "ganancias de capital", "perdida de capital", "capital gain", "capital gains", "capital loss", "acciones", "cripto", "criptomonedas"],
+        "term_es": "Ganancia o Pérdida de Capital (Schedule D y Form 8949)",
+        "term_en": "Capital Gain or Loss (Schedule D & Form 8949)",
+        "def_es": "Es la ganancia (o pérdida) al vender una inversión como acciones, ETFs o criptomonedas por más (o menos) de lo que te costó (**Cost Basis**). Si la tuviste **más de 1 año** paga tasas preferenciales de largo plazo (**0 %, 15 % o 20 %**); si fue **1 año o menos**, tributa como ingreso ordinario.",
+        "def_en": "The profit (or loss) when selling an investment such as stocks, ETFs, or crypto for more (or less) than your **Cost Basis**. Assets held **over 1 year** qualify for lower long-term rates (**0%, 15%, or 20%**); **1 year or less** is taxed as ordinary income.",
+        "where_es": "Se registran en **Ingresos y Formularios → Form 1099-B / 1099-DA**; TaxPrep llena automáticamente el **Form 8949** y el **Schedule D**.",
+        "where_en": "Entered in **Income & Forms → Form 1099-B / 1099-DA**; TaxPrep automatically fills **Form 8949** and **Schedule D**.",
+        "action": {"tab": "income", "label_es": "Ir a Ingresos (1099-B)", "label_en": "Open Income (1099-B)"},
+        "followups_es": ["¿Qué es Cost Basis y Wash Sale?", "¿Qué es el Form 1099-B?"],
+        "followups_en": ["What is Cost Basis and Wash Sale?", "What is Form 1099-B?"],
+    },
+    {
+        "id": "trabajo_cuenta_propia",
+        "aliases": ["cuenta propia", "trabajo por cuenta propia", "trabajador independiente", "freelancer", "self-employment", "self employed", "se tax", "negocio propio"],
+        "term_es": "Trabajo por Cuenta Propia (Self-Employment — Schedule C y SE)",
+        "term_en": "Self-Employment (Schedule C & Schedule SE)",
+        "def_es": "Aplica cuando trabajas de forma independiente, por servicios profesionales, Uber/DoorDash o negocio propio (recibas o no **1099-NEC / 1099-K**). Reportas ingresos menos gastos de negocio en **Schedule C** y, si la ganancia neta supera $400, pagas el **15.3 % de impuesto SE** (Seguro Social + Medicare) en **Schedule SE**, con derecho a deducir la mitad en Schedule 1.",
+        "def_en": "Applies when you work independently, freelance, drive gig platforms, or run a sole proprietorship (with or without **1099-NEC / 1099-K**). You report income minus business expenses on **Schedule C**, and if net profit is $400+, pay **15.3% SE tax** (Social Security + Medicare) on **Schedule SE** while deducting half on Schedule 1.",
+        "where_es": "Se registra en **Ingresos y Formularios → 1099-NEC / 1099-K / Schedule C**; TaxPrep calcula Schedule C, Schedule SE y la deducción del 50 % automáticamente.",
+        "where_en": "Entered in **Income & Forms → 1099-NEC / 1099-K / Schedule C**; TaxPrep calculates Schedule C, Schedule SE, and the 50% deduction automatically.",
+        "action": {"tab": "income", "label_es": "Ir a Ingresos / Schedule C", "label_en": "Open Income / Schedule C"},
+        "followups_es": ["¿Cuál es la tarifa de millaje en 2026?", "Explica impuestos por cuenta propia (Schedule SE)", "¿Qué es la deducción QBI?"],
+        "followups_en": ["What is the 2026 IRS standard mileage rate?", "Explain self-employment taxes (Schedule SE)", "What is the QBI deduction?"],
+    },
+    {
+        "id": "hipoteca_intereses",
+        "aliases": ["hipoteca", "interes hipotecario", "intereses hipotecarios", "mortgage", "mortgage interest", "prestamo hipotecario"],
+        "term_es": "Intereses Hipotecarios (Form 1098 → Schedule A)",
+        "term_en": "Mortgage Interest (Form 1098 → Schedule A)",
+        "def_es": "Son los intereses que pagaste durante el año por el préstamo de tu vivienda principal (o segunda vivienda) reportados en la **Casilla 1 del Form 1098**. Pueden deducirse en **Schedule A** hasta el límite de deuda calificada de **$750,000** ($375,000 MFS) si detallas deducciones.",
+        "def_en": "Interest paid during the year on your main (or second) home mortgage reported in **Form 1098 Box 1**. Deductible on **Schedule A** on up to **$750,000** of qualified mortgage debt ($375,000 MFS) when itemizing.",
+        "where_es": "Se ingresan en **Ingresos y Formularios → Form 1098 (Hipoteca)**; TaxPrep los suma automáticamente a Schedule A y compara contra tu Deducción Estándar.",
+        "where_en": "Entered under **Income & Forms → Form 1098 (Mortgage)**; TaxPrep feeds them into Schedule A and compares against your Standard Deduction automatically.",
+        "action": {"tab": "income", "label_es": "Ir a Formulario 1098", "label_en": "Open Form 1098"},
+        "followups_es": ["¿Qué es el PMI?", "¿Qué es el escrow o impuesto predial?", "¿Qué pasa si agrego $18,000 de hipoteca?"],
+        "followups_en": ["What is PMI?", "What is escrow or property tax?", "What if I add $18,000 of mortgage interest?"],
+    },
+    {
+        "id": "donativos_caridad",
+        "aliases": ["donativo", "donativos", "caridad", "donaciones", "charity", "charitable contributions", "donations"],
+        "term_es": "Donativos / Caridad (Schedule A y Línea 12f en 2026+)",
+        "term_en": "Charitable Contributions (Schedule A & 2026+ Line 12f)",
+        "def_es": "Aportes en efectivo, cheque o bienes a organizaciones sin fines de lucro **501(c)(3)** calificadas. En 2026+, aunque uses **Deducción Estándar**, puedes deducir donativos en efectivo en la **Línea 12f** hasta **$1,000** ($2,000 MFJ); si detallas en Schedule A, aplica el nuevo piso del **0.5 % del AGI**.",
+        "def_en": "Cash, check, or property gifts to qualified **501(c)(3)** charities. Starting in 2026, even if you take the **Standard Deduction**, you can deduct cash gifts on **Line 12f** up to **$1,000** ($2,000 MFJ); itemizers on Schedule A are subject to the **0.5% of AGI** floor.",
+        "where_es": "Se ingresan en **Deducciones, Créditos y Pagos** (tanto en Schedule A como en Donativos Línea 12f).",
+        "where_en": "Entered in **Deductions, Credits & Pay** (both Schedule A and Line 12f Cash Charity).",
+        "action": {"tab": "deductions", "label_es": "Ir a Deducciones y Caridad", "label_en": "Open Deductions & Charity"},
+        "followups_es": ["¿Qué pasa si dono $1,000 a caridad?", "¿Qué son deducciones?"],
+        "followups_en": ["What if I donate $1,000 to charity?", "What are deductions?"],
+    },
+    {
+        "id": "cuentas_extranjeras",
+        "aliases": ["cuentas extranjeras", "cuenta extranjera", "fbar", "fatca", "fincen 114", "foreign accounts", "foreign bank account"],
+        "term_es": "Cuentas Bancarias Extranjeras (Schedule B Parte III / FBAR)",
+        "term_en": "Foreign Financial Accounts (Schedule B Part III / FBAR)",
+        "def_es": "El IRS exige marcar **Schedule B Parte III** si tuviste interés o firma en una cuenta financiera fuera de EE. UU. Además, si el saldo combinado superó **$10,000** en cualquier momento del año, debes presentar el reporte **FBAR (FinCEN 114)** aparte en el portal de FinCEN.",
+        "def_en": "The IRS requires answering **Schedule B Part III** if you had an interest in or signature authority over a foreign financial account. If the combined balance exceeded **$10,000** at any point during the year, a separate **FBAR (FinCEN 114)** report is required with FinCEN.",
+        "where_es": "Las casillas de cuentas extranjeras se marcan en **Ingresos y Formularios → Intereses/Dividendos (Schedule B Parte III)**.",
+        "where_en": "Foreign account checkboxes are under **Income & Forms → Interest/Dividends (Schedule B Part III)**.",
+        "action": {"tab": "income", "label_es": "Ir a Schedule B", "label_en": "Open Schedule B"},
+        "followups_es": ["¿Qué es el Form 1099-INT / 1099-DIV?", "¿Qué es un Schedule?"],
+        "followups_en": ["What is Form 1099-INT / 1099-DIV?", "What is a Schedule?"],
+    },
+    {
+        "id": "millaje_negocio",
+        "aliases": ["millaje", "millas", "tarifa de millaje", "mileage", "standard mileage", "business mileage"],
+        "term_es": "Millaje de Negocio (Tarifas Estándar del IRS 2026)",
+        "term_en": "Business Mileage (2026 IRS Standard Mileage Rates)",
+        "def_es": "Permite deducir el uso de tu vehículo para negocio propio (**Schedule C**) multiplicando las millas recorridas por la tarifa estándar oficial del IRS. En **2026** hay dos tarifas por ajuste de mitad de año (Notice 2026-10 y Announcement 2026-11): **$0.725/milla (ene–jun 2026)** y **$0.76/milla (jul–dic 2026)**.",
+        "def_en": "Lets self-employed taxpayers (**Schedule C**) deduct business driving using the IRS standard rate. For **2026**, there are two mid-year rates (Notice 2026-10 & Announcement 2026-11): **$0.725/mile (Jan–Jun 2026)** and **$0.76/mile (Jul–Dec 2026)**.",
+        "where_es": "Usa los botones rápidos **`Ene–Jun .725`** y **`Jul–Dic .76`** en **Herramientas → Sumadora de Montos / Millas** y copia el total a gastos de vehículo en Schedule C.",
+        "where_en": "Use the one-click **`Jan–Jun .725`** and **`Jul–Dec .76`** presets in **Tools → Amount / Mileage Adder** and copy the total to Schedule C vehicle expenses.",
+        "action": {"tab": "income", "label_es": "Ir a Ingresos / Schedule C", "label_en": "Open Income / Schedule C"},
+        "followups_es": ["¿Cuál es la tarifa de millaje en 2026?", "¿Qué es trabajo por cuenta propia?"],
+        "followups_en": ["What is the 2026 IRS standard mileage rate?", "What is Self-Employment?"],
+    },
+
+    # --- App Checkboxes, Abbreviations & Specific Form-Box Labels ---
+    {
+        "id": "po_box",
+        "aliases": ["po box", "p o box", "p.o. box", "p.o.box", "apartado postal", "post office box", "casilla postal", "calle y numero po box"],
+        "term_es": "P.O. Box (Apartado Postal)",
+        "term_en": "P.O. Box (Post Office Box)",
+        "def_es": "**P.O. Box** (*Post Office Box*) es un **apartado o buzón postal** alquilado en una oficina de correos (USPS). En el Form 1040 solo debes escribir tu `P.O. Box` si el correo postal **no entrega correspondencia en tu dirección física de calle**.",
+        "def_en": "**P.O. Box** (*Post Office Box*) is a locked mailbox rented at a U.S. Post Office (USPS). On Form 1040, enter a `P.O. Box` only if the postal service **does not deliver mail to your street address**.",
+        "where_es": "Se ingresa en **Datos Personales → Dirección y Contacto → Calle y Número / P.O. Box**.",
+        "where_en": "Entered in **Personal Info → Address & Contact → Street & Number / P.O. Box**.",
+        "action": {"tab": "personal", "label_es": "Ir a Dirección y Contacto", "label_en": "Open Address & Contact"},
+        "followups_es": ["¿Qué son los datos personales?", "¿Qué es el SSN o ITIN?"],
+        "followups_en": ["What is Personal Information?", "What is an SSN or ITIN?"],
+    },
+    {
+        "id": "discap_perm_4b",
+        "aliases": ["discap perm", "discap perm 4b", "discap. perm. 4b", "discap. perm.", "discapacidad permanente", "permanentemente discapacitado", "perm disabled", "perm disabled 4b", "perm. disabled", "permanently disabled", "4b eic", "linea 4b eic"],
+        "term_es": "Discap. perm. (4b) — Discapacidad Permanente y Total (Schedule EIC Línea 4b)",
+        "term_en": "Perm. Disabled (4b) — Permanently & Totally Disabled (Schedule EIC Line 4b)",
+        "def_es": "Es la casilla de **Schedule EIC Línea 4b** para un dependiente con **discapacidad permanente y total** (no puede realizar actividad económica sustancial debido a una condición física o mental certificada por un médico que durará al menos 1 año o es permanente). Permite que un hijo califique para el crédito **EIC a cualquier edad**.",
+        "def_en": "Corresponds to **Schedule EIC Line 4b** for a dependent who is **permanently and totally disabled** (unable to engage in substantial gainful activity due to a physician-certified physical or mental condition expected to last at least 1 year or be permanent). Allows a child to qualify for **EIC at any age**.",
+        "where_es": "Márcala en **Datos Personales → Dependientes → Discap. perm. (4b)** únicamente si el dependiente cumple este criterio médico del IRS.",
+        "where_en": "Check **Personal & Dependents → Perm. disabled (4b)** only if the dependent meets this IRS medical criterion.",
+        "action": {"tab": "personal", "label_es": "Ir a Dependientes", "label_en": "Open Dependents"},
+        "followups_es": ["¿Qué significa Estudiante 19–23 (4a)?", "¿Qué es un dependiente?"],
+        "followups_en": ["What does Full-time student (4a) mean?", "What is a dependent?"],
+    },
+    {
+        "id": "estudiante_4a",
+        "aliases": ["estudiante 19-23", "estudiante 19 23", "estudiante 19-23 4a", "estudiante 4a", "full-time student", "full time student", "full-time student 4a", "estudiante tiempo completo", "linea 4a eic"],
+        "term_es": "Estudiante 19–23 (4a) — Estudiante a Tiempo Completo (Schedule EIC Línea 4a)",
+        "term_en": "Full-Time Student (4a) — Ages 19–23 (Schedule EIC Line 4a)",
+        "def_es": "Es la casilla de **Schedule EIC Línea 4a** para un hijo entre **19 y 23 años** que asistió a una escuela, colegio o universidad **a tiempo completo durante al menos 5 meses** del año fiscal (no tienen que ser consecutivos). Permite reclamarlo como hijo calificado para **EIC** aunque ya haya cumplido 19 años.",
+        "def_en": "Corresponds to **Schedule EIC Line 4a** for a child ages **19–23** enrolled **full-time at a school or college for at least 5 months** of the tax year (months need not be consecutive). Allows the child to remain a qualifying child for **EIC** past age 18.",
+        "where_es": "Se marca en **Datos Personales → Dependientes → Estudiante 19–23 (4a)**.",
+        "where_en": "Checked under **Personal & Dependents → Full-time student (4a)**.",
+        "action": {"tab": "personal", "label_es": "Ir a Dependientes", "label_en": "Open Dependents"},
+        "followups_es": ["¿Qué significa Discap. perm. (4b)?", "¿Quién califica como dependiente?"],
+        "followups_en": ["What does Perm. disabled (4b) mean?", "Who qualifies as a dependent?"],
+    },
+    {
+        "id": "activos_digitales_chk",
+        "aliases": ["activos digitales", "digital assets", "cripto si", "activos digitales cripto", "moneda virtual", "virtual currency", "nft"],
+        "term_es": "Activos Digitales (Cripto): Sí / No (Form 1040 Página 1)",
+        "term_en": "Digital Assets (Crypto) Question (Form 1040 Page 1)",
+        "def_es": "Pregunta obligatoria del IRS en la Página 1 del Form 1040. Marca **Sí** solo si durante el año **recibiste** criptomonedas/NFTs como pago o recompensa, o **vendiste, intercambiaste o regalaste** un activo digital. Si **solo compraste con dólares y los mantuviste guardados** (o los moviste entre tus propias billeteras), se deja **No**.",
+        "def_en": "Mandatory IRS question on Form 1040 Page 1. Check **Yes** only if you **received** crypto/NFTs as payment or rewards, or **sold, exchanged, or disposed of** a digital asset during the year. If you **only bought with USD and held** (or transferred between your own wallets), leave it **No**.",
+        "where_es": "Se configura en **Datos Personales → Configuración y Estado Civil → Activos Digitales (Cripto)**.",
+        "where_en": "Set under **Personal Info → Return Settings → Digital Assets (Crypto)**.",
+        "action": {"tab": "personal", "label_es": "Ir a Configuración del Perfil", "label_en": "Open Return Settings"},
+        "followups_es": ["¿Qué es el Form 1099-B / 1099-DA?", "¿Qué es ganancia de capital?"],
+        "followups_en": ["What is Form 1099-B / 1099-DA?", "What is a Capital Gain?"],
+    },
+    {
+        "id": "fondo_presidencial",
+        "aliases": ["fondo presidencial", "fondo presidencial $3", "fondo presidencial 3", "presidential election campaign", "presidential fund", "campaign fund"],
+        "term_es": "Fondo Presidencial ($3) — Presidential Election Campaign Fund",
+        "term_en": "Presidential Election Campaign Fund ($3)",
+        "def_es": "Es una casilla **100 % opcional** del Form 1040 para indicar si deseas que **$3** de los impuestos federales ya recaudados se destinen al Fondo de Campaña Presidencial de EE. UU. **Marcarla NO aumenta tu impuesto ni reduce tu reembolso** en ningún centavo.",
+        "def_en": "A **100% optional** Form 1040 checkbox asking whether you want **$3** of existing federal tax revenue directed to the U.S. Presidential Election Campaign Fund. **Checking it does NOT increase your tax or reduce your refund** by a single penny.",
+        "where_es": "Aparece en **Datos Personales → Contribuyente / Cónyuge → Fondo Presidencial ($3)**.",
+        "where_en": "Located under **Personal Info → Taxpayer / Spouse → Presidential Fund ($3)**.",
+        "action": {"tab": "personal", "label_es": "Ir a Datos Personales", "label_en": "Open Personal Info"},
+        "followups_es": ["¿Qué son los datos personales?", "¿Qué es el Form 1040?"],
+        "followups_en": ["What is Personal Information?", "What is Form 1040?"],
+    },
+    {
+        "id": "ceguera_12d",
+        "aliases": ["ceguera", "ceguera linea 12d", "ceguera 12d", "ciego", "blind", "linea 12d", "12d"],
+        "term_es": "Ceguera (Form 1040 Línea 12d — Deducción Estándar Adicional)",
+        "term_en": "Blindness (Form 1040 Line 12d — Additional Standard Deduction)",
+        "def_es": "Si tú o tu cónyuge cumplen el criterio legal de ceguera del IRS al 31 de diciembre (visión no mejor de 20/200 en el mejor ojo con corrección, o campo visual ≤ 20°), el IRS otorga una **deducción estándar adicional automática** (+$2,050 Soltero/HOH o +$1,650 Casado en 2026).",
+        "def_en": "If you or your spouse meet the IRS legal blindness test on December 31 (vision no better than 20/200 in the better eye with correction, or visual field ≤ 20°), the IRS grants an **automatic extra standard deduction** (+$2,050 Single/HOH or +$1,650 Married in 2026).",
+        "where_es": "Márcala en **Datos Personales → Ceguera (Línea 12d)**; TaxPrep suma la deducción adicional automáticamente.",
+        "where_en": "Check **Personal Info → Blind (Line 12d)**; TaxPrep adds the extra standard deduction automatically.",
+        "action": {"tab": "personal", "label_es": "Ir a Datos Personales", "label_en": "Open Personal Info"},
+        "followups_es": ["¿Qué son deducciones?", "¿Cuál es la Deducción Estándar y el límite SALT en 2026?"],
+        "followups_en": ["What are deductions?", "What are the 2026 Standard Deduction and SALT caps?"],
+    },
+    {
+        "id": "reclamado_dependiente_12a",
+        "aliases": ["reclamado como dependiente", "reclamado como dependiente 12a", "can be claimed as a dependent", "alguien puede reclamarme", "12a", "linea 12a"],
+        "term_es": "Reclamado como Dependiente (Form 1040 Línea 12a)",
+        "term_en": "Can Be Claimed as a Dependent (Form 1040 Line 12a)",
+        "def_es": "Márcala únicamente si **otra persona (por ejemplo tus padres) puede reclamarte como dependiente** en su propia declaración 1040. Al marcarla, el IRS ajusta automáticamente tu Deducción Estándar (generalmente ingreso ganado + $450, mínimo $1,350) y te excluye de reclamar dependientes propios o EIC.",
+        "def_en": "Check only if **someone else (such as your parents) can claim you as a dependent** on their own Form 1040. Checking it applies the IRS dependent standard deduction rule (generally earned income + $450, min $1,350) and disallows claiming your own dependents or EIC.",
+        "where_es": "Se marca en **Datos Personales → Reclamado como Dependiente (12a)**.",
+        "where_en": "Checked under **Personal Info → Claimed as Dependent (12a)**.",
+        "action": {"tab": "personal", "label_es": "Ir a Datos Personales", "label_en": "Open Personal Info"},
+        "followups_es": ["¿Qué es un dependiente?", "¿Qué son deducciones?"],
+        "followups_en": ["What is a dependent?", "What are deductions?"],
+    },
+    {
+        "id": "prwora_sch3a",
+        "aliases": ["ciudadano residente calificado", "ciudadano residente calificado sch 3-a", "sch 3-a", "sch 3a", "schedule 3-a", "schedule 3a", "prwora", "beneficio publico federal", "3-a"],
+        "term_es": "Ciudadano / Residente Calificado (Schedule 3-A)",
+        "term_en": "U.S. Citizen / Qualified Resident (Schedule 3-A)",
+        "def_es": "Corresponde a la verificación del nuevo borrador **Schedule 3-A (2026)** sobre elegibilidad para ciertos créditos reembolsables federales bajo reglas de ciudadanía o residencia legal calificada (*PRWORA*).",
+        "def_en": "Corresponds to the **2026 Draft Schedule 3-A** verification confirming U.S. citizenship or qualified legal resident status (*PRWORA*) for applicable refundable federal tax credits.",
+        "where_es": "Se marca en **Datos Personales → Ciudadano / Residente Calificado (Sch 3-A)** y genera el Schedule 3-A automáticamente si aplica.",
+        "where_en": "Checked under **Personal Info → U.S. Citizen / Qualified Resident (Sch 3-A)** and populates Schedule 3-A when applicable.",
+        "action": {"tab": "personal", "label_es": "Ir a Datos Personales", "label_en": "Open Personal Info"},
+        "followups_es": ["¿Qué es SSN Válido para Trabajar?", "¿Qué es un crédito reembolsable?"],
+        "followups_en": ["What is Valid SSN for Employment?", "What is a refundable credit?"],
+    },
+    {
+        "id": "mfs_checkboxes",
+        "aliases": ["mfs vivio separado", "vivio separado", "vivio separado todo", "conyuge mfs detalla", "conyuge detalla", "mfs spouse itemizes", "spouse itemizes", "12b", "linea 12b"],
+        "term_es": "Casillas MFS: Vivió Separado / Cónyuge Detalla (12b)",
+        "term_en": "MFS Checkboxes: Lived Apart / Spouse Itemizes (12b)",
+        "def_es": "Solo aplican si declaras **Casado por Separado (MFS)**: **(1) Cónyuge MFS Detalla (12b):** si tu cónyuge detalla deducciones en Schedule A, por ley tú también debes detallar (tu Deducción Estándar baja a $0). **(2) Vivió Separado Todo el Año:** si vivieron separados los 12 meses, ciertos créditos y límites (como EIC especial o tributación de Seguro Social) son menos restrictivos.",
+        "def_en": "Apply only when filing **Married Filing Separately (MFS)**: **(1) Spouse Itemizes (12b):** if your spouse itemizes on Schedule A, IRS rules require you to itemize too (your Standard Deduction becomes $0). **(2) Lived Apart All Year:** living apart all 12 months relaxes certain MFS restrictions (such as Social Security taxation and special EIC rules).",
+        "where_es": "Se configuran en **Datos Personales → Configuración y Estado Civil** cuando el estado civil es MFS.",
+        "where_en": "Configured under **Personal Info → Return Settings** when filing status is MFS.",
+        "action": {"tab": "personal", "label_es": "Ir a Estado Civil", "label_en": "Open Filing Status"},
+        "followups_es": ["¿Qué significa estado civil?", "¿Cuáles son los 5 estados civiles federales?"],
+        "followups_en": ["What is Filing Status?", "Explain the 5 federal filing statuses"],
+    },
+    {
+        "id": "hogar_principal_us",
+        "aliases": ["hogar principal", "hogar principal en ee uu", "vivio mas de medio ano", "vivio > 1/2 ano", "lived > 1/2 yr", "main home us", "meses en ee uu", "meses en ee.uu.", "months in us"],
+        "term_es": "Hogar Principal en EE. UU. > 1/2 Año / Meses en EE. UU. (EIC)",
+        "term_en": "Main Home in U.S. > Half Year / Months in U.S. (EIC)",
+        "def_es": "El IRS exige que tú (y cada hijo calificado para **CTC / EIC**) hayan tenido su vivienda principal en los 50 estados o D.C. durante **más de la mitad del año (más de 6 meses / ≥ 7 meses)** para reclamar el **Crédito por Ingreso del Trabajo (EIC)** y el **Crédito por Hijos (CTC)**.",
+        "def_en": "The IRS requires you (and each qualifying child for **CTC / EIC**) to have lived in a main home in the 50 states or D.C. for **more than half the year (over 6 months / ≥ 7 months)** to qualify for **EIC** and **CTC**.",
+        "where_es": "Aparece en **Datos Personales → Hogar principal en EE. UU.** y en cada tarjeta de **Dependiente** (`Vivió > 1/2 año` y `Meses en EE. UU.`).",
+        "where_en": "Found in **Personal Info → Main home in U.S.** and on each **Dependent** card (`Lived > 1/2 yr` and `Months in US`).",
+        "action": {"tab": "personal", "label_es": "Ir a Datos Personales y Dependientes", "label_en": "Open Personal & Dependents"},
+        "followups_es": ["¿Por qué califiqué o no califiqué para EIC?", "¿Qué es un dependiente?"],
+        "followups_en": ["Why did or didn't I qualify for EIC?", "What is a dependent?"],
+    },
+    {
+        "id": "ssn_valido_trabajar",
+        "aliases": ["ssn valido", "ssn valido para trabajar", "valid ssn", "valid for employment", "ssn para trabajar"],
+        "term_es": "SSN Válido para Trabajar (Valid SSN for Employment)",
+        "term_en": "Valid SSN for Employment",
+        "def_es": "Indica que la tarjeta del Seguro Social es válida para empleo en EE. UU. y fue emitida antes de la fecha límite de la declaración (no dice *'Not Valid for Employment'*). Es requisito obligatorio del IRS para reclamar el **Crédito por Hijos (CTC $2,200)** y el **EIC**.",
+        "def_en": "Confirms the Social Security card is valid for U.S. employment and issued by the return due date (does not say *'Not Valid for Employment'*). Required by the IRS to claim the **Child Tax Credit ($2,200)** and **EIC**.",
+        "where_es": "Se marca en **Datos Personales** (para Contribuyente, Cónyuge y cada Dependiente).",
+        "where_en": "Checked in **Personal Info** (for Taxpayer, Spouse, and each Dependent).",
+        "action": {"tab": "personal", "label_es": "Ir a Datos Personales", "label_en": "Open Personal Info"},
+        "followups_es": ["¿Qué es el SSN o ITIN?", "Reglas de ITIN, SSN y PTIN"],
+        "followups_en": ["What is an SSN or ITIN?", "Explain ITIN, SSN & PTIN rules"],
+    },
+    {
+        "id": "lump_sum_ssa",
+        "aliases": ["lump sum", "lump-sum", "lump sum ssa", "eleccion lump-sum", "eleccion lump sum", "6c", "linea 6c", "pago retroactivo seguro social"],
+        "term_es": "Elección Lump-Sum SSA (Form 1040 Línea 6c)",
+        "term_en": "SSA Lump-Sum Election (Form 1040 Line 6c)",
+        "def_es": "Solo se marca si tu **SSA-1099** incluye un **pago retroactivo (acumulado)** de Seguro Social correspondiente a años anteriores y eliges el método especial del IRS (Pub. 915) para reducir cuánto de ese pago acumulado paga impuesto este año.",
+        "def_en": "Checked only if your **SSA-1099** includes a **lump-sum retroactive benefit payment** for prior years and you elect the IRS Pub. 915 method to potentially lower how much of that back-payment is taxed this year.",
+        "where_es": "Está en **Ingresos y Formularios → Seguro Social (SSA-1099) → Elección Lump-Sum SSA (6c)**.",
+        "where_en": "Located under **Income & Forms → Social Security (SSA-1099) → SSA Lump-Sum Election (6c)**.",
+        "action": {"tab": "income", "label_es": "Ir a Seguro Social (SSA-1099)", "label_en": "Open Social Security (SSA-1099)"},
+        "followups_es": ["¿Cómo tributa el Seguro Social (SSA-1099)?", "¿Qué es el Form 1099-R / SSA-1099?"],
+        "followups_en": ["How is Social Security (SSA-1099) taxed?", "What is Form 1099-R / SSA-1099?"],
+    },
+    {
+        "id": "no_schedule_d_7b",
+        "aliases": ["no requiere schedule d", "no requiere schedule d 7b", "7b", "linea 7b", "capital gain distributions only"],
+        "term_es": "No Requiere Schedule D (Form 1040 Línea 7b)",
+        "term_en": "Schedule D Not Required (Form 1040 Line 7b)",
+        "def_es": "Casilla del Form 1040 Línea 7b que se marca si **tus únicas ganancias de capital son distribuciones de fondos mutuos** reportadas en la Casilla 2a del **Form 1099-DIV** (sin ventas de acciones/cripto en 1099-B ni arrastres), lo que te ahorra adjuntar el Schedule D.",
+        "def_en": "Form 1040 Line 7b checkbox used when your **only capital gains are mutual fund distributions** reported in **Form 1099-DIV Box 2a** (no 1099-B stock/crypto sales or carryovers), letting you skip attaching Schedule D.",
+        "where_es": "Está en **Ingresos y Formularios → Ganancias de Capital → No requiere Schedule D (7b)**.",
+        "where_en": "Located under **Income & Forms → Capital Gains → Schedule D Not Required (7b)**.",
+        "action": {"tab": "income", "label_es": "Ir a Ganancias de Capital", "label_en": "Open Capital Gains"},
+        "followups_es": ["¿Qué es ganancia de capital?", "¿Qué es el Form 1099-B?"],
+        "followups_en": ["What is a Capital Gain?", "What is Form 1099-B?"],
+    },
+    {
+        "id": "medicaid_waiver_1d",
+        "aliases": ["exencion medicaid", "medicaid waiver", "pagos medicaid", "codigo ii", "cod ii", "linea 1d", "1d", "notice 2014-7", "cuidado en el hogar medicaid"],
+        "term_es": "Exención Medicaid (Form 1040 Línea 1d / W-2 Código II — Notice 2014-7)",
+        "term_en": "Medicaid Waiver Payments (Line 1d / W-2 Code II — Notice 2014-7)",
+        "def_es": "Son pagos estatales de **Medicaid por cuidar en tu propia casa** a una persona con discapacidad o elegible (*Difficulty of Care Payments*). Bajo **IRS Notice 2014-7**, están **exentos de impuesto federal** (se excluyen en Schedule 1 Línea 8s), pero puedes elegir opcionalmente incluirlos como ingreso ganado para aumentar tu **EIC**.",
+        "def_en": "State **Medicaid Difficulty of Care payments** received for caring for an eligible individual in your own home. Under **IRS Notice 2014-7**, they are **excluded from federal income tax** (Schedule 1 Line 8s), yet you may optionally include them in earned income to boost **EIC**.",
+        "where_es": "Se ingresan en tu **W-2 (Casilla 12 Código II)** o en **Ingresos → Otros Ingresos Línea 1d (Exención Medicaid)**.",
+        "where_en": "Entered on your **W-2 (Box 12 Code II)** or under **Income → Other Wages Line 1d (Medicaid Waiver)**.",
+        "action": {"tab": "income", "label_es": "Ir a Ingresos (Línea 1d / W-2)", "label_en": "Open Income (Line 1d / W-2)"},
+        "followups_es": ["¿Por qué califiqué o no califiqué para EIC?", "¿Qué es la W-2?"],
+        "followups_en": ["Why did or didn't I qualify for EIC?", "What is Form W-2?"],
+    },
+    {
+        "id": "combat_pay_1i",
+        "aliases": ["pago de combate", "combate", "combat pay", "nontaxable combat pay", "codigo q", "cod q", "linea 1i", "1i"],
+        "term_es": "Pago de Combate No Tributable (Form 1040 Línea 1i / W-2 Código Q)",
+        "term_en": "Nontaxable Combat Pay (Form 1040 Line 1i / W-2 Code Q)",
+        "def_es": "Pago militar recibido en zona de combate designada (**W-2 Casilla 12 Código Q**). Está **libre de impuesto federal**, pero puedes marcar la casilla para incluirlo en tu ingreso ganado y calcular si aumenta tu **Crédito por Ingreso del Trabajo (EIC)**.",
+        "def_en": "Military pay earned in a designated combat zone (**W-2 Box 12 Code Q**). It is **federal tax-free**, yet you may elect to include it in earned income if it increases your **Earned Income Credit (EIC)**.",
+        "where_es": "Se registra en la tarjeta del **W-2 (Código Q)** y la elección se marca en **Ingresos → Incluir Pago de Combate (1i) en EIC**.",
+        "where_en": "Entered on the **W-2** card (Code Q) and elected under **Income → Include Combat Pay (1i) in EIC**.",
+        "action": {"tab": "income", "label_es": "Ir a Ingresos (Combate / W-2)", "label_en": "Open Income (Combat Pay / W-2)"},
+        "followups_es": ["¿Por qué califiqué o no califiqué para EIC?", "¿Qué es la W-2?"],
+        "followups_en": ["Why did or didn't I qualify for EIC?", "What is Form W-2?"],
+    },
+    {
+        "id": "salarios_domesticos_1b",
+        "aliases": ["salarios domesticos", "empleado domestico", "household employee", "linea 1b", "1b", "propinas no reportadas", "unreported tips", "linea 1c", "1c", "form 4137"],
+        "term_es": "Salarios Domésticos (1b) y Propinas No Reportadas (1c)",
+        "term_en": "Household Employee Wages (1b) & Unreported Tips (1c)",
+        "def_es": "**Línea 1b (Salarios Domésticos):** dinero ganado trabajando en una casa particular (niñera, limpieza, cuidador) cuando el empleador no te dio W-2 por estar bajo el umbral anual. **Línea 1c (Propinas No Reportadas):** propinas en efectivo que no reportaste a tu empleador (y por tanto no salieron en tu W-2).",
+        "def_en": "**Line 1b (Household Wages):** pay earned working in a private home (nanny, housekeeper, caregiver) where no W-2 was issued below the annual threshold. **Line 1c (Unreported Tips):** cash tips you did not report to your employer (omitted from W-2 Box 1).",
+        "where_es": "Se capturan en **Ingresos y Formularios → Otros Ingresos Línea 1**.",
+        "where_en": "Entered under **Income & Forms → Other Line 1 Wages**.",
+        "action": {"tab": "income", "label_es": "Ir a Otros Ingresos Línea 1", "label_en": "Open Other Line 1 Wages"},
+        "followups_es": ["¿Qué es la W-2?", "¿Cuál es el límite de propinas y horas extra en 2026?"],
+        "followups_en": ["What is Form W-2?", "What are the 2026 tips and overtime caps?"],
+    },
+    {
+        "id": "ttoc_code",
+        "aliases": ["ttoc", "codigo ttoc", "ttoc box 14b", "casilla 14b", "14b", "treasury tipped occupation code", "ocupacion propinas"],
+        "term_es": "Código TTOC (Casilla 14b del W-2 — Ocupación con Propinas 2026+)",
+        "term_en": "TTOC Code (W-2 Box 14b — Treasury Tipped Occupation Code)",
+        "def_es": "El **TTOC** (*Treasury Tipped Occupation Code*) es el nuevo código oficial del Tesoro de EE. UU. que aparece en la **Casilla 14b del W-2 (2026+)** para identificar una ocupación elegible para la deducción **Sin Impuesto a Propinas (Schedule 1-A Parte II, hasta $25,000)**.",
+        "def_en": "**TTOC** (*Treasury Tipped Occupation Code*) is the official U.S. Treasury code shown in **W-2 Box 14b (2026+)** identifying an occupation eligible for the **No Tax on Tips deduction (Schedule 1-A Part II, up to $25,000)**.",
+        "where_es": "Se ingresa en la tarjeta del **W-2** o **1099-NEC** en **Ingresos y Formularios** y pasa automáticamente al **Schedule 1-A**.",
+        "where_en": "Entered on your **W-2** or **1099-NEC** card in **Income & Forms** and flows automatically to **Schedule 1-A**.",
+        "action": {"tab": "sch1_1a", "label_es": "Ir a Schedule 1-A (Propinas)", "label_en": "Open Schedule 1-A (Tips)"},
+        "followups_es": ["¿Cuál es el límite de propinas y horas extra en 2026?", "¿Qué es la W-2?"],
+        "followups_en": ["What are the 2026 tips and overtime caps?", "What is Form W-2?"],
+    },
+    {
+        "id": "trump_account_ta",
+        "aliases": ["cuenta trump", "trump account", "codigo ta", "cod ta", "beneficios de adopcion", "adoption benefits", "codigo t"],
+        "term_es": "Cuenta Trump (W-2 Cód. TA) y Beneficios de Adopción (Cód. T)",
+        "term_en": "Trump Account (W-2 Code TA) & Adoption Benefits (Code T)",
+        "def_es": "Códigos de la **Casilla 12 del W-2**: **Código TA (2026+)** reporta aportaciones del empleador a una nueva **Cuenta Trump** (cuenta de ahorro fiscal para menores). **Código T** reporta beneficios de asistencia para adopción pagados por el empleador (relacionados con Form 8839).",
+        "def_en": "**W-2 Box 12 codes**: **Code TA (2026+)** reports employer contributions to a **Trump Account** (tax-advantaged child savings account). **Code T** reports employer-provided adoption assistance benefits (Form 8839).",
+        "where_es": "Si alguno aparece en la Casilla 12 de tu W-2, se registra en la tarjeta del **W-2** dentro de **Ingresos y Formularios**.",
+        "where_en": "If present in Box 12 of your W-2, enter it on your **W-2** card under **Income & Forms**.",
+        "action": {"tab": "income", "label_es": "Ir a Ingresos (W-2)", "label_en": "Open Income (W-2)"},
+        "followups_es": ["¿Qué significa la casilla 12 código TP y TT del W-2?", "¿Qué es la W-2?"],
+        "followups_en": ["What do W-2 Box 12 codes TP and TT mean?", "What is Form W-2?"],
+    },
+    {
+        "id": "gastos_educador",
+        "aliases": ["gastos de educador", "educator expenses", "maestro", "profesor", "docente", "educador 350"],
+        "term_es": "Gastos de Educador (Schedule 1 Línea 11 — Máx. $350 en 2026)",
+        "term_en": "Educator Expenses (Schedule 1 Line 11 — Up to $350 in 2026)",
+        "def_es": "Permite a maestros, consejeros y directores de escuelas **K–12** (que trabajaron ≥ 900 horas al año) deducir directamente hasta **$350** ($700 si ambos cónyuges califican en MFJ) en materiales escolares, libros y capacitación pagados de su bolsillo — incluso si usan Deducción Estándar.",
+        "def_en": "Allows eligible **K–12** teachers, counselors, and principals (working ≥ 900 hours/year) to deduct up to **$350** ($700 if both spouses qualify on MFJ) of out-of-pocket classroom supplies, books, and courses—even when taking the Standard Deduction.",
+        "where_es": "Se ingresa en **Schedule 1 y 1-A → Parte II Ajustes → Línea 11 Gastos de Educador**.",
+        "where_en": "Entered under **Schedule 1 & 1-A → Part II Adjustments → Line 11 Educator Expenses**.",
+        "action": {"tab": "sch1_1a", "label_es": "Ir a Schedule 1 (Ajustes)", "label_en": "Open Schedule 1 (Adjustments)"},
+        "followups_es": ["¿Qué son deducciones?", "¿Qué es un Schedule?"],
+        "followups_en": ["What are deductions?", "What is a Schedule?"],
+    },
+    {
+        "id": "hsa_8889",
+        "aliases": ["hsa", "form 8889", "8889", "deduccion hsa", "cuenta de ahorros de salud", "health savings account"],
+        "term_es": "HSA — Cuenta de Ahorros de Salud (Form 8889 / Schedule 1 Línea 13)",
+        "term_en": "HSA — Health Savings Account (Form 8889 / Schedule 1 Line 13)",
+        "def_es": "Una **HSA** (*Health Savings Account*) es una cuenta con triple ventaja fiscal para quienes tienen un seguro médico de deducible alto (**HDHP**). Los aportes que haces de tu bolsillo (fuera de nómina) se deducen en **Schedule 1 Línea 13** (y las distribuciones usadas en gastos médicos en **1099-SA** son libres de impuesto).",
+        "def_en": "An **HSA** (*Health Savings Account*) offers triple tax advantages for taxpayers enrolled in a High-Deductible Health Plan (**HDHP**). Out-of-pocket contributions deduct on **Schedule 1 Line 13**, and qualified medical distributions (**1099-SA**) are tax-free.",
+        "where_es": "La deducción se ingresa en **Schedule 1 y 1-A → Línea 13 Deducción HSA** (los aportes por nómina ya vienen excluidos en W-2 Casilla 12 Código W).",
+        "where_en": "Entered in **Schedule 1 & 1-A → Line 13 HSA Deduction** (payroll HSA contributions are already excluded via W-2 Box 12 Code W).",
+        "action": {"tab": "sch1_1a", "label_es": "Ir a Schedule 1 (HSA)", "label_en": "Open Schedule 1 (HSA)"},
+        "followups_es": ["¿Qué es el Form 1099-G / 1099-SA?", "¿Qué son deducciones?"],
+        "followups_en": ["What is Form 1099-G / 1099-SA?", "What are deductions?"],
+    },
+    {
+        "id": "sep_simple_plans",
+        "aliases": ["sep", "simple", "sep ira", "simple ira", "planes retiro sep", "planes retiro sep simple"],
+        "term_es": "Planes de Retiro SEP / SIMPLE (Schedule 1 Línea 16)",
+        "term_en": "SEP / SIMPLE Self-Employed Retirement Plans (Schedule 1 Line 16)",
+        "def_es": "Son planes de jubilación especiales para **trabajadores por cuenta propia y pequeños negocios** (SEP-IRA, SIMPLE-IRA o Solo 401(k)) que permiten aportar y deducir montos mucho más altos que una IRA Tradicional, bajando directamente tu AGI.",
+        "def_en": "Retirement plans for **self-employed workers and small businesses** (SEP-IRA, SIMPLE-IRA, or Solo 401(k)) allowing significantly higher deductible contributions than a Traditional IRA, directly lowering your AGI.",
+        "where_es": "Se ingresan en **Schedule 1 y 1-A → Parte II Ajustes → Línea 16 Planes Retiro SEP / SIMPLE**.",
+        "where_en": "Entered under **Schedule 1 & 1-A → Part II Adjustments → Line 16 SEP / SIMPLE Plans**.",
+        "action": {"tab": "sch1_1a", "label_es": "Ir a Schedule 1 (Ajustes)", "label_en": "Open Schedule 1 (Adjustments)"},
+        "followups_es": ["¿Qué es trabajo por cuenta propia?", "¿Cuánto ahorro si aporto $3,000 a una IRA tradicional?"],
+        "followups_en": ["What is Self-Employment?", "How much would I save contributing $3,000 to an IRA?"],
+    },
+    {
+        "id": "deuda_condonada_1099c",
+        "aliases": ["deuda condonada", "1099-c", "1099c", "form 1099-c", "canceled debt", "cancelacion de deuda"],
+        "term_es": "Deuda Condonada / Cancelada (Form 1099-C → Schedule 1 Línea 8c)",
+        "term_en": "Canceled Debt (Form 1099-C → Schedule 1 Line 8c)",
+        "def_es": "Si un banco o acreedor te perdona o cancela **$600 o más** de una deuda (ej. tarjeta de crédito o préstamo), emite el **Form 1099-C** y el IRS generalmente lo considera **ingreso tributable** (salvo excepciones legales como quiebra o insolvencia mediante Form 982).",
+        "def_en": "If a lender cancels or forgives **$600 or more** of debt (such as a credit card or loan), they issue **Form 1099-C** and the IRS generally treats it as **taxable income** (unless an exclusion like bankruptcy or insolvency applies via Form 982).",
+        "where_es": "Se reporta en **Schedule 1 y 1-A → Parte I → Línea 8c Deuda Condonada (1099-C)**.",
+        "where_en": "Reported under **Schedule 1 & 1-A → Part I → Line 8c Canceled Debt (1099-C)**.",
+        "action": {"tab": "sch1_1a", "label_es": "Ir a Schedule 1", "label_en": "Open Schedule 1"},
+        "followups_es": ["¿Qué son ingresos?", "¿Qué es un Schedule?"],
+        "followups_en": ["What is Income?", "What is a Schedule?"],
+    },
+    {
+        "id": "mfs_exception_8962",
+        "aliases": ["excepcion mfs", "abuso abandono", "mfs exception", "excepcion mfs abuso", "form 8962 linea a"],
+        "term_es": "Excepción MFS por Abuso o Abandono (Form 8962 Línea A)",
+        "term_en": "MFS Domestic Abuse / Spousal Abandonment Exception (Form 8962 Line A)",
+        "def_es": "Normalmente, quienes declaran **Casado por Separado (MFS)** no califican para el Crédito de Prima de Salud (**Form 8962 / 1095-A**). Sin embargo, la **Línea A del Form 8962** permite una excepción legal si declaras MFS por **violencia doméstica o abandono conyugal** (máximo 3 años consecutivos).",
+        "def_en": "Normally, **Married Filing Separately (MFS)** filers are ineligible for the Premium Tax Credit (**Form 8962 / 1095-A**). However, **Form 8962 Line A** grants an exception for victims of **domestic abuse or spousal abandonment** (up to 3 consecutive years).",
+        "where_es": "Se marca en **Ingresos y Formularios → Form 1095-A → Línea A: Excepción MFS**.",
+        "where_en": "Checked under **Income & Forms → Form 1095-A → Line A: MFS Exception**.",
+        "action": {"tab": "income", "label_es": "Ir a Form 1095-A / 8962", "label_en": "Open Form 1095-A / 8962"},
+        "followups_es": ["¿Qué es la 1095-A?", "¿Qué son FPL, APTC y PTC?"],
+        "followups_en": ["What is Form 1095-A?", "What are FPL, APTC, and PTC?"],
+    },
+    {
+        "id": "amt_6251",
+        "aliases": ["amt", "impuesto minimo alternativo", "alternative minimum tax", "6251", "form 6251"],
+        "term_es": "AMT — Impuesto Mínimo Alternativo (Form 6251 / Schedule 2 Línea 2)",
+        "term_en": "AMT — Alternative Minimum Tax (Form 6251 / Schedule 2 Line 2)",
+        "def_es": "Es un cálculo fiscal paralelo del IRS diseñado principalmente para ingresos altos con ciertas partidas preferenciales (como opciones de acciones ISO) que asegura un impuesto mínimo. La gran mayoría de contribuyentes con W-2 normal tiene **$0** de AMT.",
+        "def_en": "A parallel IRS tax calculation mainly affecting high-income taxpayers with specific preference items (such as exercised ISO stock options) to ensure a minimum federal tax. Most typical W-2 taxpayers owe **$0** AMT.",
+        "where_es": "Si tu CPA o Form 6251 indica un monto, se ingresa en **Deducciones, Créditos y Pagos → Schedule 2 Línea 2**.",
+        "where_en": "If applicable from Form 6251, enter it under **Deductions, Credits & Pay → Schedule 2 Line 2**.",
+        "action": {"tab": "deductions", "label_es": "Ir a Schedule 2", "label_en": "Open Schedule 2"},
+        "followups_es": ["¿Qué es un Schedule?", "¿Qué es el impuesto federal?"],
+        "followups_en": ["What is a Schedule?", "What is Federal Income Tax?"],
+    },
+    {
+        "id": "credits_2441_8863_8880",
+        "aliases": ["aotc", "8863", "form 8863", "credito educacion", "2441", "form 2441", "cuidado de hijos", "child and dependent care", "8880", "form 8880", "savers credit", "credito ahorro retiro"],
+        "term_es": "Créditos de Cuidado de Hijos (2441), Educación AOTC (8863) y Ahorro Retiro (8880)",
+        "term_en": "Child Care (2441), Education AOTC (8863) & Saver's Credit (8880)",
+        "def_es": "Son tres créditos federales muy útiles que reducen tu impuesto: **Form 2441** (guardería/cuido de hijos <13 años para que puedas trabajar), **Form 8863 / AOTC** (crédito universitario hasta $2,500 por estudiante, hasta $1,000 reembolsable) y **Form 8880** (*Saver's Credit* por aportar a IRA/401k con ingresos bajos o moderados).",
+        "def_en": "Three valuable tax credits: **Form 2441** (daycare/care expenses for children under 13 while you work), **Form 8863 / AOTC** (college credit up to $2,500/student, up to $1,000 refundable), and **Form 8880** (*Saver's Credit* for IRA/401k contributions at low-to-moderate incomes).",
+        "where_es": "Sus montos se ingresan en **Deducciones, Créditos y Pagos → Schedule 3 y Créditos Reembolsables**.",
+        "where_en": "Entered under **Deductions, Credits & Pay → Schedule 3 & Refundable Credits**.",
+        "action": {"tab": "deductions", "label_es": "Ir a Créditos (Schedule 3)", "label_en": "Open Credits (Schedule 3)"},
+        "followups_es": ["¿Qué es un crédito fiscal?", "¿Qué es el Form 1098-E / 1098-T?"],
+        "followups_en": ["What is a tax credit?", "What is Form 1098-E / 1098-T?"],
+    },
+    {
+        "id": "w4_exempt_step2c",
+        "aliases": ["declarar exento", "claim exempt", "exento w4", "exento w-4", "paso 2c", "casilla paso 2c", "step 2c", "2 empleos similares"],
+        "term_es": "Declarar Exento y Casilla Paso 2(c) (Form W-4)",
+        "term_en": "Claim Exempt & Step 2(c) Checkbox (Form W-4)",
+        "def_es": "En la **Calculadora W-4**: **(1) Casilla Paso 2(c):** márcala si tú (o tú y tu cónyuge) tienen exactamente **2 empleos con salarios parecidos** para evitar que les retengan de menos. **(2) Declarar Exento:** solo aplica si el año pasado tuviste **$0 de impuesto federal** Y este año también esperas deber **$0** (detiene la retención federal en tus cheques).",
+        "def_en": "In the **W-4 Calculator**: **(1) Step 2(c) Checkbox:** check if you (or you & spouse) hold **2 jobs with similar pay** so your employers don't under-withhold. **(2) Claim Exempt:** allowed only if you had **$0 federal tax liability last year** AND expect **$0 this year** (stops federal income tax withholding).",
+        "where_es": "Se configuran en **Herramientas → Planificador W-4, 1040-ES y Prórrogas → Calculadora Formulario W-4**.",
+        "where_en": "Located under **Tools → W-4, 1040-ES & Extensions → Form W-4 Calculator**.",
+        "action": {"tool": "planner", "label_es": "Abrir Calculadora W-4", "label_en": "Open W-4 Calculator"},
+        "followups_es": ["¿Qué es el Form W-4?", "¿Qué es el Planificador W-4?"],
+        "followups_en": ["What is Form W-4?", "What is the W-4 Planner?"],
+    },
+    {
+        "id": "farmer_fisherman_es",
+        "aliases": ["agricultor pescador", "agricultor", "pescador", "farmer fisherman", "qualified farmer", "66 2/3", "agricultor calificado"],
+        "term_es": "Agricultor / Pescador Calificado (66⅔% — Form 1040-ES)",
+        "term_en": "Qualified Farmer / Fisherman (66⅔% — Form 1040-ES)",
+        "def_es": "Regla especial de **Safe Harbor** en pagos estimados (**1040-ES**): si al menos **dos tercios (66⅔%)** de tu ingreso bruto proviene de agricultura o pesca, el pago requerido baja del 90 % al **66⅔%** del impuesto del año actual (y solo requieres 1 pago estimado el 15 de enero o declarar antes del 1 de marzo).",
+        "def_en": "Special **1040-ES Safe Harbor** rule: if at least **two-thirds (66⅔%)** of your gross income is from farming or fishing, your required estimated payment drops from 90% to **66⅔%** of current-year tax (with a single Jan 15 voucher or March 1 filing option).",
+        "where_es": "Se marca en **Herramientas → Planificador W-4, 1040-ES y Prórrogas → Formulario 1040-ES**.",
+        "where_en": "Checked under **Tools → W-4, 1040-ES & Extensions → Form 1040-ES**.",
+        "action": {"tool": "planner", "label_es": "Abrir Planificador 1040-ES", "label_en": "Open 1040-ES Planner"},
+        "followups_es": ["¿Qué es Safe Harbor?", "¿Cómo funcionan el Form W-4 y 1040-ES?"],
+        "followups_en": ["What is Safe Harbor?", "How do Form W-4 and 1040-ES work?"],
+    },
+    {
+        "id": "form_1040nr_and_9465_12c",
+        "aliases": ["1040-nr", "1040nr", "form 1040-nr", "no residente", "exencion tarifa bajos ingresos", "low-income fee waiver", "low income fee waiver", "12c", "linea 12c"],
+        "term_es": "Form 1040-NR (4868 L.9) y Exención Tarifa Bajos Ingresos (9465 L.12c)",
+        "term_en": "Form 1040-NR (4868 L.9) & Low-Income Fee Waiver (9465 L.12c)",
+        "def_es": "**Form 1040-NR (Form 4868 Línea 9):** aplica solo a extranjeros no residentes sin retención salarial cuya fecha límite original es el 15 de junio. **Exención Tarifa Bajos Ingresos (Form 9465 Línea 12c):** si tu AGI está en o por debajo del 250 % del nivel de pobreza federal, el IRS reduce o elimina la tarifa de apertura del plan de pagos mensuales.",
+        "def_en": "**Form 1040-NR (Form 4868 Line 9):** applies only to nonresident aliens with no wage withholding (whose original due date is June 15). **Low-Income Fee Waiver (Form 9465 Line 12c):** if your AGI is at or below 250% of the federal poverty level, the IRS waives or lowers the installment plan setup fee.",
+        "where_es": "Ambas casillas están en **Herramientas → Planificador W-4, 1040-ES y Prórrogas** (en las tarjetas de Form 4868 y Form 9465).",
+        "where_en": "Both checkboxes live under **Tools → W-4, 1040-ES & Extensions** (on the Form 4868 and Form 9465 cards).",
+        "action": {"tool": "planner", "label_es": "Abrir Planificador 4868 / 9465", "label_en": "Open 4868 / 9465 Planner"},
+        "followups_es": ["Explica prórroga Form 4868 y plan de pagos Form 9465", "¿Qué es el Planificador W-4?"],
+        "followups_en": ["Explain Form 4868 extension & Form 9465 payment plan", "What is the W-4 Planner?"],
+    },
+    {
+        "id": "naics_business_code",
+        "aliases": ["codigo de negocio", "codigo naics", "naics", "6 digitos", "linea b schedule c", "principal business code"],
+        "term_es": "Código de Negocio de 6 Dígitos (NAICS — Schedule C Línea B)",
+        "term_en": "6-Digit Principal Business Code (NAICS — Schedule C Line B)",
+        "def_es": "Es el código numérico de **6 dígitos** publicado en las instrucciones del **Schedule C** (basado en el sistema NAICS) que clasifica a qué industria pertenece tu negocio o actividad independiente (por ejemplo, `485300` para conductores de taxi/rideshare o `541510` para servicios de programación/IT).",
+        "def_en": "The **6-digit numeric code** listed in the IRS **Schedule C** instructions (based on NAICS) classifying your business or freelance industry (for example, `485300` for rideshare/taxi drivers or `541510` for computer/IT services).",
+        "where_es": "Se ingresa en **Ingresos y Formularios → Schedule C → Línea B Código de Negocio (6 dígitos)**.",
+        "where_en": "Entered under **Income & Forms → Schedule C → Line B Business Code (6 digits)**.",
+        "action": {"tab": "income", "label_es": "Ir a Schedule C", "label_en": "Open Schedule C"},
+        "followups_es": ["¿Qué es trabajo por cuenta propia?", "¿Qué es el Form 1099-NEC?"],
+        "followups_en": ["What is Self-Employment?", "What is Form 1099-NEC?"],
+    },
+    {
+        "id": "sales_tax_and_carryover",
+        "aliases": ["impuesto general sobre ventas", "impuesto sobre ventas", "sales tax election", "remanente caridad", "charitable carryover", "carryover", "arrastre"],
+        "term_es": "Impuesto General sobre Ventas (Sch A 5a) y Remanente / Carryover",
+        "term_en": "General Sales Tax Election (Sch A 5a) & Carryover",
+        "def_es": "**Impuesto sobre Ventas (Schedule A 5a):** permite elegir deducir impuestos estatales sobre ventas (IVU/Sales Tax) en vez de impuesto estatal sobre ingresos — muy útil en estados sin impuesto sobre la renta como FL, TX, NV o WA (sujeto al tope SALT). **Remanente / Carryover:** exceso de donativos o pérdidas de capital de años pasados que no pudiste usar antes y se arrastra a este año.",
+        "def_en": "**Sales Tax Election (Schedule A 5a):** lets you deduct state general sales taxes instead of state income taxes—especially valuable in no-income-tax states like FL, TX, NV, or WA (subject to the SALT cap). **Carryover:** unused prior-year charitable contributions or capital losses carried forward to reduce this year's taxes.",
+        "where_es": "Ambos se configuran en **Deducciones, Créditos y Pagos → Desglose Schedule A**.",
+        "where_en": "Both are configured under **Deductions, Credits & Pay → Schedule A Breakdown**.",
+        "action": {"tab": "deductions", "label_es": "Ir a Schedule A", "label_en": "Open Schedule A"},
+        "followups_es": ["¿Cuál es la Deducción Estándar y el límite SALT en 2026?", "¿Qué son donativos o caridad?"],
+        "followups_en": ["What are the 2026 Standard Deduction and SALT caps?", "What are charitable contributions?"],
     },
 ]
 
 
-# Build fast exact alias index once at import (tiny: ~150 strings, < 20 KB RAM)
+# Build fast exact alias index once at import (~450 strings, < 60 KB RAM)
 _ALIAS_INDEX: dict[str, dict[str, Any]] = {}
 for _item in GLOSSARY_ENTRIES:
     for _al in _item["aliases"]:
         _ALIAS_INDEX[_norm(_al)] = _item
+_ALIAS_KEYS_FUZZY: list[str] = [k for k in _ALIAS_INDEX.keys() if len(k) >= 4]
 
 
 def _clean_target_phrase(raw_target: str) -> str:
     s = _norm(raw_target)
     s = re.sub(r"[¿¡?!.,:;\"'()]+", " ", s)
-    # Strip trailing filler like "en la aplicacion", "en taxprep", "en la hipoteca", "mean"
+    s = _DEF_SUFFIX_RE.sub(" ", s)
     s = re.sub(
         r"\b(en la aplicacion|en la app|en taxprep|en la forma 1040|en el 1040|en la 1040|"
-        r"de la hipoteca|en la hipoteca|del formulario|in the app|in taxprep|mean|means)\b",
+        r"de la hipoteca|en la hipoteca|del formulario|las tres letras|las siglas|la sigla|"
+        r"y como se usa|como se usa|para que sirve|necesito|debo subir|subo|"
+        r"in the app|in taxprep|stand for|used for|mean|means)\b",
         " ",
         s,
     )
-    s = re.sub(r"^(?:el|la|los|las|un|una|the|a|an)\s+", "", s.strip())
+    s = re.sub(r"^(?:el|la|los|las|un|una|unos|unas|the|a|an)\s+", "", s.strip())
     return re.sub(r"\s+", " ", s).strip()
+
+
+def _format_glossary_action(act: Optional[dict[str, Any]], is_es: bool) -> Optional[dict[str, str]]:
+    if not act:
+        return None
+    out: dict[str, str] = {"label": act["label_es" if is_es else "label_en"]}
+    for key in ("tab", "tool", "modal"):
+        if act.get(key):
+            out[key] = str(act[key])
+    return out
+
+
+def suggest_glossary_chips(question: str, *, is_es: bool, limit: int = 3) -> list[str]:
+    """Return up to `limit` clickable glossary questions closest to `question`."""
+    cleaned = _clean_target_phrase(question)
+    if not cleaned:
+        return []
+    tokens = [w for w in cleaned.split() if len(w) >= 3]
+    scored: list[tuple[float, dict[str, Any]]] = []
+    seen_ids: set[str] = set()
+    for item in GLOSSARY_ENTRIES:
+        best = 0.0
+        for al in item["aliases"]:
+            an = _norm(al)
+            if cleaned in an or an in cleaned:
+                best = max(best, 0.92)
+            for tok in tokens:
+                if tok in an:
+                    best = max(best, 0.78)
+                elif len(tok) >= 4 and len(an) >= 4:
+                    ratio = difflib.SequenceMatcher(None, tok, an).ratio()
+                    if ratio >= 0.74:
+                        best = max(best, ratio)
+        if best >= 0.74 and item["id"] not in seen_ids:
+            seen_ids.add(item["id"])
+            scored.append((best, item))
+    scored.sort(key=lambda kv: kv[0], reverse=True)
+    chips: list[str] = []
+    for _, item in scored[:limit]:
+        term = item["term_es"] if is_es else item["term_en"]
+        short_term = term.split("(")[0].strip()
+        chips.append(f"¿Qué es {short_term}?" if is_es else f"What is {short_term}?")
+    return chips
 
 
 def lookup_glossary_term(
@@ -597,27 +1613,30 @@ def lookup_glossary_term(
     tax_year: int = 2026,
     meta: Optional[dict[str, Any]] = None,
 ) -> Optional[dict[str, Any]]:
-    """Return a concise glossary response if the user asks for a term/field/form definition."""
+    """Return a concise glossary response if the user asks for a term/field/form definition or how to use an app feature."""
     q_norm = _norm(question)
-    if not q_norm or len(q_norm) > 120:
+    if not q_norm or len(q_norm) > 140:
         return None
     if _DEEP_RULE_GUARD_RE.search(q_norm):
         return None
 
     m_prefix = _DEF_PREFIX_RE.match(q_norm)
-    is_bare_term = (m_prefix is None) and len(q_norm.split()) <= 3
+    m_suffix = _DEF_SUFFIX_RE.search(q_norm)
+    is_bare_term = (m_prefix is None and m_suffix is None) and len(q_norm.split()) <= 3
 
-    if not m_prefix and not is_bare_term:
+    if not m_prefix and not m_suffix and not is_bare_term:
         return None
 
-    candidate = _clean_target_phrase(q_norm[m_prefix.end() :] if m_prefix else q_norm)
+    raw_body = q_norm[m_prefix.end() :] if m_prefix else q_norm
+    candidate = _clean_target_phrase(raw_body)
     if not candidate:
         return None
 
+    # 1) Exact alias match
     entry = _ALIAS_INDEX.get(candidate)
 
-    # Also match longest alias contained as a whole word inside a short definitional query
-    if entry is None and m_prefix is not None and len(candidate.split()) <= 6:
+    # 2) Longest whole-word alias contained inside short definitional query
+    if entry is None and (m_prefix is not None or m_suffix is not None) and len(candidate.split()) <= 7:
         best_len = 0
         for alias, item in _ALIAS_INDEX.items():
             if len(alias) >= 2:
@@ -626,31 +1645,44 @@ def lookup_glossary_term(
                     best_len = len(alias)
                     entry = item
 
+    # 3) Typo-tolerant fuzzy match on glossary aliases (e.g., "deduciones", "boveda", "dependiete", "formualrio")
+    if entry is None and len(candidate) >= 4:
+        close = difflib.get_close_matches(candidate, _ALIAS_KEYS_FUZZY, n=1, cutoff=0.82)
+        if close:
+            entry = _ALIAS_INDEX[close[0]]
+        elif m_prefix is not None or m_suffix is not None:
+            for tok in candidate.split():
+                if len(tok) >= 5:
+                    close_tok = difflib.get_close_matches(tok, _ALIAS_KEYS_FUZZY, n=1, cutoff=0.84)
+                    if close_tok:
+                        entry = _ALIAS_INDEX[close_tok[0]]
+                        break
+
     if entry is None:
         return None
 
     is_es = str(lang or "en").lower().startswith("es")
     yr = int(tax_year or 2026)
-    act = entry.get("action")
-    action_out = None
-    if act:
-        action_out = {
-            "tab": act["tab"],
-            "label": act["label_es" if is_es else "label_en"],
-        }
+    action_out = _format_glossary_action(entry.get("action"), is_es)
+
+    bullets: list[str] = []
+    how_txt = entry.get("how_es" if is_es else "how_en")
+    if how_txt:
+        bullets.append(
+            f"**Cómo se usa:** {how_txt}" if is_es else f"**How to use it:** {how_txt}"
+        )
+    bullets.append(
+        f"**Dónde se usa en TaxPrep Local:** {entry['where_es']}"
+        if is_es
+        else f"**Where it's used in TaxPrep Local:** {entry['where_en']}"
+    )
 
     return {
         "ok": True,
         "topic_id": f"glossary_{entry['id']}",
         "title": entry["term_es"] if is_es else entry["term_en"],
         "summary": entry["def_es"] if is_es else entry["def_en"],
-        "bullets": [
-            (
-                f"**Dónde se usa en TaxPrep Local:** {entry['where_es']}"
-                if is_es
-                else f"**Where it's used in TaxPrep Local:** {entry['where_en']}"
-            )
-        ],
+        "bullets": bullets,
         "source": (
             f"Diccionario Fiscal de TaxPrep Local ({yr}) + Glosario IRS"
             if is_es

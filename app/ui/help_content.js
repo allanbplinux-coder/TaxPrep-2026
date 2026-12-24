@@ -8,42 +8,42 @@ window.HELP_CONTENT = {
       en: {
         title: "Create or Select a Return Profile",
         whatToEnter: "Before attaching PDFs or entering data, click '+ New Profile' in the top-left sidebar (or pick an existing one from the dropdown). Set a clear Profile Name, choose the Tax Year (2026 Official or 2027 Provisional), and select your Filing Status (Single, MFJ, MFS, HOH, or QSS). If you ever remove a profile with '🗑️ Delete', it asks confirmation first.",
-        autoDoes: "Creates a completely isolated, AES-256-GCM encrypted workspace for that taxpayer — keeping Form 1040 data, Vault PDFs, Quick Notes, TextoDocx drafts, Amount Adder, and Missing Docs strictly separated per profile so switching people never mixes documents. Deleting a profile wipes its Vault folder and compacts SQLite (VACUUM) leaving zero trace.",
+        autoDoes: "Creates a completely isolated, AES-256-GCM encrypted workspace for that taxpayer — keeping Form 1040 data, Vault PDFs, Quick Notes, TextoDocx drafts, and Amount Adder strictly separated per profile so switching people never mixes documents. Deleting a profile wipes its Vault folder and compacts SQLite (VACUUM) leaving zero trace.",
       },
       es: {
         title: "Crear o Seleccionar Perfil de Declaración",
         whatToEnter: "Antes de adjuntar PDFs o entrar datos, pulsa '+ Nuevo perfil' en la esquina superior izquierda (o elige uno existente en el desplegable). Escribe el Nombre del perfil, elige el Año Fiscal (2026 Oficial o 2027 Provisional) y selecciona el Estado Civil (Single, MFJ, MFS, HOH o QSS). Si luego usas '🗑️ Eliminar', pedirá confirmación antes de borrar.",
-        autoDoes: "Crea un espacio 100% aislado y cifrado automáticamente con AES-256-GCM para esa persona: sus datos del 1040, PDFs en Bóveda, Notas Rápidas, borradores de TextoDocx, Sumador y Lista de Pendientes quedan separados por perfil sin mezclarse nunca. Al eliminar un perfil, se borra su carpeta y se compacta SQLite (VACUUM) sin dejar rastro.",
+        autoDoes: "Crea un espacio 100% aislado y cifrado automáticamente con AES-256-GCM para esa persona: sus datos del 1040, PDFs en Bóveda, Notas Rápidas, borradores de TextoDocx y Sumador quedan separados por perfil sin mezclarse nunca. Al eliminar un perfil, se borra su carpeta y se compacta SQLite (VACUUM) sin dejar rastro.",
       },
     },
     {
       step: 2,
-      tab: "vault",
-      icon: "📁",
-      en: {
-        title: "Encrypted Documents Vault & Reference PDF Viewer",
-        whatToEnter: "Click '+ Attach PDF' to store your W-2, 1098 (Mortgage), 1098-VLI (Vehicle Loan), 1095-A/B/C (Health), 1099-INT/DIV/R/NEC/MISC/K/G/SA/DA, 1098-E/T, W-2G, 1099-B, or SSA-1099 PDFs locally—all 20 supported IRS forms are auto-detected automatically (even when selecting multiple files or PDFs with cover letters), and any OTHER scan can be re-tagged right on its card.",
-        autoDoes: "Encrypts every stored PDF on disk with AES-256-GCM (Windows DPAPI) strictly isolated per profile. Clicking '👁️ View PDF' decrypts strictly in RAM and opens Side-by-Side with Highlight/Select active by default (plus Hand mode, Floating, Resizable, Fullscreen ⛶, Save to PC, and safe delete confirmation).",
-      },
-      es: {
-        title: "Bóveda Cifrada de Documentos y Visor PDF",
-        whatToEnter: "Pulsa '+ Adjuntar PDF' para guardar tus PDFs de W-2, 1098, 1098-VLI, 1095-A/B/C, 1099-INT/DIV/R/NEC/MISC/K/G/SA/DA, 1098-E/T, W-2G, 1099-B o SSA-1099: las 20 formas compatibles se autodetectan automáticamente (incluso al seleccionar varios archivos o con carta de portada), y cualquier archivo OTHER puede reclasificarse directo en su tarjeta.",
-        autoDoes: "Cifra cada PDF en disco automáticamente con AES-256-GCM (Windows DPAPI) separado por perfil. Al pulsar '👁️ Ver PDF', se descifra solo en memoria RAM y se abre Lado a Lado con Sombrear activo por defecto (o cambia a manita, Flotante, redimensionable, Pantalla Completa ⛶, Guardar en PC y confirmación antes de quitar).",
-      },
-    },
-    {
-      step: 3,
       tab: "personal",
       icon: "👤",
       en: {
         title: "Personal Information, SSN Privacy & Dependents",
         whatToEnter: "Confirm your Tax Year, Filing Status, and IRS Rounding Mode, then enter names (including optional Maternal Second Last Name), SSN, Date of Birth, occupation, phone, mailing address, and dependents (including citizenship/SSN status and months lived in the U.S.).",
-        autoDoes: "All personal data and SSNs are encrypted automatically with AES-256-GCM. SSNs start hidden with an individual 👁️ toggle, Spouse fields auto-hide for Single/HOH/QSS, and dependent rules feed Schedule 8812 (CTC $2,200 / ODC $500) and Schedule EIC.",
+        autoDoes: "All personal data and SSNs are encrypted automatically with AES-256-GCM. SSNs start hidden with an individual toggle, Spouse fields auto-hide for Single/HOH/QSS, and dependent rules feed Schedule 8812 (CTC $2,200 / ODC $500) and Schedule EIC.",
       },
       es: {
         title: "Datos Personales, Privacidad SSN y Dependientes",
         whatToEnter: "Confirma Año Fiscal, Estado Civil y Redondeo IRS; luego ingresa nombre, Apellido Paterno y Materno opcional, SSN, fecha de nacimiento, ocupación, teléfono, dirección postal y dependientes (incluyendo ciudadanía/SSN y meses vividos en EE. UU.).",
-        autoDoes: "Todos los datos personales y SSN se cifran automáticamente con AES-256-GCM. Los SSN inician ocultos con ojo 👁️ individual, el cónyuge se oculta automáticamente en Single/HOH/QSS y las reglas de dependientes alimentan Schedule 8812 (CTC $2,200 / ODC $500) y Schedule EIC.",
+        autoDoes: "Todos los datos personales y SSN se cifran automáticamente con AES-256-GCM. Los SSN inician ocultos con botón individual Mostrar/Ocultar, el cónyuge se oculta automáticamente en Single/HOH/QSS y las reglas de dependientes alimentan Schedule 8812 (CTC $2,200 / ODC $500) y Schedule EIC.",
+      },
+    },
+    {
+      step: 3,
+      tab: "vault",
+      icon: "📁",
+      en: {
+        title: "Encrypted Documents Vault & Reference PDF Viewer (Optional)",
+        whatToEnter: "Right before entering income, click '+ Attach PDF' to store your W-2, 1098 (Mortgage), 1098-VLI (Vehicle Loan), 1095-A/B/C (Health), 1099-INT/DIV/R/NEC/MISC/K/G/SA/DA, 1098-E/T, W-2G, 1099-B, or SSA-1099 PDFs locally—all 20 supported IRS forms are auto-detected automatically (even when selecting multiple files), and any OTHER scan can be re-tagged right on its card.",
+        autoDoes: "Encrypts every stored PDF on disk with AES-256-GCM (Windows DPAPI) strictly isolated per profile. Clicking 'View PDF' decrypts strictly in RAM and opens Side-by-Side with blue-box text copy active by default (plus Move toggle / Spacebar, Floating, Fullscreen ⛶, Save to PC, and safe delete confirmation).",
+      },
+      es: {
+        title: "Bóveda Cifrada de Documentos y Visor PDF (Opcional)",
+        whatToEnter: "Justo antes de llenar tus ingresos, pulsa '+ Adjuntar PDF' para guardar tus PDFs de W-2, 1098, 1098-VLI, 1095-A/B/C, 1099-INT/DIV/R/NEC/MISC/K/G/SA/DA, 1098-E/T, W-2G, 1099-B o SSA-1099: las 20 formas compatibles se autodetectan automáticamente (incluso al seleccionar varios archivos), y cualquier archivo OTHER puede reclasificarse directo en su tarjeta.",
+        autoDoes: "Cifra cada PDF en disco automáticamente con AES-256-GCM (Windows DPAPI) separado por perfil. Al pulsar 'Ver PDF', se descifra solo en memoria RAM y se abre Lado a Lado con recuadro azul de copiado activo por defecto (o cambia a Mover / Espacio, Flotante, Pantalla Completa ⛶, Guardar en PC y confirmación antes de quitar).",
       },
     },
     {
@@ -93,17 +93,17 @@ window.HELP_CONTENT = {
     },
     {
       step: 7,
-      tab: "inspector",
-      icon: "📊",
+      tab: "export",
+      icon: "🖨️",
       en: {
-        title: "10-Tab Line Summary, Rates & Red Balance-Due IRS Options",
-        whatToEnter: "Review every calculated line fully translated in EN or ES across Form 1040, Schedule A, Schedule C, Schedule D, Schedule SE, Schedules 1, 1-A, 2, 3, and Form 8962 (1095-A), plus your Effective & Marginal tax rates and IRS.gov quick links. If the top-right box turns red (Amount You Owe), click 'Can't pay in full? IRS options →'.",
-        autoDoes: "Surfaces IRS alerts and 2027 provisional-year warnings, and opens the Balance-Due Options Modal explaining the 180-day Short-Term plan ($0 setup fee), Form 9465 Monthly Installment Plans (Online OPA vs. paper mail), and why Form 4868 only extends filing—not payment.",
+        title: "Pre-Export Checklist, Line-by-Line 1040 Verification & Official IRS PDFs",
+        whatToEnter: "Check the Pre-Export Readiness Checklist at the top: click the Line-by-Line Form 1040 Summary check to review every calculated line (Form 1040 + Schedules + Free File helper) and click '✓ Mark Summary Reviewed & Return'. When it reaches 6/6 Ready, click '💾 Save Complete Packet', '👁️ View Complete Packet', or expand Individual IRS Forms (Optional) to preview/save any form separately.",
+        autoDoes: "Resets the Line Summary check automatically if you later change any numbers, merges and flattens Form 1040 + all applicable schedules in official IRS sequence without watermarks or broken widgets, keeps an encrypted copy in Vault, and offers in-RAM preview on all 19 forms and the EN+ES Liability Waiver.",
       },
       es: {
-        title: "Resumen Completo (10 Pestañas), Tasas y Guía Roja de Saldo a Pagar",
-        whatToEnter: "Revisa cada línea calculada (100% en Español o Inglés) en Form 1040, Schedule A, Schedule C, Schedule D, Schedule SE, Schedules 1, 1-A, 2, 3 y Form 8962 (1095-A), junto con tus tasas efectiva y marginal y enlaces a IRS.gov. Si el cuadro superior derecho sale rojo, pulsa '¿No puedes pagar todo? Opciones IRS →'.",
-        autoDoes: "Muestra alertas fiscales y avisos del año provisional 2027, y abre la guía de Opciones del IRS con el plan corto de 180 días ($0 costo de apertura), Plan de Pagos Mensuales Form 9465 (en línea OPA o correo) y la diferencia clave frente a la prórroga Form 4868.",
+        title: "Verificación Pre-Exportación, Resumen 1040 y PDFs Oficiales del IRS",
+        whatToEnter: "Revisa la Lista de Verificación Pre-Exportación arriba: pulsa el punto de Resumen Línea por Línea 1040 para revisar cada línea calculada (Form 1040 + anexos + guía Free File) y haz clic en '✓ Marcar Resumen Revisado y Volver'. Al llegar a 6/6 Listos, pulsa '💾 Guardar Paquete Completo', '👁️ Ver Paquete Completo' o despliega Formularios Individuales (Opcionales) para ver o guardar cualquier forma por separado.",
+        autoDoes: "Vuelve a pedir revisión automáticamente si luego modificas algún monto, une y aplana Form 1040 + todos los anexos aplicables en el orden oficial del IRS, guarda copia cifrada en Bóveda y permite vista previa en RAM en las 19 formas y la Exención Bilingüe EN+ES.",
       },
     },
     {
@@ -111,48 +111,33 @@ window.HELP_CONTENT = {
       tab: "w4_es",
       icon: "🗓️",
       en: {
-        title: "W-4, 1040-ES & Extensions / Payment Plan (Form 4868 & Form 9465)",
-        whatToEnter: "Enter W-4 job wages/pay periods or prior-year safe-harbor inputs for 1040-ES quarterly vouchers, OR scroll down to enter Form 4868 payment (Line 7) for an Oct 15 filing extension and Form 9465 monthly plan details (initial payment, proposed monthly amount, due day 1–28, optional Direct Debit routing/account & low-income waiver).",
-        autoDoes: "Translates all W-4 / 1040-ES / 4868 / 9465 summaries dynamically for 2026 or 2027, calculates 72-month minimum payments and Online OPA eligibility (≤$50,000), and exports filled official IRS Form W-4, 1040-ES, 4868, and 9465 PDFs right from each card.",
+        title: "Tools → W-4, 1040-ES & Extensions / Payment Plan (Form 4868 & Form 9465)",
+        whatToEnter: "Open '🧰 Tools → W-4, 1040-ES & Extensions' in the top bar whenever you need optional IRS planning forms: Form W-4 (paycheck withholding for your employer), Form 1040-ES quarterly vouchers, Form 4868 (Oct 15 filing extension), or Form 9465 (monthly installment plan). Each card includes a 'ⓘ How to use' pill and a quick 'View' PDF preview button.",
+        autoDoes: "Syncs live with your active profile, translates all summaries dynamically for 2026 or 2027, calculates 72-month minimum payments and Online OPA eligibility (≤$50,000), and previews or exports official filled IRS PDFs right from each card.",
       },
       es: {
-        title: "Planificador W-4, 1040-ES, Prórroga (4868) y Plan de Pagos (9465)",
-        whatToEnter: "Ingresa salarios/periodos para W-4 o datos del año previo para vouchers trimestrales 1040-ES, o baja para llenar Form 4868 (abono Línea 7 para prórroga al 15 oct) y Form 9465 (pago inicial, cuota mensual, día de cobro 1–28, débito directo bancario opcional y exención de bajo ingreso).",
-        autoDoes: "Muestra todos los resultados en Español o Inglés según el año fiscal (2026/2027), calcula el mínimo sugerido a 72 meses y elegibilidad Online OPA (≤$50,000), y te permite exportar los PDFs oficiales llenos de W-4, 1040-ES, 4868 y 9465 directamente.",
+        title: "Herramientas → Planificador W-4, 1040-ES, Prórroga (4868) y Plan de Pagos (9465)",
+        whatToEnter: "Abre '🧰 Herramientas → Planificador W-4, 1040-ES y Prórrogas' en la barra superior cuando necesites formularios opcionales de planificación: Form W-4 (retención para entregar a tu empleador), vouchers trimestrales 1040-ES, Form 4868 (prórroga al 15 oct) o Form 9465 (plan de pagos mensuales). Cada tarjeta incluye la pastilla 'ⓘ ¿Para qué sirve?' y el botón 'Ver' para vista previa.",
+        autoDoes: "Se sincroniza en vivo con tu perfil activo, muestra todos los resultados en Español o Inglés (2026/2027), calcula el mínimo sugerido a 72 meses y elegibilidad Online OPA (≤$50,000), y previsualiza o exporta los PDFs oficiales directamente.",
       },
     },
     {
       step: 9,
-      tab: "export",
-      icon: "🖨️",
-      en: {
-        title: "Pre-Export Checklist, Official IRS PDFs (All Schedules) & Waiver",
-        whatToEnter: "Check the Pre-Export Readiness Checklist at the top: when it reaches 6/6 Ready, the Complete 2026 Federal Return Packet card turns green. Click '💾 Save Complete Packet' (shows the mandatory free-assistance notice first, then saves to your PC & encrypted Vault without launching a browser) or '👁️ View Complete Packet' to inspect it in the built-in Floating/Fullscreen viewer. Official IRS Links (Free File / IP PIN) and the Bilingual Liability Waiver sit right below.",
-        autoDoes: "Merges and flattens Form 1040 + all applicable schedules (1, 1-A, 2, 3, 3-A, A, B, C, D, 8949, SE, 8812, EIC, 8962) in official IRS sequence without watermarks or broken browser widgets, stamps both last names, SSNs, VINs & checkboxes, keeps an encrypted copy in Vault, and generates the 2-page EN+ES Liability Waiver.",
-      },
-      es: {
-        title: "Verificación Pre-Exportación, PDFs Oficiales (Todos los Anexos) y Exención",
-        whatToEnter: "Revisa arriba la Lista de Verificación Pre-Exportación: al llegar a 6/6 Listos en verde, el borde de Paquete Completo cambia a verde. Pulsa '💾 Guardar Paquete Completo' (muestra el aviso legal obligatorio y guarda en tu PC y Bóveda cifrada sin abrir navegador externo) o '👁️ Ver Paquete Completo' para verlo en el visor flotante/pantalla completa integrado. Debajo tienes Enlaces Oficiales del IRS y la Exención Bilingüe.",
-        autoDoes: "Une y aplana Form 1040 + todos los anexos aplicables (1, 1-A, 2, 3, 3-A, A, B, C, D, 8949, SE, 8812, EIC, 8962) en el orden oficial del IRS sin errores en Edge/navegadores, estampa dos apellidos, SSN, VIN y casillas X, conserva copia cifrada en Bóveda y crea la Exención Bilingüe EN+ES.",
-      },
-    },
-    {
-      step: 10,
       tab: "tools",
       icon: "🧰",
       en: {
         title: "Built-In Floating Tools, TextoDocx & TaxPrep AI Assistant (100% Offline)",
-        whatToEnter: "Click '🧰 Tools' in the top bar to open one or several independent movable windows while working on your return: Calculator (with operation history), Per-Profile Notes, Amount & Mileage Adder (2026 IRS mileage rates), Days & Deadlines Calculator, SSN/EIN/ITIN/Routing Validator (with password masking for SSN/ITIN), Missing Docs Checklist, TextoDocx (US Letter 8.5\" × 11\" studio), and ✨ TaxPrep AI Assistant (also accessible from FAQs).",
-        autoDoes: "All 8 tools run 100% offline, switch language automatically with Settings, store Notes/TextoDocx/Adder/Checklist AES-256-GCM encrypted per profile in SQLite (included in .zip backups), and support right-click Copy/Cut/Paste. TaxPrep AI answers Form 1040 & IRS tax-law questions and explains your open return's calculations live in RAM without ever showing or saving SSNs.",
+        whatToEnter: "Click '🧰 Tools' in the top bar to open Calculator (with history), Per-Profile Notes, Amount & Mileage Adder (2026 IRS H1/H2 mileage presets), Days & Deadlines Calculator, SSN/EIN/ITIN/Routing Validator (with password masking), W-4 / 1040-ES / 4868 / 9465 Planner, TextoDocx (US Letter 8.5\" × 11\" studio), and ✨ TaxPrep AI Assistant.",
+        autoDoes: "All 8 tools run 100% offline, switch language automatically with Settings, store Notes/TextoDocx/Adder AES-256-GCM encrypted per profile in SQLite (included in .zip backups), and support right-click Copy/Cut/Paste. TaxPrep AI answers Form 1040 & IRS tax-law questions and explains your open return live in RAM without ever showing or saving SSNs.",
       },
       es: {
         title: "Herramientas Flotantes, TextoDocx y Asistente IA TaxPrep (100% Offline)",
-        whatToEnter: "Pulsa '🧰 Herramientas' en la barra superior para abrir una o varias ventanas flotantes simultáneas: Calculadora (con historial), Bloc de Notas por perfil, Sumadora de Montos/Millas (tarifa IRS 2026), Fechas y Plazos, Validador SSN/EIN/ITIN/Routing (con protección oculta para SSN/ITIN), Documentos Pendientes, TextoDocx (hoja Carta 8.5\" × 11\") y ✨ Asistente IA TaxPrep (también accesible desde Preguntas Frecuentes).",
-        autoDoes: "Las 8 herramientas funcionan 100% sin internet, cambian de idioma junto con Ajustes, guardan Notas/TextoDocx/Sumadora/Pendientes cifrados con AES-256-GCM por perfil en SQLite y admiten clic derecho Copiar/Cortar/Pegar. TaxPrep IA responde dudas oficiales del IRS/Form 1040 y explica en vivo los cálculos de tu perfil en RAM sin mostrar ni guardar SSN.",
+        whatToEnter: "Pulsa '🧰 Herramientas' en la barra superior para abrir Calculadora (con historial), Bloc de Notas por perfil, Sumadora de Montos/Millas (tarifas IRS 2026 Ene–Jun y Jul–Dic), Fechas y Plazos, Validador SSN/EIN/ITIN/Routing (con protección oculta), Planificador W-4/1040-ES/4868/9465, TextoDocx (hoja Carta 8.5\" × 11\") y ✨ Asistente IA TaxPrep.",
+        autoDoes: "Las 8 herramientas funcionan 100% sin internet, cambian de idioma junto con Ajustes, guardan Notas/TextoDocx/Sumadora cifrados con AES-256-GCM por perfil en SQLite y admiten clic derecho Copiar/Cortar/Pegar. TaxPrep IA responde dudas oficiales del IRS/Form 1040 y explica en vivo los cálculos de tu perfil en RAM sin mostrar ni guardar SSN.",
       },
     },
     {
-      step: 11,
+      step: 10,
       tab: "settings",
       icon: "⚙️",
       en: {

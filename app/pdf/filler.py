@@ -1499,6 +1499,21 @@ def _fill_doc_for_kind(
     return doc
 
 
+def generate_form_pdf_bytes(
+    inp: TaxReturnInput,
+    kind: FormKind,
+    res: Form1040Result | None = None,
+) -> bytes:
+    """Fill a single official IRS PDF template and return raw PDF bytes in RAM."""
+    calc = res if res is not None else calculate_return(inp)
+    doc = _fill_doc_for_kind(kind, inp, calc)
+    writer = pypdf.PdfWriter()
+    doc.write_to_writer(writer)
+    buf = io.BytesIO()
+    writer.write(buf)
+    return buf.getvalue()
+
+
 def generate_form_pdf(
     inp: TaxReturnInput,
     kind: FormKind,
@@ -1506,13 +1521,9 @@ def generate_form_pdf(
     res: Form1040Result | None = None,
 ) -> Path:
     """Fill a single official 2026 IRS PDF template and save to output_path."""
-    calc = res if res is not None else calculate_return(inp)
-    doc = _fill_doc_for_kind(kind, inp, calc)
-    writer = pypdf.PdfWriter()
-    doc.write_to_writer(writer)
+    raw = generate_form_pdf_bytes(inp, kind, res=res)
     output_path.parent.mkdir(parents=True, exist_ok=True)
-    with output_path.open("wb") as fh:
-        writer.write(fh)
+    output_path.write_bytes(raw)
     return output_path
 
 
