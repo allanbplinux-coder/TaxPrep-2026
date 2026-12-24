@@ -79,8 +79,10 @@ from app.pdf.textodocx_export import (
     count_document_words,
     generate_textodocx_docx,
     generate_textodocx_pdf,
+    generate_textodocx_pdf_bytes,
     import_textodocx_docx,
     import_textodocx_pdf,
+    render_textodocx_pdf_bytes_page,
     render_textodocx_pdf_page,
 )
 from app.pdf.waiver import generate_waiver_pdf
@@ -164,6 +166,7 @@ class TaxPrepApi:
         self._unlocked: bool = False
         self._failed_logins: int = 0
         self._form_preview_cache: dict[str, Any] = {}
+        self._tdx_preview_cache: dict[str, bytes] = {}
         self._login_cooldown_until: float = 0.0
         self._ingest_installer_seed()
         self._migrate_legacy_vault_files()
@@ -347,6 +350,7 @@ class TaxPrepApi:
             return {"locked": False, "auth_enabled": False}
         self._unlocked = False
         self._form_preview_cache.clear()
+        self._tdx_preview_cache.clear()
         return {"locked": True, "auth_enabled": True}
 
     def configure_auth(
@@ -1368,6 +1372,38 @@ class TaxPrepApi:
         res["cancelled"] = False
         return res
 
+    def preview_textodocx_pdf_page(
+        self,
+        doc_model: dict[str, Any],
+        page_index: int = 0,
+        scale: float = 1.5,
+    ) -> dict[str, Any]:
+        """Render a live in-RAM PDF preview of the active TextoDocx document without saving to disk."""
+        self._require_unlocked()
+        model = doc_model or {}
+        cache_key = hashlib.sha256(
+            json.dumps(model, sort_keys=True, ensure_ascii=False).encode("utf-8")
+        ).hexdigest()
+        pdf_bytes = self._tdx_preview_cache.get(cache_key)
+        if pdf_bytes is None:
+            pdf_bytes = generate_textodocx_pdf_bytes(model)
+            if len(self._tdx_preview_cache) >= 4:
+                self._tdx_preview_cache.clear()
+            self._tdx_preview_cache[cache_key] = pdf_bytes
+        raw_title = str(model.get("title") or "").strip()
+        is_en = str(model.get("lang") or "es").lower().startswith("en")
+        preview_suffix = "(Live Preview)" if is_en else "(Vista previa en RAM)"
+        display_name = f"{raw_title or 'TextoDocx'}.pdf {preview_suffix}"
+        res = render_textodocx_pdf_bytes_page(
+            pdf_bytes,
+            filename=display_name,
+            page_index=int(page_index or 0),
+            scale=float(scale or 1.5),
+        )
+        res["cancelled"] = False
+        res["is_preview"] = True
+        return res
+
     def import_textodocx_pdf_api(self, pdf_path: str) -> dict[str, Any]:
         self._require_unlocked()
         p = Path(str(pdf_path or "").strip())
@@ -1804,6 +1840,8 @@ def launch_desktop_app(headless_check: bool = False) -> int:
         if alt_ico.exists():
             ico_path = alt_ico
 
+    saved_theme = "dark" if str(boot.get("theme") or "light").strip().lower() == "dark" else "light"
+    win_bg = "#0e1526" if saved_theme == "dark" else "#eef2f7"
     index_path = (UI_DIR / "index.html").resolve()
     window = webview.create_window(
         title=f"{APP_NAME} — U.S. Federal Income Tax (100% Offline)",
@@ -1812,7 +1850,7 @@ def launch_desktop_app(headless_check: bool = False) -> int:
         width=1360,
         height=880,
         min_size=(1060, 700),
-        background_color="#0f172a",
+        background_color=win_bg,
     )
     api.attach_window(window)
     webview.start(

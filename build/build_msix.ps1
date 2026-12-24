@@ -3,6 +3,7 @@ param(
     [string]$Publisher = "CN=BastidasTaxPrepLocal",
     [string]$PublisherDisplayName = "Bastidas TaxPrep Local",
     [switch]$SkipPyInstaller,
+    [switch]$SkipTests,
     [switch]$StageOnly
 )
 
@@ -22,6 +23,16 @@ $Version = & $PythonExe -c "import sys; sys.path.insert(0, '.'); from app.config
 $Version = ($Version | Out-String).Trim()
 if (-not $Version) {
     throw "Could not read APP_VERSION from app/config.py"
+}
+
+if (-not $SkipTests) {
+    Write-Host "Running permanent pytest audit suite before building MSIX v$Version..."
+    & $PythonExe -m pytest -q
+    if ($LASTEXITCODE -ne 0) { throw "Automated tests failed (exit code $LASTEXITCODE); aborting MSIX build." }
+
+    Write-Host "Running headless bootstrap check before building MSIX v$Version..."
+    & $PythonExe (Join-Path $RootDir "run_app.py") --headless-check
+    if ($LASTEXITCODE -ne 0) { throw "Headless bootstrap check failed (exit code $LASTEXITCODE); aborting MSIX build." }
 }
 
 Write-Host "Preparing MSIX staging for TaxPrep 2026 v$Version..."

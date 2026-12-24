@@ -6,6 +6,7 @@
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'none';" />
   <title>TaxPrep Local — Federal Income Tax</title>
   <link rel="icon" type="image/png" href="logo.png" />
+  <script src="theme_boot.js"></script>
   <link rel="stylesheet" href="styles.css" />
 </head>
 <body spellcheck="false">
@@ -79,7 +80,7 @@
         <div class="brand-info">
           <div class="brand-title">TaxPrep Local</div>
           <div class="brand-meta">
-            <span id="appVersionBadge" class="brand-ver-badge">v1.3.38</span>
+            <span id="appVersionBadge" class="brand-ver-badge">v1.3.39</span>
             <span id="activeTaxYearBadge" class="brand-form-badge">1040</span>
           </div>
           <div class="brand-sub" data-i18n="appSubtitle">100% Local • IRS 1040</div>
@@ -318,7 +319,7 @@
                 <div class="field"><label data-i18n="ssnLbl">SSN (XXX-XX-XXXX)</label><div class="ssn-input-wrap"><input type="password" maxlength="11" placeholder="123-45-6789" data-ssn-field="1" data-ssn-id="taxpayer" data-bind="taxpayer.ssn" /><button type="button" class="ssn-eye-btn" data-ssn-toggle="taxpayer" title="Show/Hide SSN">👁️</button></div></div>
                 <div class="field"><label data-i18n="dobLbl">Date of Birth</label><input type="date" min="1900-01-01" max="2099-12-31" data-bind="taxpayer.dob" /></div>
                 <div class="field"><label data-i18n="occupationLbl">Occupation</label><input type="text" data-bind="taxpayer.occupation" /></div>
-                <div class="field"><label data-i18n="ipPinLbl">IRS IP PIN (Optional)</label><input type="text" maxlength="6" data-bind="taxpayer.ip_pin" /></div>
+                <div class="field"><label data-i18n="ipPinLbl">IRS IP PIN (Optional)</label><div class="ssn-input-wrap"><input type="password" maxlength="6" data-ssn-field="1" data-ssn-id="tp_ip_pin" data-bind="taxpayer.ip_pin" /><button type="button" class="ssn-eye-btn" data-ssn-toggle="tp_ip_pin" title="Show/Hide IP PIN">👁️</button></div></div>
               </div>
               <p class="muted-sm" style="margin:8px 0 4px 0" data-i18n="ssnNameHint">Enter name and last name(s) (paternal first, maternal second) exactly as printed on the Social Security card.</p>
               <div class="check-row">
@@ -341,7 +342,7 @@
                 <div class="field"><label data-i18n="ssnLbl">SSN (XXX-XX-XXXX)</label><div class="ssn-input-wrap"><input type="password" maxlength="11" placeholder="987-65-4321" data-ssn-field="1" data-ssn-id="spouse" data-bind="spouse.ssn" /><button type="button" class="ssn-eye-btn" data-ssn-toggle="spouse" title="Show/Hide SSN">👁️</button></div></div>
                 <div class="field"><label data-i18n="dobLbl">Date of Birth</label><input type="date" min="1900-01-01" max="2099-12-31" data-bind="spouse.dob" /></div>
                 <div class="field"><label data-i18n="occupationLbl">Occupation</label><input type="text" data-bind="spouse.occupation" /></div>
-                <div class="field"><label data-i18n="ipPinLbl">IRS IP PIN (Optional)</label><input type="text" maxlength="6" data-bind="spouse.ip_pin" /></div>
+                <div class="field"><label data-i18n="ipPinLbl">IRS IP PIN (Optional)</label><div class="ssn-input-wrap"><input type="password" maxlength="6" data-ssn-field="1" data-ssn-id="sp_ip_pin" data-bind="spouse.ip_pin" /><button type="button" class="ssn-eye-btn" data-ssn-toggle="sp_ip_pin" title="Show/Hide IP PIN">👁️</button></div></div>
               </div>
               <p class="muted-sm" style="margin:8px 0 4px 0" data-i18n="ssnNameHint">Enter name and last name(s) (paternal first, maternal second) exactly as printed on the Social Security card.</p>
               <div class="check-row">
@@ -791,7 +792,7 @@
                     </button>
                   </div>
                 </div>
-                <div class="field span-2"><label data-i18n="acctNumLbl">35d. Account Number</label><input type="text" maxlength="17" data-bind="account_number" /></div>
+                <div class="field span-2"><label data-i18n="acctNumLbl">35d. Account Number</label><div class="ssn-input-wrap"><input type="password" maxlength="17" data-ssn-field="1" data-ssn-id="bank_acct" data-bind="account_number" /><button type="button" class="ssn-eye-btn" data-ssn-toggle="bank_acct" title="Show/Hide Account Number">👁️</button></div></div>
               </div>
               <div class="check-row designee-row">
                 <label class="designee-check-lbl">
@@ -854,19 +855,6 @@
 
         <!-- LINE-BY-LINE INSPECTOR (Opened from Pre-Export Readiness Checklist) -->
         <section class="tab-panel" id="tab-inspector">
-          <div class="section-head">
-            <div>
-              <h1 data-i18n="inspectorTitle">2026 Form 1040 & Schedules — Complete Line-by-Line Breakdown</h1>
-              <p class="muted" id="taxRateBadgeRow"></p>
-            </div>
-            <div class="btn-row">
-              <button type="button" id="btnMarkInspectorReviewed" class="btn-primary inspector-review-confirm-btn" data-i18n="markInspectorReviewedBtn">✓ Mark Summary Reviewed &amp; Return</button>
-              <button type="button" class="btn-secondary irs-freefile-open-btn" data-i18n="openFreeFileBtn">🚀 Open IRS Free File (E-File Free)</button>
-              <button type="button" class="btn-secondary irs-ippin-open-btn" data-i18n="openIpPinBtn">🔐 Get / View IP PIN</button>
-              <button type="button" class="btn-secondary irs-open-btn" data-i18n="openIrsLinkBtn">🌐 Open IRS.gov Form 1040</button>
-            </div>
-          </div>
-
           <div class="card freefile-card" id="inspectorFreeFileCard">
             <div class="card-head-row" style="margin-bottom:8px">
               <div>
@@ -889,7 +877,37 @@
             </div>
           </div>
 
+          <div class="section-head">
+            <div>
+              <h1 data-i18n="inspectorTitle">2026 Form 1040 & Schedules — Complete Line-by-Line Breakdown</h1>
+              <p class="muted" id="taxRateBadgeRow"></p>
+              <p class="muted-sm inspector-helper-note" data-i18n="inspectorHelperNote">Review your personal details, entered forms, and calculated Form 1040 lines, then click ✓ Mark Summary Reviewed &amp; Return to turn the Pre-Export Checklist green. You can also keep this screen side-by-side with your browser and use the Copy button on each row to transfer data accurately into IRS Free File or another external portal.</p>
+            </div>
+            <div class="btn-row">
+              <button type="button" id="btnMarkInspectorReviewed" class="btn-primary inspector-review-confirm-btn" data-i18n="markInspectorReviewedBtn">✓ Mark Summary Reviewed &amp; Return</button>
+              <button type="button" class="btn-secondary irs-freefile-open-btn" data-i18n="openFreeFileBtn">🚀 Open IRS Free File (E-File Free)</button>
+              <button type="button" class="btn-secondary irs-ippin-open-btn" data-i18n="openIpPinBtn">🔐 Get / View IP PIN</button>
+              <button type="button" class="btn-secondary irs-open-btn" data-i18n="openIrsLinkBtn">🌐 Open IRS.gov Form 1040</button>
+            </div>
+          </div>
+
+          <div class="inspector-controls-bar" id="inspectorControlsBar">
+            <div class="export-ind-filter-seg" role="group" aria-label="Filter tabs">
+              <button type="button" id="btnInspectorTabsWithData" class="export-ind-filter-btn active" data-inspector-filter="with_data">Only with data (0)</button>
+              <button type="button" id="btnInspectorTabsAll" class="export-ind-filter-btn" data-inspector-filter="all">All (12)</button>
+            </div>
+            <div class="inspector-controls-right">
+              <label class="inspector-hide-zero-lbl" for="chkInspectorHideZero">
+                <input type="checkbox" id="chkInspectorHideZero" checked />
+                <span data-i18n="inspectorHideZeroLbl">Hide $0 lines</span>
+              </label>
+              <button type="button" id="btnInspectorResetCopied" class="btn-ghost-sm inspector-reset-copied-btn hidden" data-i18n="inspectorResetCopiedBtn">Reset checkmarks</button>
+            </div>
+          </div>
+
           <div class="subtabs" id="inspectorSubtabs">
+            <button class="subtab" data-subtab="personal" data-i18n="subtabPersonal">Personal Info</button>
+            <button class="subtab" data-subtab="forms" data-i18n="subtabForms">Forms (W-2, 1098, 1099)</button>
             <button class="subtab active" data-subtab="f1040">Form 1040</button>
             <button class="subtab" data-subtab="scha">Schedule A</button>
             <button class="subtab" data-subtab="schc">Schedule C</button>
@@ -905,9 +923,9 @@
             <table class="ledger-table" id="ledgerTable">
               <thead>
                 <tr>
-                  <th style="width:90px" data-i18n="colLine">Line</th>
-                  <th data-i18n="colDesc">Official IRS Description</th>
-                  <th style="width:150px; text-align:right" data-i18n="colAmt">Amount (USD)</th>
+                  <th style="width:132px; white-space:nowrap" id="ledgerColLine" data-i18n="colLine">Line</th>
+                  <th id="ledgerColDesc" data-i18n="colDesc">Official IRS Description</th>
+                  <th style="width:290px; text-align:right" id="ledgerColAmt" data-i18n="colAmt">Amount (USD)</th>
                   <th style="width:74px; text-align:center" data-i18n="colCopy">Copy</th>
                 </tr>
               </thead>
@@ -1732,7 +1750,7 @@
         <div class="settings-section">
           <div class="card-head-row" style="margin-bottom:6px">
             <h3 style="margin:0" data-i18n="setVersionHead">Application Version &amp; Updates</h3>
-            <span id="settingsAppVersionPill" class="pill parsed mono">v1.3.38</span>
+            <span id="settingsAppVersionPill" class="pill parsed mono">v1.3.39</span>
           </div>
           <div class="settings-version-meta">
             <strong data-i18n="setReleaseDateLbl">Update Date:</strong>

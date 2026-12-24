@@ -19,6 +19,10 @@ if (-not $SkipTests) {
     Write-Host "Running permanent pytest audit suite before building v$Version..."
     & .\.venv\Scripts\python.exe -m pytest -q
     if ($LASTEXITCODE -ne 0) { throw "Automated tests failed (exit code $LASTEXITCODE); aborting installer build." }
+
+    Write-Host "Running headless bootstrap check before building v$Version..."
+    & .\.venv\Scripts\python.exe run_app.py --headless-check
+    if ($LASTEXITCODE -ne 0) { throw "Headless bootstrap check failed (exit code $LASTEXITCODE); aborting installer build." }
 }
 
 Write-Host "Generating version & copyright metadata for v$Version..."

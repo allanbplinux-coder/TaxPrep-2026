@@ -1195,7 +1195,7 @@ def _build_live_diagnostic(
             "summary": outcome,
             "bullets": bullets,
             "source": f"Cálculo en vivo RAM ({yr}) + Form 1040 Líneas 9–37",
-            "action": {"tab": "inspector", "label": "Abrir Inspector 1040"},
+            "action": {"tab": "inspector", "label": "Abrir Resumen 1040"},
             "followups": ["Compara mi Deducción Estándar vs. Schedule A", "Revisa mis deducciones Schedule 1-A en este perfil", "¿Qué debo revisar antes de exportar?"],
             "live_diagnostic": True,
         }
@@ -1222,7 +1222,7 @@ def _build_live_diagnostic(
         "summary": outcome,
         "bullets": bullets,
         "source": f"Live RAM Calculation ({yr}) + Form 1040 Lines 9–37",
-        "action": {"tab": "inspector", "label": "Open 1040 Line Inspector"},
+        "action": {"tab": "inspector", "label": "Open 1040 Summary"},
         "followups": ["Compare my Standard vs. Schedule A deduction", "Check my Schedule 1-A deductions in this profile", "What should I double-check before exporting?"],
         "live_diagnostic": True,
     }

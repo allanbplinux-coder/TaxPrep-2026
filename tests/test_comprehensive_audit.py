@@ -592,3 +592,373 @@ def test_layer3_taxprep_ai_expanded_glossary_and_natural_queries():
     assert cap_es["topic_id"] == "welcome" and len(cap_es["bullets"]) == 4
     cap_en = ask_tax_assistant("What can I ask you?", lang="en")
     assert cap_en["topic_id"] == "welcome" and len(cap_en["bullets"]) == 4
+
+
+def test_textodocx_pdf_docx_roundtrip_preview_and_spelling(tmp_path: Path, monkeypatch):
+    """Permanent TextoDocx regression test: TrueType/UTF-8, justification, bullets, table header repeat,
+    inline table styling, centered image caption round-trip, page numbers, in-RAM preview & ES/EN spelling."""
+    import base64
+    import io
+    from PIL import Image
+    from app.pdf.textodocx_export import (
+        check_textodocx_spelling,
+        generate_textodocx_docx,
+        generate_textodocx_pdf,
+        generate_textodocx_pdf_bytes,
+        import_textodocx_docx,
+        render_textodocx_pdf_bytes_page,
+    )
+
+    # Create a tiny valid PNG data URL for centered image + caption round-trip
+    im = Image.new("RGB", (240, 100), (37, 99, 235))
+    buf = io.BytesIO()
+    im.save(buf, format="PNG")
+    png_url = "data:image/png;base64," + base64.b64encode(buf.getvalue()).decode("ascii")
+
+    # Build a 2+ page document with a long table to force table header repetition across pages
+    long_rows = [["Ítem", "Concepto / Entregable", "Monto"]]
+    for i in range(1, 24):
+        long_rows.append([f"{i:02d}", f"<b>Fase {i}</b> — Descripción detallada del servicio profesional {i}.", f"${i * 100}.00"])
+
+    doc = {
+        "id": "tdx_perm_audit",
+        "title": "Propuesta_Prueba_Audit",
+        "lang": "es",
+        "spacing": "normal",
+        "fontFamily": "Georgia",
+        "fontSize": 11,
+        "blocks": [
+            {"id": "b1", "type": "h1", "align": "center", "content": "PROPUESTA COMERCIAL — €1,500"},
+            {"id": "b2", "type": "paragraph", "align": "justify", "content": "Párrafo justificado de prueba con <b>negrita</b>, <i>cursiva</i>, <u>subrayado</u> y <a href=\"mailto:info@ejemplo.com\">correo directo</a> para validar distribución de espacios."},
+            {"id": "b3", "type": "ul", "align": "left", "items": ["Primer punto con viñeta real.", "Segundo punto con <b>énfasis</b>."]},
+            {"id": "b4", "type": "image", "align": "center", "textAlign": "center", "widthPct": 50, "alt": "Grafico", "src": png_url, "content": "<i>Figura 1: Pie de foto centrado.</i>"},
+            {"id": "b5", "type": "h2", "align": "left", "content": "Desglose de Entregables"},
+            {"id": "b6", "type": "table", "align": "left", "rows": long_rows},
+        ],
+    }
+
+    # 1. Lossless DOCX round-trip (block count, centered image caption, inline bold inside table cells)
+    docx_out = tmp_path / "audit.docx"
+    generate_textodocx_docx(doc, docx_out)
+    reimported = import_textodocx_docx(docx_out)
+    assert len(reimported["blocks"]) == len(doc["blocks"])
+    assert reimported["blocks"][3]["type"] == "image"
+    assert "Figura 1" in reimported["blocks"][3]["content"]
+    assert "<b>Fase 1</b>" in reimported["blocks"][5]["rows"][1][1]
+
+    # 2. Multi-page PDF generation: real bullet •, repeated table header on page 2, and "Página X de Y" footer
+    pdf_bytes = generate_textodocx_pdf_bytes(doc)
+    assert pdf_bytes.startswith(b"%PDF")
+    p1 = render_textodocx_pdf_bytes_page(pdf_bytes, "audit.pdf", page_index=0, scale=1.0)
+    assert p1["page_count"] >= 2
+    assert "\u2022" in p1["page_text"]
+    assert "Página 1 de" in p1["page_text"]
+    p2 = render_textodocx_pdf_bytes_page(pdf_bytes, "audit.pdf", page_index=1, scale=1.0)
+    assert "Página 2 de" in p2["page_text"]
+    assert "Concepto / Entregable" in p2["page_text"]  # Repeated table header!
+
+    # 3. Single-page PDF omits page-number footer
+    one_page_doc = {**doc, "blocks": [doc["blocks"][0], doc["blocks"][1]]}
+    one_p = render_textodocx_pdf_bytes_page(generate_textodocx_pdf_bytes(one_page_doc), "one.pdf", page_index=0, scale=1.0)
+    assert one_p["page_count"] == 1
+    assert "Página 1 de" not in one_p["page_text"]
+
+    # 4. In-RAM TaxPrepApi live preview works without touching disk
+    from app.main import TaxPrepApi
+    from app.storage.db import TaxDatabase
+
+    monkeypatch.setenv("TAXPREP_DATA_DIR", str(tmp_path / "tdx_api_data"))
+    db = TaxDatabase(db_path=tmp_path / "tdx_api_data" / "taxprep.db")
+    api = TaxPrepApi(db=db)
+    prev = api.preview_textodocx_pdf_page(doc, page_index=0, scale=1.0)
+    assert prev["ok"] is True and prev["is_preview"] is True and prev["page_count"] >= 2
+    assert prev["image_src"].startswith("data:image/png;base64,")
+
+    # 5. Spellchecker accepts valid business/Spanish words & flags real typos
+    sp = check_textodocx_spelling(
+        {"lang": "es", "blocks": [{"id": "s1", "type": "paragraph", "content": "Entregables de Corp. con pingüino multi-almacén post-lanzamiento y experiensia."}]},
+        "es",
+    )
+    flagged = [it["word"] for it in sp["issues"]]
+    assert "experiensia" in flagged
+    for ok_word in ("Entregables", "Corp", "pingüino", "multi", "post"):
+        assert ok_word not in flagged
+
+
+def test_layer4_playwright_visual_and_interaction_audit(tmp_path: Path, monkeypatch):
+    """Layer 4 permanent UI/Visual Audit via project-local Playwright Chromium (.venv/ms-playwright):
+    verifies zero JS/console errors, zero horizontal overflow, zero clipped/overlapping buttons,
+    zero broken images, sensitive field masking (SSN/IP PIN/Bank Account), Inspector data filtering,
+    TaxPrep AI, Planner, TextoDocx, Validator, and Dark + Light mode parity."""
+    import inspect
+    import json
+    import os
+
+    root = Path(__file__).resolve().parent.parent
+    browsers_dir = root / ".venv" / "ms-playwright"
+    if not browsers_dir.exists():
+        pytest.skip("Project-local Playwright Chromium (.venv/ms-playwright) not installed on this machine.")
+
+    monkeypatch.setenv("PLAYWRIGHT_BROWSERS_PATH", str(browsers_dir))
+    try:
+        from playwright.sync_api import sync_playwright
+    except ImportError:
+        pytest.skip("Playwright package not installed in this environment.")
+
+    from app.engine.models import DependentInfo, Form1098MortgageEntry, TaxReturnInput, W2Entry
+    from app.main import TaxPrepApi
+    from app.storage.db import TaxDatabase
+
+    data_dir = tmp_path / "pw_visual_data"
+    data_dir.mkdir(parents=True, exist_ok=True)
+    monkeypatch.setenv("TAXPREP_DATA_DIR", str(data_dir))
+
+    db = TaxDatabase(db_path=data_dir / "taxprep.db")
+    db.set_setting("terms_accepted", "true")
+    db.set_setting("terms_accepted_at", "2026-12-24 12:00 UTC")
+    db.set_setting("language", "es")
+    db.set_setting("theme", "dark")
+
+    inp = TaxReturnInput(profile_name="Visual Audit Demo", tax_year=2026)
+    inp.taxpayer.first_name = "Juan"
+    inp.taxpayer.middle_initial = "D"
+    inp.taxpayer.last_name = "Pueblo"
+    inp.taxpayer.ssn = "123-45-4321"
+    inp.taxpayer.ip_pin = "654321"
+    inp.taxpayer.dob = "1980-02-01"
+    inp.taxpayer.occupation = "Electricista"
+    inp.street_address = "1234 Rocio del Mar"
+    inp.city = "Arena"
+    inp.state = "TX"
+    inp.zip_code = "77345"
+    inp.daytime_phone = "546-732-8726"
+    inp.email = "juandelpueblo@gmail.com"
+    inp.routing_number = "021000021"
+    inp.account_number = "9876543210"
+    inp.account_type = "checking"
+    inp.dependents = [
+        DependentInfo(
+            first_name="Pancho",
+            last_name="P",
+            second_last_name="Flores",
+            ssn="987-65-2897",
+            relationship="Hijo",
+            dob="2015-06-15",
+            qualifies_ctc=True,
+            qualifies_eic=True,
+        )
+    ]
+    inp.w2s = [
+        W2Entry(
+            id="w2_1",
+            owner="taxpayer",
+            employer_name="WAL-MART ASSOCIATES, INC.",
+            employer_ein="71-0794409",
+            wages_box1=52544.60,
+            fed_withheld_box2=2161.29,
+            ss_wages_box3=52544.60,
+            ss_tax_box4=3257.77,
+            medicare_wages_box5=52544.60,
+            medicare_tax_box6=761.90,
+        )
+    ]
+    inp.form_1098_mortgages = [
+        Form1098MortgageEntry(
+            id="m1098_1",
+            lender_name="Nationstar Mortgage LLC",
+            lender_tin="75-2921540",
+            mortgage_interest_box1=7164.68,
+            outstanding_principal_box2=137884.32,
+            origination_date_box3="2022-01-01",
+            mortgage_insurance_premiums_box5=1137.80,
+        )
+    ]
+    rec = db.create_return(inp)
+    api = TaxPrepApi(db=db)
+    api.generate_1040_to_vault(rec["id"])
+
+    public_methods = [
+        name
+        for name, _ in inspect.getmembers(api, predicate=inspect.ismethod)
+        if not name.startswith("_") and name != "attach_window"
+    ]
+
+    dom_audit_js = """
+    () => {
+      const issues = { clipped_buttons: [], overlapping_buttons: [], broken_imgs: [], overflow_x: false };
+      const ws = document.getElementById('workspace');
+      if (ws && ws.scrollWidth > ws.clientWidth + 4) {
+        issues.overflow_x = { scrollW: ws.scrollWidth, clientW: ws.clientWidth };
+      }
+      const visBtns = [];
+      document.querySelectorAll('button').forEach((b) => {
+        const r = b.getBoundingClientRect();
+        if (r.width <= 0 || r.height <= 0) return;
+        const cs = getComputedStyle(b);
+        if (cs.visibility === 'hidden' || cs.display === 'none') return;
+        visBtns.push({ el: b, r });
+        if (b.scrollWidth > b.clientWidth + 4 && cs.overflowX !== 'visible') {
+          issues.clipped_buttons.push((b.innerText || b.id || b.className).trim().slice(0, 40));
+        }
+      });
+      // Detect sibling button overlap (e.g. wrapped buttons colliding horizontally)
+      for (let i = 0; i < visBtns.length; i += 1) {
+        for (let j = i + 1; j < visBtns.length; j += 1) {
+          const a = visBtns[i];
+          const b = visBtns[j];
+          if (a.el.parentElement !== b.el.parentElement) continue;
+          const ox = Math.min(a.r.right, b.r.right) - Math.max(a.r.left, b.r.left);
+          const oy = Math.min(a.r.bottom, b.r.bottom) - Math.max(a.r.top, b.r.top);
+          if (ox > 3 && oy > 3) {
+            issues.overlapping_buttons.push(
+              `${(a.el.innerText || a.el.id).trim().slice(0, 24)} <-> ${(b.el.innerText || b.el.id).trim().slice(0, 24)}`
+            );
+          }
+        }
+      }
+      document.querySelectorAll('img').forEach((im) => {
+        const r = im.getBoundingClientRect();
+        if (r.width > 0 && r.height > 0 && (!im.complete || im.naturalWidth === 0)) {
+          issues.broken_imgs.push(im.src.slice(0, 80));
+        }
+      });
+      return issues;
+    }
+    """
+
+    console_errors: list[str] = []
+    page_errors: list[str] = []
+
+    with sync_playwright() as p:
+        browser = p.chromium.launch(headless=True)
+        context = browser.new_context(viewport={"width": 1360, "height": 880})
+        page = context.new_page()
+        page.on("console", lambda msg: console_errors.append(msg.text) if msg.type == "error" else None)
+        page.on("pageerror", lambda err: page_errors.append(str(err)))
+
+        def dispatch_api(method_name: str, args_json: str):
+            args = json.loads(args_json) if args_json else []
+            return getattr(api, method_name)(*args)
+
+        page.expose_function("__pw_call_api", dispatch_api)
+        page.add_init_script(
+            f"""
+            (function() {{
+              try {{ window.localStorage.setItem('taxprep_theme', 'dark'); }} catch (_) {{}}
+              const methods = {json.dumps(public_methods)};
+              const apiObj = {{}};
+              for (const m of methods) {{
+                apiObj[m] = (...args) => window.__pw_call_api(m, JSON.stringify(args));
+              }}
+              window.pywebview = {{ api: apiObj }};
+              window.addEventListener('load', () => {{
+                setTimeout(() => window.dispatchEvent(new Event('pywebviewready')), 35);
+              }});
+            }})();
+            """
+        )
+
+        def assert_clean_view(label: str) -> None:
+            page.wait_for_timeout(160)
+            aud = page.evaluate(dom_audit_js)
+            assert not aud["overflow_x"], f"[{label}] Horizontal overflow: {aud['overflow_x']}"
+            assert not aud["clipped_buttons"], f"[{label}] Clipped buttons: {aud['clipped_buttons']}"
+            assert not aud["overlapping_buttons"], f"[{label}] Overlapping buttons: {aud['overlapping_buttons']}"
+            assert not aud["broken_imgs"], f"[{label}] Broken images: {aud['broken_imgs']}"
+
+        page.goto((root / "app" / "ui" / "index.html").resolve().as_uri(), wait_until="load")
+        page.wait_for_function(
+            "() => document.getElementById('kpiTotalIncome') && document.getElementById('kpiTotalIncome').textContent.includes('52')",
+            timeout=10000,
+        )
+
+        # 1. Initial tab, Dark mode & sensitive fields masked as password
+        assert page.evaluate("() => document.querySelector('.tab-panel.active')?.id") == "tab-personal"
+        assert page.evaluate("() => document.documentElement.getAttribute('data-theme')") == "dark"
+        assert page.get_attribute('input[data-bind="taxpayer.ssn"]', "type") == "password"
+        assert page.get_attribute('input[data-bind="taxpayer.ip_pin"]', "type") == "password"
+        assert_clean_view("dark_personal")
+
+        # 2. Vault, Income, Sch 1/1-A, Deductions (verify bank account masked & 35c buttons non-overlapping)
+        for tab_name in ("vault", "income", "sch1_1a", "deductions"):
+            page.click(f'[data-tab="{tab_name}"]')
+            assert_clean_view(f"dark_{tab_name}")
+        assert page.get_attribute('input[data-bind="account_number"]', "type") == "password"
+
+        # 3. Official IRS PDFs -> Individual Forms accordion + filter
+        page.click('[data-tab="export"]')
+        assert_clean_view("dark_export")
+        page.click("#btnToggleIndividualForms")
+        page.click("#btnIndFilterActive")
+        assert page.evaluate("() => document.querySelectorAll('#individualFormsGrid .export-item:not(.hidden)').length") >= 2
+
+        # 4. Line-by-Line 1040 Summary -> Only with data (no phantom Sch SE / Sch 1-A), Copy checkmark & SSN eye toggle
+        page.click('.chk-btn[data-jump-tab="inspector"]')
+        assert_clean_view("dark_inspector_1040")
+        vis_tabs = page.evaluate(
+            "() => Array.from(document.querySelectorAll('#inspectorSubtabs .subtab:not(.hidden)')).map(b => b.dataset.subtab)"
+        )
+        assert vis_tabs == ["personal", "forms", "f1040", "scha"]
+        page.click('#ledgerBody .btn-copy-line >> nth=0')
+        page.wait_for_timeout(120)
+        assert page.is_visible("#btnInspectorResetCopied")
+
+        page.click('#inspectorSubtabs [data-subtab="personal"]')
+        assert_clean_view("dark_inspector_personal")
+        assert "•••-••-4321" in page.locator("#ledgerBody").inner_text()
+        page.click('#ledgerBody .btn-eye-inline >> nth=0')
+        page.wait_for_timeout(100)
+        assert "123-45-4321" in page.locator("#ledgerBody").inner_text()
+        page.click('#ledgerBody .btn-eye-inline >> nth=0')
+
+        page.click('#inspectorSubtabs [data-subtab="forms"]')
+        assert_clean_view("dark_inspector_forms")
+        assert "WAL-MART ASSOCIATES, INC." in page.locator("#ledgerBody").inner_text()
+
+        # 5. Tools: Planner, TextoDocx, Validator (SSN masked), FAQs, TaxPrep AI
+        page.click("#btnOpenTools")
+        page.click("#btnMenuOpenPlanner")
+        assert_clean_view("dark_planner")
+        page.click("#btnClosePlannerModal")
+
+        page.click("#btnOpenTools")
+        page.click("#btnMenuOpenTextoDocx")
+        assert_clean_view("dark_textodocx")
+        page.click("#btnTdxClose")
+
+        page.click("#btnOpenTools")
+        page.click("#btnMenuOpenValidator")
+        page.click("#valTypeTrigger")
+        page.click('#valTypeMenu [data-val="ssn"]')
+        assert page.get_attribute("#toolsValInput", "type") == "password"
+        page.click("#btnValClose")
+
+        page.click("#btnSidebarOpenAi")
+        page.wait_for_timeout(150)
+        if page.is_visible("#aiNoticeModal:not(.hidden)"):
+            page.click("#btnAiNoticeAccept")
+        page.fill("#aiPromptInput", "Explica mi reembolso")
+        page.click("#btnAiSend")
+        page.wait_for_timeout(500)
+        ai_txt = page.locator("#aiChatThread").inner_text()
+        assert "Abrir Resumen 1040" in ai_txt and "$238" in ai_txt
+        assert_clean_view("dark_ai")
+        page.click("#btnAiClose")
+
+        # 6. Light Mode parity across key views
+        page.click("#btnOpenSettings")
+        assert_clean_view("dark_settings")
+        page.click("#btnSetThemeLight")
+        page.click("#btnDoneSettings")
+        assert page.evaluate("() => document.documentElement.getAttribute('data-theme')") == "light"
+        assert_clean_view("light_inspector")
+        page.click('[data-tab="export"]')
+        assert_clean_view("light_export")
+        page.click("#btnOpenTools")
+        page.click("#btnMenuOpenTextoDocx")
+        assert_clean_view("light_textodocx")
+
+        browser.close()
+
+    assert not console_errors, f"Console errors detected: {console_errors}"
+    assert not page_errors, f"Uncaught page errors detected: {page_errors}"

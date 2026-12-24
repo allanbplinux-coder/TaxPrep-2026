@@ -1581,11 +1581,11 @@ html[data-theme="dark"] .planner-info-line strong {
   position: sticky;
   top: 0;
   z-index: 25;
-  background: #eff6ff;
+  background: linear-gradient(135deg, #eff6ff 0%, #e3efff 100%);
   border: 1px solid #93c5fd;
   color: #1e3a8a;
-  border-radius: 10px;
-  padding: 8px 14px;
+  border-radius: 11px;
+  padding: 9px 15px;
   margin-bottom: 12px;
   display: flex;
   justify-content: space-between;
@@ -1594,7 +1594,17 @@ html[data-theme="dark"] .planner-info-line strong {
   flex-wrap: wrap;
   font-size: 12.5px;
   font-weight: 600;
-  box-shadow: 0 4px 14px rgba(15, 23, 42, 0.08);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.85), 0 8px 20px rgba(15, 23, 42, 0.09);
+}
+.checklist-return-bar::before {
+  content: "";
+  position: absolute;
+  left: -14px;
+  right: -14px;
+  bottom: calc(100% + 1px);
+  height: 28px;
+  background: var(--bg);
+  pointer-events: none;
 }
 .guide-list {
   display: flex;
@@ -2061,9 +2071,13 @@ input[type="password"]::-ms-clear {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 6px;
-  height: 36px;
-  padding: 6px 11px;
+  gap: 5px;
+  min-height: 36px;
+  height: auto;
+  padding: 5px 8px;
+  font-size: 12px;
+  line-height: 1.18;
+  text-align: center;
   border-radius: var(--radius-sm);
   border: 1px solid var(--input-border);
   background: var(--input-bg);
@@ -2328,10 +2342,10 @@ html[data-theme="dark"] .vault-review-banner {
   color: #a7f3d0;
 }
 html[data-theme="dark"] .checklist-return-bar {
-  background: rgba(30, 58, 138, 0.92);
-  border-color: #3b82f6;
-  color: #dbeafe;
-  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.42);
+  background: linear-gradient(135deg, #16294f 0%, #1c3566 100%);
+  border-color: rgba(96, 165, 250, 0.55);
+  color: #e0f2fe;
+  box-shadow: inset 0 1px 0 rgba(191, 219, 254, 0.22), 0 10px 24px rgba(2, 6, 23, 0.52);
 }
 html[data-theme="dark"] .kpi-card {
   background: var(--kpi-bg);
@@ -3348,11 +3362,17 @@ html[data-theme="dark"] .ctx-menu {
 }
 
 .btn-copy-line {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  min-width: 34px;
+  height: 28px;
   border: 1px solid var(--btn-sec-border);
   background: var(--btn-sec-bg);
   color: var(--text);
   border-radius: var(--radius-sm);
-  padding: 4px 9px;
+  padding: 4px 8px;
   font-size: 12px;
   font-weight: 600;
   cursor: pointer;
@@ -3363,6 +3383,149 @@ html[data-theme="dark"] .ctx-menu {
   background: var(--primary);
   border-color: var(--primary);
   color: #ffffff;
+}
+
+.btn-copy-line.is-copied {
+  background: rgba(16, 185, 129, 0.14);
+  border-color: rgba(16, 185, 129, 0.45);
+  color: #059669;
+}
+
+html[data-theme="dark"] .btn-copy-line.is-copied {
+  background: rgba(16, 185, 129, 0.18);
+  border-color: rgba(52, 211, 153, 0.45);
+  color: #34d399;
+}
+
+.btn-copy-line.is-copied:hover {
+  background: #059669;
+  border-color: #059669;
+  color: #ffffff;
+}
+
+.inspector-helper-note {
+  margin: 6px 0 0 0;
+  max-width: 780px;
+  line-height: 1.48;
+}
+
+.inspector-controls-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-bottom: 10px;
+}
+
+.inspector-controls-right {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.inspector-hide-zero-lbl {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 11px;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--border);
+  background: var(--surface-subtle);
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-secondary);
+  cursor: pointer;
+  user-select: none;
+}
+
+.inspector-hide-zero-lbl input {
+  accent-color: var(--primary);
+  cursor: pointer;
+}
+
+.inspector-reset-copied-btn {
+  font-size: 11.5px;
+  padding: 5px 10px;
+}
+
+.subtab.has-data-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.subtab-data-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #10b981;
+  flex-shrink: 0;
+}
+
+.subtab.active .subtab-data-dot {
+  background: #a7f3d0;
+}
+
+.ledger-group-row td {
+  background: var(--surface-subtle);
+  font-size: 11.5px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  color: var(--primary);
+  padding: 8px 16px;
+  border-top: 1px solid var(--border-strong);
+  border-bottom: 1px solid var(--border);
+}
+
+html[data-theme="dark"] .ledger-group-row td {
+  color: #93c5fd;
+}
+
+.ledger-table tbody tr:not(.ledger-group-row):not(.ledger-empty-row) td:first-child {
+  white-space: nowrap;
+}
+
+.ledger-table tr.is-copied-row td:first-child {
+  box-shadow: inset 3px 0 0 #10b981;
+}
+
+.ledger-val-cell {
+  text-align: right;
+  word-break: break-word;
+}
+
+.ledger-secret-wrap {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+}
+
+.btn-eye-inline {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border);
+  background: var(--surface-subtle);
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.btn-eye-inline:hover {
+  color: var(--text);
+  border-color: var(--primary);
+}
+
+.ledger-empty-row td {
+  text-align: center;
+  padding: 24px 16px;
+  color: var(--muted);
 }
 
 html[data-theme="dark"] .freefile-card {
@@ -5452,8 +5615,25 @@ html[data-theme="dark"] .tdx-save-popover {
   box-shadow: inset 0 0 0 1px dashed rgba(37, 99, 235, 0.22);
 }
 .tdx-img-caption-text {
-  margin-top: 8px;
+  margin-top: 6px;
   padding: 2px 4px;
+  min-height: 22px;
+  border-radius: 4px;
+  transition: background-color 110ms ease, box-shadow 110ms ease, opacity 110ms ease;
+}
+.tdx-img-caption-text:empty {
+  opacity: 0;
+  min-height: 4px;
+  margin-top: 2px;
+}
+.tdx-block:hover .tdx-img-caption-text:empty,
+.tdx-block.active .tdx-img-caption-text:empty,
+.tdx-img-caption-text:focus:empty {
+  opacity: 1;
+  min-height: 24px;
+  margin-top: 6px;
+  background: rgba(37, 99, 235, 0.03);
+  box-shadow: inset 0 0 0 1px dashed rgba(37, 99, 235, 0.22);
 }
 
 /* Inline Red Zigzag Spellcheck Overlay & Hover Correction Card */

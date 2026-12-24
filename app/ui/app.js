@@ -33,6 +33,10 @@
     pdfPickerFilter: "",
     individualFormsExpanded: false,
     individualFormsFilter: "all",
+    inspectorTabFilter: "with_data",
+    inspectorHideZero: true,
+    inspectorCopiedKeys: new Set(),
+    inspectorRevealedKeys: new Set(),
     pdfViewer: {
       docId: null,
       previewTarget: null,
@@ -306,7 +310,12 @@
 
   function applyTheme() {
     const isDark = state.theme === "dark";
-    document.documentElement.setAttribute("data-theme", isDark ? "dark" : "light");
+    const themeVal = isDark ? "dark" : "light";
+    document.documentElement.setAttribute("data-theme", themeVal);
+    document.documentElement.style.backgroundColor = isDark ? "#0e1526" : "#eef2f7";
+    try {
+      window.localStorage.setItem("taxprep_theme", themeVal);
+    } catch (_) {}
     const bLight = document.getElementById("btnSetThemeLight");
     const bDark = document.getElementById("btnSetThemeDark");
     if (bLight) bLight.classList.toggle("active", !isDark);
@@ -430,6 +439,8 @@
       if (prevReturnId && prevReturnId !== state.activeReturnId) {
         state.individualFormsExpanded = false;
         state.individualFormsFilter = "all";
+        state.inspectorCopiedKeys.clear();
+        state.inspectorRevealedKeys.clear();
         if (state.pdfViewer && state.pdfViewer.previewTarget) {
           closeFloatingPdfViewer();
         }
@@ -1526,6 +1537,7 @@
         activeForms.map((fn) => `<span class="pill parsed">${fn}</span>`).join("");
     }
 
+    const inp = state.input || {};
     const fmtCopyVal = (v) => {
       const num = Number(v || 0);
       if (state.input && !state.input.round_whole_dollars) {
@@ -1533,28 +1545,490 @@
       }
       return String(Math.round(num));
     };
-    const copyTip = L("Copy clean amount to clipboard", "Copiar monto limpio al portapapeles");
+    const maskSecretVal = (raw, kind = "ssn") => {
+      const clean = String(raw || "").trim();
+      if (!clean) return "";
+      const digits = clean.replace(/\D/g, "");
+      if (kind === "ssn" && digits.length >= 4) {
+        return `•••-••-${digits.slice(-4)}`;
+      }
+      if (digits.length >= 4) {
+        return `••••${digits.slice(-4)}`;
+      }
+      return "••••";
+    };
+    const filingStatusLabel = (fs) => {
+      const map = {
+        single: L("Single", "Soltero (Single)"),
+        mfj: L("Married Filing Jointly (MFJ)", "Casado Declarando en Conjunto (MFJ)"),
+        mfs: L("Married Filing Separately (MFS)", "Casado Declarando por Separado (MFS)"),
+        hoh: L("Head of Household (HOH)", "Cabeza de Familia (HOH)"),
+        qss: L("Qualifying Surviving Spouse (QSS)", "Cónyuge Sobreviviente Calificado (QSS)"),
+      };
+      return map[String(fs || "single").toLowerCase()] || String(fs || "single");
+    };
+    const ownerLabel = (ow) => (String(ow || "taxpayer") === "spouse" ? L("Spouse", "Cónyuge") : L("Taxpayer", "Contribuyente"));
 
-    const rows = maps[state.activeSubtab] || maps.f1040;
+    // Build Personal Info, Dependents & Direct Deposit rows
+    const buildPersonalRows = () => {
+      const out = [];
+      const pushGroup = (title, items) => {
+        const filtered = state.inspectorHideZero
+          ? items.filter((it) => String(it.copyVal || "").trim() !== "")
+          : items;
+        if (!filtered.length) return;
+        out.push({ group: title });
+        filtered.forEach((it) => out.push(it));
+      };
+      const tp = inp.taxpayer || {};
+      const sp = inp.spouse || {};
+      const fs = String(inp.filing_status || "single").toLowerCase();
+
+      pushGroup(L("Primary Taxpayer", "Contribuyente Principal"), [
+        { key: "p_fs", line: L("Status", "Estado"), desc: L("Filing Status (Form 1040)", "Estado Civil (Form 1040)"), displayVal: filingStatusLabel(fs), copyVal: filingStatusLabel(fs) },
+        { key: "p_fn", line: L("First", "Nombre"), desc: L("Taxpayer First Name", "Nombre del Contribuyente"), displayVal: tp.first_name || "", copyVal: tp.first_name || "" },
+        { key: "p_mi", line: L("Initial", "Inicial"), desc: L("Middle Initial", "Inicial Segundo Nombre"), displayVal: tp.middle_initial || "", copyVal: tp.middle_initial || "" },
+        { key: "p_ln", line: L("Last", "1er Apell."), desc: L("Last Name (Paternal)", "Primer Apellido (Paterno)"), displayVal: tp.last_name || "", copyVal: tp.last_name || "" },
+        { key: "p_ln2", line: L("Last 2", "2do Apell."), desc: L("Second Last Name (Maternal)", "Segundo Apellido (Materno)"), displayVal: tp.second_last_name || "", copyVal: tp.second_last_name || "" },
+        { key: "p_ssn", line: "SSN / ITIN", desc: L("Taxpayer SSN / ITIN", "SSN / ITIN del Contribuyente"), displayVal: tp.ssn || "", copyVal: tp.ssn || "", secret: "ssn" },
+        { key: "p_dob", line: L("DOB", "Nacim."), desc: L("Date of Birth", "Fecha de Nacimiento"), displayVal: tp.dob || "", copyVal: tp.dob || "" },
+        { key: "p_occ", line: L("Occup.", "Ocupac."), desc: L("Occupation", "Ocupación"), displayVal: tp.occupation || "", copyVal: tp.occupation || "" },
+        { key: "p_pin", line: "IP PIN", desc: L("IRS Identity Protection PIN (6-digit)", "IP PIN del IRS (6 dígitos)"), displayVal: tp.ip_pin || "", copyVal: tp.ip_pin || "", secret: "acct" },
+      ]);
+
+      const hasSpouseData = Boolean(fs === "mfj" || fs === "mfs" || sp.first_name || sp.last_name || sp.ssn);
+      if (hasSpouseData) {
+        pushGroup(L("Spouse", "Cónyuge"), [
+          { key: "s_fn", line: L("First", "Nombre"), desc: L("Spouse First Name", "Nombre del Cónyuge"), displayVal: sp.first_name || "", copyVal: sp.first_name || "" },
+          { key: "s_mi", line: L("Initial", "Inicial"), desc: L("Spouse Middle Initial", "Inicial del Cónyuge"), displayVal: sp.middle_initial || "", copyVal: sp.middle_initial || "" },
+          { key: "s_ln", line: L("Last", "1er Apell."), desc: L("Spouse Last Name", "Primer Apellido del Cónyuge"), displayVal: sp.last_name || "", copyVal: sp.last_name || "" },
+          { key: "s_ln2", line: L("Last 2", "2do Apell."), desc: L("Spouse Second Last Name", "Segundo Apellido del Cónyuge"), displayVal: sp.second_last_name || "", copyVal: sp.second_last_name || "" },
+          { key: "s_ssn", line: "SSN / ITIN", desc: L("Spouse SSN / ITIN", "SSN / ITIN del Cónyuge"), displayVal: sp.ssn || "", copyVal: sp.ssn || "", secret: "ssn" },
+          { key: "s_dob", line: L("DOB", "Nacim."), desc: L("Spouse Date of Birth", "Fecha de Nacimiento del Cónyuge"), displayVal: sp.dob || "", copyVal: sp.dob || "" },
+          { key: "s_occ", line: L("Occup.", "Ocupac."), desc: L("Spouse Occupation", "Ocupación del Cónyuge"), displayVal: sp.occupation || "", copyVal: sp.occupation || "" },
+          { key: "s_pin", line: "IP PIN", desc: L("Spouse IRS IP PIN", "IP PIN del Cónyuge"), displayVal: sp.ip_pin || "", copyVal: sp.ip_pin || "", secret: "acct" },
+        ]);
+      }
+
+      pushGroup(L("Address & Contact", "Dirección y Contacto"), [
+        { key: "a_st", line: L("Street", "Calle"), desc: L("Street Address / P.O. Box", "Calle y Número / P.O. Box"), displayVal: inp.street_address || "", copyVal: inp.street_address || "" },
+        { key: "a_apt", line: L("Apt", "Apto."), desc: L("Apartment / Unit", "Apartamento / Unidad"), displayVal: inp.apt_no || "", copyVal: inp.apt_no || "" },
+        { key: "a_cty", line: L("City", "Ciudad"), desc: L("City", "Ciudad"), displayVal: inp.city || "", copyVal: inp.city || "" },
+        { key: "a_sta", line: L("State", "Estado"), desc: L("State", "Estado"), displayVal: inp.state || "", copyVal: inp.state || "" },
+        { key: "a_zip", line: "ZIP", desc: L("ZIP Code", "Código Postal (ZIP)"), displayVal: inp.zip_code || "", copyVal: inp.zip_code || "" },
+        { key: "a_fc", line: L("Country", "País Ext."), desc: L("Foreign Country (if applicable)", "País Extranjero (si aplica)"), displayVal: inp.foreign_country || "", copyVal: inp.foreign_country || "" },
+        { key: "a_ph", line: L("Phone", "Teléfono"), desc: L("Daytime Phone", "Teléfono"), displayVal: inp.daytime_phone || "", copyVal: inp.daytime_phone || "" },
+        { key: "a_em", line: L("Email", "Correo"), desc: L("Email Address", "Correo Electrónico"), displayVal: inp.email || "", copyVal: inp.email || "" },
+      ]);
+
+      (inp.dependents || []).forEach((dep, idx) => {
+        const depTitle = `${L("Dependent", "Dependiente")} #${idx + 1}${dep.first_name ? `: ${dep.first_name} ${dep.last_name || ""}`.trim() : ""}`;
+        const depLast = [dep.last_name, dep.second_last_name].filter(Boolean).join(" ");
+        pushGroup(depTitle, [
+          { key: `d${idx}_fn`, line: L("First", "Nombre"), desc: L("Dependent First Name", "Nombre del Dependiente"), displayVal: dep.first_name || "", copyVal: dep.first_name || "" },
+          { key: `d${idx}_ln`, line: L("Last", "Apellido"), desc: L("Dependent Last Name(s)", "Apellido(s) del Dependiente"), displayVal: depLast, copyVal: depLast },
+          { key: `d${idx}_ssn`, line: "SSN / ITIN", desc: L("Dependent SSN / ITIN", "SSN / ITIN del Dependiente"), displayVal: dep.ssn || "", copyVal: dep.ssn || "", secret: "ssn" },
+          { key: `d${idx}_rel`, line: L("Rel.", "Parent."), desc: L("Relationship to You", "Parentesco"), displayVal: dep.relationship || "", copyVal: dep.relationship || "" },
+          { key: `d${idx}_dob`, line: L("DOB", "Nacim."), desc: L("Dependent Date of Birth", "Fecha de Nacimiento"), displayVal: dep.dob || "", copyVal: dep.dob || "" },
+        ]);
+      });
+
+      if (inp.routing_number || inp.account_number) {
+        const acctTypeLbl = inp.account_type === "savings"
+          ? L("Savings", "Ahorros (Savings)")
+          : (inp.account_type === "checking" ? L("Checking", "Cheques (Checking)") : "");
+        pushGroup(L("Direct Deposit (Form 1040 Lines 35b–35d)", "Depósito Directo (Form 1040 Líneas 35b–35d)"), [
+          { key: "b_rt", line: "35b", desc: L("Routing Number (9 digits)", "Número de Ruta Bancaria (9 dígitos)"), displayVal: inp.routing_number || "", copyVal: inp.routing_number || "" },
+          { key: "b_tp", line: "35c", desc: L("Account Type", "Tipo de Cuenta"), displayVal: acctTypeLbl, copyVal: acctTypeLbl },
+          { key: "b_ac", line: "35d", desc: L("Account Number", "Número de Cuenta Bancaria"), displayVal: inp.account_number || "", copyVal: inp.account_number || "", secret: "acct" },
+        ]);
+      }
+
+      if (inp.third_party_designee && (inp.third_party_name || inp.third_party_phone || inp.third_party_pin)) {
+        pushGroup(L("Third Party Designee", "Tercero Autorizado ante el IRS"), [
+          { key: "t_nm", line: L("Name", "Nombre"), desc: L("Designee Name", "Nombre del Autorizado"), displayVal: inp.third_party_name || "", copyVal: inp.third_party_name || "" },
+          { key: "t_ph", line: L("Phone", "Teléfono"), desc: L("Designee Phone", "Teléfono del Autorizado"), displayVal: inp.third_party_phone || "", copyVal: inp.third_party_phone || "" },
+          { key: "t_pn", line: "PIN", desc: L("5-digit PIN", "PIN de 5 dígitos"), displayVal: inp.third_party_pin || "", copyVal: inp.third_party_pin || "", secret: "acct" },
+        ]);
+      }
+      return out;
+    };
+
+    // Build Entered Forms (W-2, 1098, 1095-A, 1099-*, Schedule C, etc.) rows
+    const buildFormsRows = () => {
+      const out = [];
+      const addMoneyRow = (arr, key, line, desc, amount) => {
+        const num = Number(amount || 0);
+        if (state.inspectorHideZero && Math.abs(num) < 0.005) return;
+        arr.push({ key, line, desc, displayVal: fmtMoney(num), copyVal: fmtCopyVal(num), isNum: true });
+      };
+      const addTextRow = (arr, key, line, desc, val) => {
+        const txt = String(val || "").trim();
+        if (state.inspectorHideZero && !txt) return;
+        arr.push({ key, line, desc, displayVal: txt, copyVal: txt });
+      };
+      const pushSection = (title, rowsArr) => {
+        if (!rowsArr.length) return;
+        out.push({ group: title });
+        rowsArr.forEach((r) => out.push(r));
+      };
+
+      (inp.w2s || []).forEach((w, idx) => {
+        const items = [];
+        const p = `w2_${idx}`;
+        addTextRow(items, `${p}_ow`, L("Owner", "Titular"), L("W-2 Owner", "Titular del W-2"), ownerLabel(w.owner));
+        addTextRow(items, `${p}_nm`, L("Box c", "Cas. c"), L("Employer Name", "Nombre del Empleador"), w.employer_name);
+        addTextRow(items, `${p}_ein`, L("Box b", "Cas. b"), L("Employer Identification Number (EIN)", "EIN del Empleador"), w.employer_ein);
+        addMoneyRow(items, `${p}_b1`, L("Box 1", "Cas. 1"), L("Wages, tips, other compensation", "Salarios, propinas y otra compensación"), w.wages_box1);
+        addMoneyRow(items, `${p}_b2`, L("Box 2", "Cas. 2"), L("Federal income tax withheld", "Impuesto federal retenido"), w.fed_withheld_box2);
+        addMoneyRow(items, `${p}_b3`, L("Box 3", "Cas. 3"), L("Social security wages", "Salarios de Seguro Social"), w.ss_wages_box3);
+        addMoneyRow(items, `${p}_b4`, L("Box 4", "Cas. 4"), L("Social security tax withheld", "Impuesto Seguro Social retenido"), w.ss_tax_box4);
+        addMoneyRow(items, `${p}_b5`, L("Box 5", "Cas. 5"), L("Medicare wages and tips", "Salarios y propinas de Medicare"), w.medicare_wages_box5);
+        addMoneyRow(items, `${p}_b6`, L("Box 6", "Cas. 6"), L("Medicare tax withheld", "Impuesto Medicare retenido"), w.medicare_tax_box6);
+        addMoneyRow(items, `${p}_b10`, L("Box 10", "Cas. 10"), L("Dependent care benefits", "Beneficios de cuidado de dependientes"), w.dependent_care_box10);
+        addMoneyRow(items, `${p}_b11`, L("Box 11", "Cas. 11"), L("Nonqualified plans", "Planes no calificados"), w.nonqualified_plan_box11);
+        addMoneyRow(items, `${p}_tp`, "12 TP", L("Box 12 Code TP — Qualified Tips", "Casilla 12 Cód. TP — Propinas Calificadas"), w.qualified_tips_tp);
+        addMoneyRow(items, `${p}_tt`, "12 TT", L("Box 12 Code TT — Qualified Overtime", "Casilla 12 Cód. TT — Horas Extra Calificadas"), w.qualified_overtime_tt);
+        addMoneyRow(items, `${p}_ii`, "12 II", L("Box 12 Code II — Medicaid Waiver", "Casilla 12 Cód. II — Exención Medicaid"), w.medicaid_waiver_ii);
+        addMoneyRow(items, `${p}_q`, "12 Q", L("Box 12 Code Q — Nontaxable Combat Pay", "Casilla 12 Cód. Q — Pago de Combate"), w.combat_pay_q);
+        addMoneyRow(items, `${p}_ed`, "12 D/E", L("Box 12 Elective Deferrals (401k/403b)", "Casilla 12 Aportes Diferidos (401k/403b)"), w.elective_deferrals);
+        addTextRow(items, `${p}_14b`, "14b", L("Box 14b Treasury Tipped Occupation Code (TTOC)", "Casilla 14b Código Ocupación Propinas (TTOC)"), w.ttoc_box14b);
+        pushSection(`W-2 #${idx + 1}${w.employer_name ? `: ${w.employer_name}` : ""}`, items);
+      });
+
+      (inp.form_1098_mortgages || []).forEach((m, idx) => {
+        const items = [];
+        const p = `m1098_${idx}`;
+        addTextRow(items, `${p}_nm`, L("Lender", "Banco"), L("Mortgage Lender / Recipient", "Nombre del Banco / Acreedor"), m.lender_name);
+        addTextRow(items, `${p}_tin`, "TIN", L("Recipient's TIN", "TIN del Banco / Acreedor"), m.lender_tin);
+        addMoneyRow(items, `${p}_b1`, L("Box 1", "Cas. 1"), L("Mortgage interest received", "Interés hipotecario pagado"), m.mortgage_interest_box1);
+        addMoneyRow(items, `${p}_b2`, L("Box 2", "Cas. 2"), L("Outstanding mortgage principal", "Principal pendiente de la hipoteca"), m.outstanding_principal_box2);
+        addTextRow(items, `${p}_b3`, L("Box 3", "Cas. 3"), L("Mortgage origination date", "Fecha de originación"), m.origination_date_box3);
+        addMoneyRow(items, `${p}_b4`, L("Box 4", "Cas. 4"), L("Refund of overpaid interest", "Reembolso de interés pagado de más"), m.refund_of_overpaid_interest_box4);
+        addMoneyRow(items, `${p}_b5`, L("Box 5", "Cas. 5"), L("Mortgage insurance premiums (PMI)", "Seguro hipotecario (PMI)"), m.mortgage_insurance_premiums_box5);
+        addMoneyRow(items, `${p}_b6`, L("Box 6", "Cas. 6"), L("Points paid on purchase", "Puntos pagados al comprar"), m.points_paid_box6);
+        addMoneyRow(items, `${p}_b10`, L("Box 10", "Cas. 10"), L("Property (real estate) taxes paid", "Impuestos prediales / propiedad (Escrow)"), m.property_taxes_box10);
+        pushSection(`Form 1098 #${idx + 1}${m.lender_name ? `: ${m.lender_name}` : ""}`, items);
+      });
+
+      (inp.vehicle_loans || []).forEach((v, idx) => {
+        const items = [];
+        const p = `vli_${idx}`;
+        addTextRow(items, `${p}_vin`, "VIN", L("Vehicle Identification Number (VIN)", "Número VIN del Vehículo"), v.vin);
+        addMoneyRow(items, `${p}_int`, L("Box 1", "Cas. 1"), L("Qualifying U.S. vehicle loan interest", "Interés préstamo auto ensamblado en EE. UU."), v.interest_paid_1098vli);
+        pushSection(`Form 1098-VLI #${idx + 1}`, items);
+      });
+
+      (inp.form_1095as || []).forEach((f, idx) => {
+        const items = [];
+        const p = `f1095a_${idx}`;
+        const rows12 = Array.isArray(f.monthly_rows) ? f.monthly_rows : [];
+        const sumA = rows12.reduce((acc, r) => acc + Number((r && r.a) || 0), 0);
+        const sumB = rows12.reduce((acc, r) => acc + Number((r && r.b) || 0), 0);
+        const sumC = rows12.reduce((acc, r) => acc + Number((r && r.c) || 0), 0);
+        addTextRow(items, `${p}_mp`, L("Line 1", "Lín. 1"), L("Marketplace Identifier", "ID del Mercado de Salud"), f.marketplace_id);
+        addTextRow(items, `${p}_pol`, L("Line 2", "Lín. 2"), L("Policy Number", "Número de Póliza"), f.policy_number);
+        addTextRow(items, `${p}_rec`, L("Line 4", "Lín. 4"), L("Recipient's Name", "Nombre del Titular"), f.recipient_name);
+        addMoneyRow(items, `${p}_ca`, "33 Col A", L("Annual Enrollment Premiums (Col A)", "Total Anual Primas de Inscripción (Col A)"), sumA);
+        addMoneyRow(items, `${p}_cb`, "33 Col B", L("Annual SLCSP Premium (Col B)", "Total Anual Plan de Referencia SLCSP (Col B)"), sumB);
+        addMoneyRow(items, `${p}_cc`, "33 Col C", L("Annual Advance PTC (Col C)", "Total Anual Adelanto de Crédito APTC (Col C)"), sumC);
+        pushSection(`Form 1095-A #${idx + 1}${f.policy_number ? `: ${f.policy_number}` : ""}`, items);
+      });
+
+      (inp.form_1099_ints || []).forEach((it, idx) => {
+        const items = [];
+        const p = `int_${idx}`;
+        addTextRow(items, `${p}_nm`, L("Payer", "Pagador"), L("Payer Name", "Nombre del Pagador / Banco"), it.payer_name);
+        addMoneyRow(items, `${p}_b1`, L("Box 1", "Cas. 1"), L("Interest income", "Ingresos por intereses"), it.interest_box1);
+        addMoneyRow(items, `${p}_b2`, L("Box 2", "Cas. 2"), L("Early withdrawal penalty", "Penalidad por retiro anticipado"), it.early_withdrawal_penalty_box2);
+        addMoneyRow(items, `${p}_b4`, L("Box 4", "Cas. 4"), L("Federal income tax withheld", "Impuesto federal retenido"), it.fed_withheld_box4);
+        addMoneyRow(items, `${p}_b6`, L("Box 6", "Cas. 6"), L("Foreign tax paid", "Impuesto extranjero pagado"), it.foreign_tax_paid_box6);
+        addMoneyRow(items, `${p}_b8`, L("Box 8", "Cas. 8"), L("Tax-exempt interest", "Interés exento de impuesto"), it.tax_exempt_interest_box8);
+        pushSection(`Form 1099-INT #${idx + 1}${it.payer_name ? `: ${it.payer_name}` : ""}`, items);
+      });
+
+      (inp.form_1099_divs || []).forEach((dv, idx) => {
+        const items = [];
+        const p = `div_${idx}`;
+        addTextRow(items, `${p}_nm`, L("Payer", "Pagador"), L("Payer Name", "Nombre del Pagador"), dv.payer_name);
+        addMoneyRow(items, `${p}_1a`, "1a", L("Total ordinary dividends", "Total dividendos ordinarios"), dv.ordinary_dividends_box1a);
+        addMoneyRow(items, `${p}_1b`, "1b", L("Qualified dividends", "Dividendos calificados"), dv.qualified_dividends_box1b);
+        addMoneyRow(items, `${p}_2a`, "2a", L("Total capital gain distributions", "Distribuciones de ganancia de capital"), dv.capital_gain_dist_box2a);
+        addMoneyRow(items, `${p}_4`, L("Box 4", "Cas. 4"), L("Federal income tax withheld", "Impuesto federal retenido"), dv.fed_withheld_box4);
+        addMoneyRow(items, `${p}_7`, L("Box 7", "Cas. 7"), L("Foreign tax paid", "Impuesto extranjero pagado"), dv.foreign_tax_paid_box7);
+        pushSection(`Form 1099-DIV #${idx + 1}${dv.payer_name ? `: ${dv.payer_name}` : ""}`, items);
+      });
+
+      (inp.form_1099_rs || []).forEach((r, idx) => {
+        const items = [];
+        const p = `r1099_${idx}`;
+        addTextRow(items, `${p}_nm`, L("Payer", "Pagador"), L("Payer Name", "Institución / Pagador"), r.payer_name);
+        addMoneyRow(items, `${p}_1`, L("Box 1", "Cas. 1"), L("Gross distribution", "Distribución bruta"), r.gross_distribution_box1);
+        addMoneyRow(items, `${p}_2a`, "2a", L("Taxable amount", "Monto tributable"), r.taxable_amount_box2a);
+        addMoneyRow(items, `${p}_4`, L("Box 4", "Cas. 4"), L("Federal income tax withheld", "Impuesto federal retenido"), r.fed_withheld_box4);
+        addTextRow(items, `${p}_7`, L("Box 7", "Cas. 7"), L("Distribution code", "Código de distribución"), r.dist_code_box7);
+        pushSection(`Form 1099-R #${idx + 1}${r.payer_name ? `: ${r.payer_name}` : ""}`, items);
+      });
+
+      (inp.form_1099_necs || []).forEach((n, idx) => {
+        const items = [];
+        const p = `nec_${idx}`;
+        const ftype = n.form_type || "1099-NEC";
+        addTextRow(items, `${p}_nm`, L("Payer", "Pagador"), L("Payer Name", "Nombre del Pagador"), n.payer_name);
+        addTextRow(items, `${p}_tin`, "TIN", L("Payer's TIN", "TIN del Pagador"), n.payer_tin);
+        addMoneyRow(items, `${p}_g`, L("Box 1", "Cas. 1"), L("Gross / Nonemployee compensation", "Compensación / Monto bruto"), n.nonemployee_comp_or_gross);
+        addMoneyRow(items, `${p}_wh`, L("Box 4", "Cas. 4"), L("Federal income tax withheld", "Impuesto federal retenido"), n.fed_withheld);
+        addMoneyRow(items, `${p}_exp`, L("Exp.", "Gastos"), L("Related business expenses", "Gastos relacionados"), n.other_expenses);
+        pushSection(`${ftype} #${idx + 1}${n.payer_name ? `: ${n.payer_name}` : ""}`, items);
+      });
+
+      (inp.form_1099_bs || []).forEach((b, idx) => {
+        const items = [];
+        const p = `b1099_${idx}`;
+        addTextRow(items, `${p}_d`, L("Desc.", "Desc."), L("Property / Security Description", "Descripción del Activo / Acción"), b.description || b.payer_name);
+        addTextRow(items, `${p}_t`, L("Term", "Plazo"), L("Holding Period", "Plazo"), b.term === "long" ? L("Long-Term", "Largo Plazo") : L("Short-Term", "Corto Plazo"));
+        addTextRow(items, `${p}_da`, "1b", L("Date acquired", "Fecha de compra"), b.date_acquired);
+        addTextRow(items, `${p}_ds`, "1c", L("Date sold", "Fecha de venta"), b.date_sold);
+        addMoneyRow(items, `${p}_pr`, "1d", L("Proceeds", "Producto de venta"), b.proceeds);
+        addMoneyRow(items, `${p}_cb`, "1e", L("Cost or other basis", "Costo base"), b.cost_basis);
+        addMoneyRow(items, `${p}_ws`, "1g", L("Wash sale loss disallowed", "Ajuste Wash Sale"), b.wash_sale_adj);
+        addMoneyRow(items, `${p}_wh`, L("Box 4", "Cas. 4"), L("Federal income tax withheld", "Impuesto federal retenido"), b.fed_withheld_box4);
+        pushSection(`Form 1099-B #${idx + 1}${b.description ? `: ${b.description}` : ""}`, items);
+      });
+
+      if (Number(inp.ssa_1099_box5_total || 0) > 0 || Number(inp.ssa_fed_withheld || 0) > 0) {
+        const items = [];
+        addMoneyRow(items, "ssa_5", L("Box 5", "Cas. 5"), L("Net Social Security Benefits (SSA-1099)", "Beneficios Netos Seguro Social (SSA-1099)"), inp.ssa_1099_box5_total);
+        addMoneyRow(items, "ssa_6", L("Box 6", "Cas. 6"), L("Voluntary Federal Tax Withheld", "Impuesto Federal Retenido Voluntario"), inp.ssa_fed_withheld);
+        pushSection("Form SSA-1099", items);
+      }
+
+      if (inp.sch_c_business_name || inp.sch_c_ein || Number(inp.sch_c_gross_receipts || 0) > 0) {
+        const items = [];
+        addTextRow(items, "sc_nm", L("Name", "Nombre"), L("Business Name", "Nombre del Negocio"), inp.sch_c_business_name);
+        addTextRow(items, "sc_pr", L("Prof.", "Actividad"), L("Principal Business / Profession", "Actividad Principal"), inp.sch_c_profession);
+        addTextRow(items, "sc_cd", "NAICS", L("6-digit Business Code (NAICS)", "Código de Actividad (6 dígitos NAICS)"), inp.sch_c_business_code);
+        addTextRow(items, "sc_ein", "EIN", L("Business EIN", "EIN del Negocio"), inp.sch_c_ein);
+        addMoneyRow(items, "sc_gr", L("Line 1", "Lín. 1"), L("Direct Gross Receipts", "Ingresos Brutos Directos"), inp.sch_c_gross_receipts);
+        pushSection(L("Schedule C — Business Details", "Schedule C — Datos del Negocio"), items);
+      }
+
+      const extraItems = [];
+      addMoneyRow(extraItems, "ex_unemp", "1099-G", L("Unemployment compensation", "Compensación por desempleo (1099-G)"), inp.sch1_unemployment_comp);
+      addMoneyRow(extraItems, "ex_gamb", "W-2G", L("Gambling winnings", "Ganancias de juegos/lotería (W-2G)"), inp.sch1_gambling_winnings);
+      addMoneyRow(extraItems, "ex_debt", "1099-C", L("Canceled debt", "Deuda cancelada (1099-C)"), inp.sch1_canceled_debt);
+      addMoneyRow(extraItems, "ex_stud", "1098-E", L("Student loan interest paid", "Intereses préstamo estudiantil (1098-E)"), inp.sch1_student_loan_interest_paid);
+      addMoneyRow(extraItems, "ex_ira", "IRA", L("Traditional IRA contributions", "Aportes IRA Tradicional"), Number(inp.sch1_trad_ira_contrib_taxpayer || 0) + Number(inp.sch1_trad_ira_contrib_spouse || 0));
+      addMoneyRow(extraItems, "ex_hsa", "8889", L("HSA deduction", "Deducción HSA (Form 8889)"), inp.sch1_hsa_deduction_8889);
+      addMoneyRow(extraItems, "ex_est", "1040-ES", L("Estimated tax payments paid", "Pagos estimados 1040-ES pagados"), inp.estimated_tax_payments_2026);
+      pushSection(L("Other Entered Forms & Adjustments", "Otros Formularios y Ajustes Ingresados"), extraItems);
+
+      return out;
+    };
+
+    const personalRows = buildPersonalRows();
+    const formsRows = buildFormsRows();
+    const formsHasAny = Boolean(
+      (inp.w2s && inp.w2s.length) ||
+      (inp.form_1098_mortgages && inp.form_1098_mortgages.length) ||
+      (inp.vehicle_loans && inp.vehicle_loans.length) ||
+      (inp.form_1095as && inp.form_1095as.length) ||
+      (inp.form_1099_ints && inp.form_1099_ints.length) ||
+      (inp.form_1099_divs && inp.form_1099_divs.length) ||
+      (inp.form_1099_rs && inp.form_1099_rs.length) ||
+      (inp.form_1099_necs && inp.form_1099_necs.length) ||
+      (inp.form_1099_bs && inp.form_1099_bs.length) ||
+      Number(inp.ssa_1099_box5_total || 0) > 0 ||
+      Boolean(inp.sch_c_business_name) ||
+      Number(inp.sch_c_gross_receipts || 0) > 0 ||
+      formsRows.some((r) => !r.group)
+    );
+    const hasNumericRows = (arr) => Array.isArray(arr) && arr.some((r) => Math.abs(Number(r[2] || 0)) > 0.004);
+    const tabHasData = {
+      personal: true,
+      forms: formsHasAny,
+      f1040: true,
+      scha: hasNumericRows(maps.scha),
+      schc: Boolean(sc.has_schedule_c) || hasNumericRows(maps.schc),
+      schd: Boolean(sd.has_schedule_d) || hasNumericRows(maps.schd),
+      schse: Boolean(sse.has_schedule_se) || Math.abs(Number(sse.line_2_net_profit || 0)) > 0.004 || Number(sse.line_12_total_se_tax || 0) > 0,
+      sch1: hasNumericRows(maps.sch1),
+      sch1a: Number(s1a.line_44_total_additional_deductions || 0) > 0 || Number(s1a.line_8_total_tips || 0) > 0 || Number(s1a.line_20_total_ot || 0) > 0 || Number(s1a.line_29_total_car_interest || 0) > 0 || Number(s1a.line_43_senior_deduction || 0) > 0,
+      sch2: hasNumericRows(maps.sch2),
+      sch3: hasNumericRows(maps.sch3),
+      f8962: Boolean(f8.has_1095a),
+    };
+
+    const allSubtabBtns = Array.from(document.querySelectorAll("#inspectorSubtabs .subtab"));
+    const withDataCount = allSubtabBtns.filter((b) => tabHasData[b.dataset.subtab]).length;
+    const btnWithData = document.getElementById("btnInspectorTabsWithData");
+    const btnAllTabs = document.getElementById("btnInspectorTabsAll");
+    if (btnWithData) {
+      btnWithData.textContent = esLang ? `Solo con datos (${withDataCount})` : `Only with data (${withDataCount})`;
+      btnWithData.classList.toggle("active", state.inspectorTabFilter === "with_data");
+    }
+    if (btnAllTabs) {
+      btnAllTabs.textContent = esLang ? `Todas (${allSubtabBtns.length})` : `All (${allSubtabBtns.length})`;
+      btnAllTabs.classList.toggle("active", state.inspectorTabFilter === "all");
+    }
+    const hideZeroChk = document.getElementById("chkInspectorHideZero");
+    if (hideZeroChk) hideZeroChk.checked = Boolean(state.inspectorHideZero);
+
+    // Show/hide tabs based on active tab filter and place discreet green dot on tabs with data
+    let activeTabVisible = false;
+    allSubtabBtns.forEach((btn) => {
+      const key = btn.dataset.subtab;
+      const hasData = Boolean(tabHasData[key]);
+      const shouldHide = state.inspectorTabFilter === "with_data" && !hasData;
+      btn.classList.toggle("hidden", shouldHide);
+      btn.classList.toggle("has-data-tab", hasData);
+      let dot = btn.querySelector(".subtab-data-dot");
+      if (hasData && !dot) {
+        dot = document.createElement("span");
+        dot.className = "subtab-data-dot";
+        dot.setAttribute("aria-hidden", "true");
+        btn.prepend(dot);
+      } else if (!hasData && dot) {
+        dot.remove();
+      }
+      if (!shouldHide && key === state.activeSubtab) {
+        activeTabVisible = true;
+      }
+    });
+    if (!activeTabVisible) {
+      const fallbackBtn = allSubtabBtns.find((b) => !b.classList.contains("hidden") && b.dataset.subtab === "f1040")
+        || allSubtabBtns.find((b) => !b.classList.contains("hidden"));
+      if (fallbackBtn) state.activeSubtab = fallbackBtn.dataset.subtab;
+    }
+    allSubtabBtns.forEach((b) => b.classList.toggle("active", b.dataset.subtab === state.activeSubtab));
+
+    // Update table header labels for text vs numeric tabs
+    const isRichTab = state.activeSubtab === "personal" || state.activeSubtab === "forms";
+    const colLineEl = document.getElementById("ledgerColLine");
+    const colAmtEl = document.getElementById("ledgerColAmt");
+    if (colLineEl) colLineEl.textContent = isRichTab ? t("colField") : t("colLine");
+    if (colAmtEl) {
+      colAmtEl.textContent = isRichTab ? t("colVal") : t("colAmt");
+      colAmtEl.style.width = isRichTab ? "290px" : "165px";
+    }
+
+    // Reset checkmarks button visibility
+    const resetCopiedBtn = document.getElementById("btnInspectorResetCopied");
+    if (resetCopiedBtn) {
+      const copiedCount = state.inspectorCopiedKeys.size;
+      resetCopiedBtn.classList.toggle("hidden", copiedCount === 0);
+      if (copiedCount > 0) {
+        resetCopiedBtn.textContent = `${t("inspectorResetCopiedBtn")} (${copiedCount})`;
+      }
+    }
+
+    const COPY_ICON_SVG = '<svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5.5" y="5.5" width="8" height="8" rx="1.5"></rect><path d="M10.5 5.5V3.8A1.3 1.3 0 0 0 9.2 2.5H3.8A1.3 1.3 0 0 0 2.5 3.8v5.4a1.3 1.3 0 0 0 1.3 1.3h1.7"></path></svg>';
+    const CHECK_ICON_SVG = '<svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.2 8.4 6.5 11.7 12.8 4.8"></path></svg>';
+    const EYE_OPEN_SVG = '<svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M1.5 8s2.4-4 6.5-4 6.5 4 6.5 4-2.4 4-6.5 4-6.5-4-6.5-4Z"></path><circle cx="8" cy="8" r="1.8"></circle></svg>';
+    const EYE_OFF_SVG = '<svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 2l12 12"></path><path d="M6.6 6.7a1.8 1.8 0 0 0 2.7 2.5"></path><path d="M3.8 4.9C2.4 6 1.5 8 1.5 8s2.4 4 6.5 4c1.3 0 2.4-.3 3.4-.9"></path><path d="M12.2 11.1C13.6 10 14.5 8 14.5 8s-2.4-4-6.5-4c-.7 0-1.4.1-2 .3"></path></svg>';
+    const copyTip = L("Copy clean value to clipboard", "Copiar valor limpio al portapapeles");
+    const copiedTip = L("Copied — click to copy again", "Ya copiado — clic para copiar de nuevo");
+
     const body = document.getElementById("ledgerBody");
-    body.innerHTML = rows
-      .map(([line, desc, val, isTotal]) => {
-        const cleanCopy = fmtCopyVal(val);
-        return `
-        <tr class="${isTotal ? "total-row" : ""}">
-          <td class="mono">${line}</td>
-          <td>${desc}</td>
-          <td class="mono" style="text-align:right">${fmtMoney(val)}</td>
-          <td style="text-align:center">
-            <button type="button" class="btn-copy-line" data-copy-val="${cleanCopy}" title="${copyTip}">📋</button>
-          </td>
-        </tr>
-      `;
-      })
-      .join("");
+    if (isRichTab) {
+      const richRows = state.activeSubtab === "personal" ? personalRows : formsRows;
+      if (!richRows.length) {
+        const emptyMsg = state.activeSubtab === "forms"
+          ? L("No entered W-2, 1098, or 1099 forms yet in this profile.", "Aún no hay formularios W-2, 1098 o 1099 ingresados en este perfil.")
+          : L("No personal details entered yet.", "Aún no hay datos personales ingresados.");
+        body.innerHTML = `<tr class="ledger-empty-row"><td colspan="4">${escHtml(emptyMsg)}</td></tr>`;
+      } else {
+        body.innerHTML = richRows
+          .map((item) => {
+            if (item.group) {
+              return `<tr class="ledger-group-row"><td colspan="4">${escHtml(item.group)}</td></tr>`;
+            }
+            const rowKey = `${state.activeSubtab}:${item.key}`;
+            const isCopied = state.inspectorCopiedKeys.has(rowKey);
+            const hasVal = String(item.copyVal || "").trim() !== "";
+            const isSecret = Boolean(item.secret && hasVal);
+            const isRevealed = isSecret && state.inspectorRevealedKeys.has(rowKey);
+            const shownText = isSecret
+              ? (isRevealed ? item.displayVal : maskSecretVal(item.displayVal, item.secret))
+              : (item.displayVal || "—");
+            const eyeTip = isRevealed ? L("Hide value", "Ocultar valor") : L("Show value", "Mostrar valor");
+            const valHtml = isSecret
+              ? `<span class="ledger-secret-wrap"><span class="mono">${escHtml(shownText)}</span><button type="button" class="btn-eye-inline" data-eye-key="${escHtml(rowKey)}" title="${escHtml(eyeTip)}" aria-label="${escHtml(eyeTip)}">${isRevealed ? EYE_OFF_SVG : EYE_OPEN_SVG}</button></span>`
+              : `<span class="${item.isNum ? "mono" : ""}">${escHtml(shownText)}</span>`;
+            const safeToastLabel = isSecret ? maskSecretVal(item.copyVal, item.secret) : String(item.copyVal || "");
+            return `
+              <tr class="${isCopied ? "is-copied-row" : ""}">
+                <td class="mono">${escHtml(item.line)}</td>
+                <td>${escHtml(item.desc)}</td>
+                <td class="ledger-val-cell">${valHtml}</td>
+                <td style="text-align:center">
+                  ${hasVal
+                    ? `<button type="button" class="btn-copy-line ${isCopied ? "is-copied" : ""}" data-copy-key="${escHtml(rowKey)}" data-copy-val="${escHtml(item.copyVal)}" data-toast-label="${escHtml(safeToastLabel)}" title="${escHtml(isCopied ? copiedTip : copyTip)}" aria-label="${escHtml(copyTip)}">${isCopied ? CHECK_ICON_SVG : COPY_ICON_SVG}</button>`
+                    : '<span class="muted-sm">—</span>'}
+                </td>
+              </tr>
+            `;
+          })
+          .join("");
+      }
+    } else {
+      const rawRows = maps[state.activeSubtab] || maps.f1040;
+      const visibleRows = state.inspectorHideZero
+        ? rawRows.filter(([, , val]) => Math.abs(Number(val || 0)) >= 0.005)
+        : rawRows;
+      if (!visibleRows.length) {
+        body.innerHTML = `
+          <tr class="ledger-empty-row">
+            <td colspan="4">
+              <div>${escHtml(L("All lines in this schedule are currently $0.", "Todas las líneas de este Schedule están actualmente en $0."))}</div>
+              <button type="button" class="btn-secondary" id="btnInspectorShowZeroInline" style="margin-top:8px; padding:5px 12px; font-size:12px">${escHtml(L("Show all $0 lines", "Mostrar todas las líneas en $0"))}</button>
+            </td>
+          </tr>
+        `;
+      } else {
+        body.innerHTML = visibleRows
+          .map(([line, desc, val, isTotal], idx) => {
+            const cleanCopy = fmtCopyVal(val);
+            const rowKey = `${state.activeSubtab}:${line}:${idx}`;
+            const isCopied = state.inspectorCopiedKeys.has(rowKey);
+            return `
+            <tr class="${isTotal ? "total-row" : ""} ${isCopied ? "is-copied-row" : ""}">
+              <td class="mono">${escHtml(line)}</td>
+              <td>${escHtml(desc)}</td>
+              <td class="mono" style="text-align:right">${fmtMoney(val)}</td>
+              <td style="text-align:center">
+                <button type="button" class="btn-copy-line ${isCopied ? "is-copied" : ""}" data-copy-key="${escHtml(rowKey)}" data-copy-val="${escHtml(cleanCopy)}" data-toast-label="${escHtml(cleanCopy)}" title="${escHtml(isCopied ? copiedTip : copyTip)}" aria-label="${escHtml(copyTip)}">${isCopied ? CHECK_ICON_SVG : COPY_ICON_SVG}</button>
+              </td>
+            </tr>
+          `;
+          })
+          .join("");
+      }
+    }
+
+    const showZeroInlineBtn = document.getElementById("btnInspectorShowZeroInline");
+    if (showZeroInlineBtn) {
+      showZeroInlineBtn.onclick = () => {
+        state.inspectorHideZero = false;
+        renderInspector();
+      };
+    }
+
+    body.querySelectorAll(".btn-eye-inline").forEach((eyeBtn) => {
+      eyeBtn.onclick = () => {
+        const k = eyeBtn.dataset.eyeKey;
+        if (!k) return;
+        if (state.inspectorRevealedKeys.has(k)) state.inspectorRevealedKeys.delete(k);
+        else state.inspectorRevealedKeys.add(k);
+        renderInspector();
+      };
+    });
+
     body.querySelectorAll(".btn-copy-line").forEach((btn) => {
       btn.onclick = async () => {
-        const val = btn.dataset.copyVal || "0";
+        const val = btn.dataset.copyVal || "";
+        const rowKey = btn.dataset.copyKey || "";
+        const toastLabel = btn.dataset.toastLabel || val;
         try {
           if (navigator.clipboard && navigator.clipboard.writeText) {
             await navigator.clipboard.writeText(val);
@@ -1567,7 +2041,9 @@
         } catch (_err2) {
           // Ignore bridge error
         }
-        showToast(esLang ? `📋 Copiado: ${val}` : `📋 Copied: ${val}`);
+        if (rowKey) state.inspectorCopiedKeys.add(rowKey);
+        renderInspector();
+        showToast(esLang ? `✓ Copiado: ${toastLabel}` : `✓ Copied: ${toastLabel}`);
       };
     });
   }
@@ -4277,6 +4753,31 @@
       }
     };
 
+    const sanitizeTdxInlineHtml = (rawHtml) => {
+      const tmp = document.createElement("div");
+      tmp.innerHTML = String(rawHtml || "");
+      const walk = (node) => {
+        if (node.nodeType === Node.TEXT_NODE) return escHtml(node.data || "");
+        if (node.nodeType !== Node.ELEMENT_NODE) return "";
+        const tag = node.tagName.toLowerCase();
+        if (tag === "br") return "<br>";
+        const children = Array.from(node.childNodes).map(walk).join("");
+        if (tag === "b" || tag === "strong") return `<b>${children}</b>`;
+        if (tag === "i" || tag === "em") return `<i>${children}</i>`;
+        if (tag === "u") return `<u>${children}</u>`;
+        if (tag === "a") {
+          const href = String(node.getAttribute("href") || "").trim();
+          if (/^(?:https?:\/\/|mailto:)/i.test(href)) {
+            return `<a href="${escHtml(href)}">${children}</a>`;
+          }
+          return children;
+        }
+        if (tag === "div" || tag === "p") return children ? `${children}<br>` : "";
+        return children;
+      };
+      return Array.from(tmp.childNodes).map(walk).join("").replace(/(?:<br>)+$/i, "");
+    };
+
     const renderTdxBlocks = (focusId = null, focusLi = 0) => {
       if (!tdxBlocksEl) return;
       applyTdxPageTypography();
@@ -4299,7 +4800,7 @@
                       `<tr>${row
                         .map(
                           (cell, cIdx) =>
-                            `<td contenteditable="true" lang="${langAttr}" spellcheck="false" data-tdx-cell="${rIdx}:${cIdx}">${escHtml(cell)}</td>`
+                            `<td contenteditable="true" lang="${langAttr}" spellcheck="false" data-tdx-cell="${rIdx}:${cIdx}">${sanitizeTdxInlineHtml(cell || "")}</td>`
                         )
                         .join("")}</tr>`
                   )
@@ -4336,14 +4837,9 @@
                 </div>
               `;
             } else {
-              const hasText = Boolean(String(blk.content || "").replace(/<[^>]+>/g, "").trim());
               innerHtml = `
                 <div class="tdx-img-wrap tdx-img-center">${figureHtml}</div>
-                ${
-                  hasText
-                    ? `<div class="tdx-editable tdx-img-caption-text" contenteditable="true" lang="${langAttr}" spellcheck="false" data-btype="image-text" data-tdx-edit="${blk.id}" data-placeholder="${escHtml(t("tdxPlaceholderImgBelow"))}" style="text-align:${txtAlign}">${blk.content || ""}</div>`
-                    : ""
-                }
+                <div class="tdx-editable tdx-img-caption-text" contenteditable="true" lang="${langAttr}" spellcheck="false" data-btype="image-text" data-tdx-edit="${blk.id}" data-placeholder="${escHtml(t("tdxPlaceholderImgBelow"))}" style="text-align:${txtAlign}">${blk.content || ""}</div>
               `;
             }
           } else if (blk.type === "ul" || blk.type === "ol") {
@@ -4455,6 +4951,7 @@
       };
       tdxActiveBlockId = tdxDoc.blocks[0].id;
       tdxCurrentPath = String(filePath || "");
+      tdxLastPdfPath = "";
       tdxDirty = Boolean(markDirty);
       tdxIgnoredWords.clear();
       resetTdxUndoHistory();
@@ -4477,6 +4974,7 @@
           };
           tdxActiveBlockId = tdxDoc.blocks[0].id;
           tdxCurrentPath = "";
+          tdxLastPdfPath = "";
           tdxDirty = false;
           resetTdxUndoHistory();
           renderTdxBlocks();
@@ -4486,6 +4984,7 @@
       tdxDoc = defaultTdxDoc();
       tdxActiveBlockId = tdxDoc.blocks[0].id;
       tdxCurrentPath = "";
+      tdxLastPdfPath = "";
       tdxDirty = false;
       resetTdxUndoHistory();
       renderTdxBlocks();
@@ -4495,7 +4994,7 @@
 
     const fitTdxZoomToDesk = () => {
       if (!tdxDeskEl) return;
-      const availW = tdxDeskEl.clientWidth - 48;
+      const availW = tdxDeskEl.clientWidth - 76;
       if (availW > 200 && availW < 816) {
         tdxZoom = Math.max(0.65, Math.min(1.0, Math.floor((availW / 816) * 20) / 20));
       } else {
@@ -4609,7 +5108,9 @@
     const tdxPdfLoadingEl = document.getElementById("tdxPdfViewerLoading");
     const btnTdxPdfPrev = document.getElementById("btnTdxPdfPrev");
     const btnTdxPdfNext = document.getElementById("btnTdxPdfNext");
-    const tdxPdfState = { path: "", filename: "", pageIndex: 0, pageCount: 1, zoom: 1.0, reqSeq: 0 };
+    const btnTdxPdfImportText = document.getElementById("btnTdxPdfImportText");
+    const btnTdxPdfReveal = document.getElementById("btnTdxPdfReveal");
+    const tdxPdfState = { path: "", filename: "", pageIndex: 0, pageCount: 1, zoom: 1.0, reqSeq: 0, isLivePreview: false };
 
     const closeTdxPdfViewer = () => tdxPdfModal?.classList.add("hidden");
     const updateTdxPdfChrome = () => {
@@ -4622,17 +5123,21 @@
       if (tdxPdfZoomLblEl) tdxPdfZoomLblEl.textContent = `${Math.round(tdxPdfState.zoom * 100)}%`;
       if (btnTdxPdfPrev) btnTdxPdfPrev.disabled = tdxPdfState.pageIndex <= 0;
       if (btnTdxPdfNext) btnTdxPdfNext.disabled = tdxPdfState.pageIndex >= tdxPdfState.pageCount - 1;
+      const hideDiskActions = Boolean(tdxPdfState.isLivePreview || !tdxPdfState.path);
+      btnTdxPdfImportText?.classList.toggle("hidden", hideDiskActions);
+      btnTdxPdfReveal?.classList.toggle("hidden", hideDiskActions);
     };
     const applyTdxPdfResult = (res) => {
       if (!res || !res.ok) {
         showToast(res && res.error === "file_not_found" ? t("tdxFileMissingMsg").replace("{path}", res.path || "") : t("tdxPdfOpenErrMsg"));
         return false;
       }
-      tdxPdfState.path = res.path || tdxPdfState.path;
+      tdxPdfState.isLivePreview = Boolean(res.is_preview);
+      tdxPdfState.path = res.is_preview ? "" : (res.path || tdxPdfState.path);
       tdxPdfState.filename = res.filename || tdxPdfState.filename;
       tdxPdfState.pageIndex = Number(res.page_index || 0);
       tdxPdfState.pageCount = Math.max(1, Number(res.page_count || 1));
-      tdxLastPdfPath = tdxPdfState.path;
+      if (!res.is_preview && tdxPdfState.path) tdxLastPdfPath = tdxPdfState.path;
       if (tdxPdfImgEl && res.image_src) {
         tdxPdfImgEl.src = res.image_src;
         tdxPdfImgEl.style.width = `${Math.round(760 * tdxPdfState.zoom)}px`;
@@ -4643,11 +5148,26 @@
       return true;
     };
     const renderActiveTdxPdfPage = async () => {
+      const renderScale = Math.max(1.0, Math.min(2.6, 1.5 * tdxPdfState.zoom));
+      if (tdxPdfState.isLivePreview) {
+        if (!window.pywebview?.api?.preview_textodocx_pdf_page) return;
+        const seq = ++tdxPdfState.reqSeq;
+        tdxPdfLoadingEl?.classList.remove("hidden");
+        try {
+          const res = await window.pywebview.api.preview_textodocx_pdf_page(tdxDoc, tdxPdfState.pageIndex, renderScale);
+          if (seq !== tdxPdfState.reqSeq) return;
+          applyTdxPdfResult(res);
+        } catch (_) {
+          if (seq === tdxPdfState.reqSeq) showToast(t("tdxPdfOpenErrMsg"));
+        } finally {
+          if (seq === tdxPdfState.reqSeq) tdxPdfLoadingEl?.classList.add("hidden");
+        }
+        return;
+      }
       if (!window.pywebview?.api?.render_textodocx_pdf_page_api || !tdxPdfState.path) return;
       const seq = ++tdxPdfState.reqSeq;
       tdxPdfLoadingEl?.classList.remove("hidden");
       try {
-        const renderScale = Math.max(1.0, Math.min(2.6, 1.5 * tdxPdfState.zoom));
         const res = await window.pywebview.api.render_textodocx_pdf_page_api(tdxPdfState.path, tdxPdfState.pageIndex, renderScale);
         if (seq !== tdxPdfState.reqSeq) return;
         applyTdxPdfResult(res);
@@ -4657,10 +5177,24 @@
         if (seq === tdxPdfState.reqSeq) tdxPdfLoadingEl?.classList.add("hidden");
       }
     };
+    const openTdxLivePdfPreview = async () => {
+      closeTdxSavePopover();
+      closeTdxRecentsPopover();
+      if (!window.pywebview?.api?.preview_textodocx_pdf_page) {
+        await openTdxPdfViewerDialog();
+        return;
+      }
+      tdxPdfState.isLivePreview = true;
+      tdxPdfState.path = "";
+      tdxPdfState.pageIndex = 0;
+      tdxPdfState.zoom = 1.0;
+      await renderActiveTdxPdfPage();
+    };
     const openTdxPdfViewerByPath = async (filePath) => {
       closeTdxSavePopover();
       closeTdxRecentsPopover();
       if (!filePath) return;
+      tdxPdfState.isLivePreview = false;
       tdxPdfState.path = filePath;
       tdxPdfState.pageIndex = 0;
       tdxPdfState.zoom = 1.0;
@@ -4673,6 +5207,7 @@
       try {
         const res = await window.pywebview.api.open_textodocx_pdf_dialog();
         if (!res || res.cancelled) return;
+        tdxPdfState.isLivePreview = false;
         tdxPdfState.zoom = 1.0;
         applyTdxPdfResult(res);
       } catch (_) {
@@ -4680,8 +5215,14 @@
       }
     };
     document.getElementById("btnTdxViewPdf")?.addEventListener("click", () => {
-      if (tdxLastPdfPath) openTdxPdfViewerByPath(tdxLastPdfPath);
-      else openTdxPdfViewerDialog();
+      const hasDocContent = (tdxDoc.blocks || []).some((b) => Boolean(getBlockPlainText(b).trim()) || Boolean(b && b.src));
+      if (hasDocContent && window.pywebview?.api?.preview_textodocx_pdf_page) {
+        openTdxLivePdfPreview();
+      } else if (tdxLastPdfPath) {
+        openTdxPdfViewerByPath(tdxLastPdfPath);
+      } else {
+        openTdxPdfViewerDialog();
+      }
     });
     document.getElementById("btnTdxPdfClose")?.addEventListener("click", closeTdxPdfViewer);
     tdxPdfModal?.addEventListener("click", (e) => {
@@ -4929,7 +5470,7 @@
         if (Array.isArray(blk.items)) blk.items[idx] = ed.innerHTML;
       } else if (ed.hasAttribute("data-tdx-cell")) {
         const [r, c] = String(ed.dataset.tdxCell || "0:0").split(":").map(Number);
-        if (blk.rows && blk.rows[r]) blk.rows[r][c] = ed.textContent || "";
+        if (blk.rows && blk.rows[r]) blk.rows[r][c] = sanitizeTdxInlineHtml(ed.innerHTML || "");
       }
     };
 
@@ -5078,6 +5619,12 @@
       } else if (blk.type === "ul" || blk.type === "ol") {
         const lis = Array.from(blkEl.querySelectorAll("[data-tdx-li]"));
         if (lis.length) blk.items = lis.map((li) => li.innerHTML);
+      } else if (blk.type === "table" && Array.isArray(blk.rows)) {
+        const cells = Array.from(blkEl.querySelectorAll("[data-tdx-cell]"));
+        cells.forEach((cellEl) => {
+          const [r, c] = String(cellEl.dataset.tdxCell || "0:0").split(":").map(Number);
+          if (blk.rows[r]) blk.rows[r][c] = sanitizeTdxInlineHtml(cellEl.innerHTML || "");
+        });
       }
       saveTdxLocal();
       renderTdxOutline();
@@ -5111,7 +5658,8 @@
         blk.content = (blk.items || []).join("<br>");
         delete blk.items;
       } else if (!wasList && willBeList) {
-        const lines = String(blk.content || "").replace(/<br\s*\/?>/gi, "\n").replace(/<[^>]+>/g, "").split("\n");
+        const safeHtml = sanitizeTdxInlineHtml(blk.content || "");
+        const lines = safeHtml.split(/<br\s*\/?>/i).map((s) => s.trim()).filter(Boolean);
         blk.type = nextType;
         blk.items = lines.length ? lines : [""];
         delete blk.content;
@@ -5201,7 +5749,11 @@
         closeTdxLinkBar();
         return;
       }
-      const cleanUrl = /^https?:\/\//i.test(url) ? url : `https://${url}`;
+      const cleanUrl = /^(?:https?:\/\/|mailto:)/i.test(url)
+        ? url
+        : /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(url)
+          ? `mailto:${url}`
+          : `https://${url}`;
       const sel = window.getSelection();
       if (tdxSavedRange && sel) {
         sel.removeAllRanges();
@@ -5431,7 +5983,7 @@
         const blk = tbl && tdxDoc.blocks.find((b) => b.id === tbl.dataset.tdxBlk);
         if (blk && blk.rows) {
           const [r, c] = cell.dataset.tdxCell.split(":").map(Number);
-          if (blk.rows[r]) blk.rows[r][c] = cell.textContent || "";
+          if (blk.rows[r]) blk.rows[r][c] = sanitizeTdxInlineHtml(cell.innerHTML || "");
           saveTdxLocal(true);
           updateSpellUI();
           updateTdxStats();
@@ -5936,13 +6488,27 @@
       btn.textContent = t(willShow ? "hideTermsBtn" : "viewTermsBtn");
     };
 
-    // Inspector subtabs
+    // Inspector subtabs & Quick Filters (Only with data / All, Hide $0 lines, Reset checkmarks)
     document.getElementById("inspectorSubtabs").addEventListener("click", (e) => {
       const btn = e.target.closest(".subtab");
       if (!btn) return;
-      document.querySelectorAll(".subtab").forEach((b) => b.classList.remove("active"));
+      document.querySelectorAll("#inspectorSubtabs .subtab").forEach((b) => b.classList.remove("active"));
       btn.classList.add("active");
       state.activeSubtab = btn.dataset.subtab;
+      renderInspector();
+    });
+    document.querySelectorAll("[data-inspector-filter]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        state.inspectorTabFilter = btn.dataset.inspectorFilter === "all" ? "all" : "with_data";
+        renderInspector();
+      });
+    });
+    document.getElementById("chkInspectorHideZero")?.addEventListener("change", (e) => {
+      state.inspectorHideZero = Boolean(e.target.checked);
+      renderInspector();
+    });
+    document.getElementById("btnInspectorResetCopied")?.addEventListener("click", () => {
+      state.inspectorCopiedKeys.clear();
       renderInspector();
     });
 
