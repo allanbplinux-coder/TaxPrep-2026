@@ -4292,24 +4292,37 @@
       showToast(t("toolsAiClearedMsg"));
       aiPromptInput?.focus();
     });
-    const launchWindowsVoiceTyping = (focusFn) => {
+    const launchWindowsVoiceTyping = (focusFn, expectedLang = "") => {
       try {
         if (typeof focusFn === "function") focusFn();
       } catch (_e) {}
+      const exp = expectedLang === "en" || expectedLang === "es" ? expectedLang : (state.lang === "es" ? "es" : "en");
+      const openWinLangOpt = {
+        label: t("voiceOpenWinLangBtn"),
+        durationMs: 8500,
+        onClick: () => {
+          window.pywebview?.api?.open_windows_language_settings?.();
+        },
+      };
       setTimeout(async () => {
         try {
-          const res = await window.pywebview?.api?.trigger_windows_voice_typing?.();
+          const res = await window.pywebview?.api?.trigger_windows_voice_typing?.(exp);
           if (res && res.unsupported_spanish_layout) {
-            showToast(t("voiceDictateUnsupportedEsToast"));
+            showToast(t("voiceDictateUnsupportedEsToast"), openWinLangOpt);
+          } else if (res && res.ok && res.language_mismatch) {
+            const winLbl = res.lang_label || (res.win_lang === "es" ? "Español" : "English");
+            const tpl = exp === "es" ? t("voiceDictateMismatchEs") : t("voiceDictateMismatchEn");
+            showToast(tpl.replace("{winLang}", winLbl), openWinLangOpt);
           } else if (res && res.ok) {
-            showToast(t("voiceDictateToast"));
+            const lbl = res.lang_label ? ` [${res.lang_label}]` : "";
+            showToast(`${t("voiceDictateToast")}${lbl}`);
           } else {
             showToast(t("voiceDictateTitle"));
           }
         } catch (_err) {
           showToast(t("voiceDictateTitle"));
         }
-      }, 45);
+      }, 90);
     };
     const btnAiDictate = document.getElementById("btnAiDictate");
     btnAiDictate?.addEventListener("mousedown", (e) => {
@@ -4321,7 +4334,7 @@
         aiPromptInput.focus();
         const len = aiPromptInput.value.length;
         try { aiPromptInput.setSelectionRange(len, len); } catch (_e) {}
-      });
+      }, state.lang === "es" ? "es" : "en");
     });
     aiComposerForm?.addEventListener("submit", (e) => {
       e.preventDefault();
@@ -5549,17 +5562,55 @@
 
     document.getElementById("btnTdxUndo")?.addEventListener("click", performTdxUndo);
     document.getElementById("btnTdxRedo")?.addEventListener("click", performTdxRedo);
+    let tdxIsComposing = false;
+    let tdxVoiceSessionActive = false;
+    let tdxVoiceIdleTimer = null;
+    const armTdxVoiceQuietWindow = (ms = 1400) => {
+      tdxVoiceSessionActive = true;
+      if (tdxSpellTimer) {
+        clearTimeout(tdxSpellTimer);
+        tdxSpellTimer = null;
+      }
+      if (tdxVoiceIdleTimer) clearTimeout(tdxVoiceIdleTimer);
+      tdxVoiceIdleTimer = setTimeout(() => {
+        tdxVoiceIdleTimer = null;
+        tdxVoiceSessionActive = false;
+        if (!tdxIsComposing) {
+          saveTdxLocal(true);
+          renderTdxOutline();
+          updateTdxStats();
+          updateTdxToolbarState();
+          updateSpellUI(false);
+        }
+      }, ms);
+    };
+    const ensureTdxEditableFocus = () => {
+      const activeEl = document.activeElement;
+      const focusedEditable =
+        activeEl &&
+        activeEl.closest &&
+        activeEl.closest("[contenteditable='true']") &&
+        tdxBlocksEl?.contains(activeEl);
+      if (focusedEditable) return;
+      let targetBlk = (tdxDoc.blocks || []).find((b) => b.id === tdxActiveBlockId && b.type !== "image");
+      if (!targetBlk) {
+        targetBlk = [...(tdxDoc.blocks || [])].reverse().find((b) => b.type !== "image" && b.type !== "table");
+      }
+      if (!targetBlk) {
+        targetBlk = newTdxBlock("paragraph");
+        tdxDoc.blocks.push(targetBlk);
+        renderTdxBlocks(targetBlk.id);
+      }
+      tdxActiveBlockId = targetBlk.id;
+      focusTdxBlock(targetBlk.id, targetBlk.items ? Math.max(0, targetBlk.items.length - 1) : 0);
+    };
     const btnTdxDictate = document.getElementById("btnTdxDictate");
     btnTdxDictate?.addEventListener("mousedown", (e) => {
       e.preventDefault();
     });
     btnTdxDictate?.addEventListener("click", () => {
-      launchWindowsVoiceTyping(() => {
-        const activeEl = document.activeElement;
-        if (!activeEl || !tdxBlocksEl?.contains(activeEl)) {
-          focusTdxBlock(tdxActiveBlockId);
-        }
-      });
+      armTdxVoiceQuietWindow(3500);
+      launchWindowsVoiceTyping(ensureTdxEditableFocus, tdxDoc.lang === "en" ? "en" : "es");
     });
     floatingTextoDocxWin?.addEventListener("keydown", (e) => {
       if ((e.ctrlKey || e.metaKey) && !e.altKey) {
@@ -6082,46 +6133,84 @@
       recordTdxUndoSnapshot(true);
     });
 
-    tdxBlocksEl?.addEventListener("input", (e) => {
-      hideTdxSpellHoverCard();
-      if (tdxSpellIssues && tdxSpellIssues.length) scheduleRepositionTdxSpellUnderlines();
-      const ed = e.target.closest("[data-tdx-edit]");
+    const syncTdxInputElementToModel = (targetEl, deferHeavyUi = false) => {
+      const ed = targetEl?.closest?.("[data-tdx-edit]");
       if (ed) {
         const blk = tdxDoc.blocks.find((b) => b.id === ed.dataset.tdxEdit);
         if (blk) {
           blk.content = ed.innerHTML;
-          saveTdxLocal(true);
-          renderTdxOutline();
-          updateSpellUI();
-          updateTdxStats();
-          updateTdxToolbarState();
+          if (!deferHeavyUi) {
+            saveTdxLocal(true);
+            renderTdxOutline();
+            updateSpellUI();
+            updateTdxStats();
+            updateTdxToolbarState();
+          }
         }
-        return;
+        return true;
       }
-      const li = e.target.closest("[data-tdx-li]");
+      const li = targetEl?.closest?.("[data-tdx-li]");
       if (li) {
         const listEl = li.closest("[data-tdx-list]");
         const blk = listEl && tdxDoc.blocks.find((b) => b.id === listEl.dataset.tdxList);
         if (blk && Array.isArray(blk.items)) {
           blk.items[Number(li.dataset.tdxLi)] = li.innerHTML;
-          saveTdxLocal(true);
-          updateSpellUI();
-          updateTdxStats();
+          if (!deferHeavyUi) {
+            saveTdxLocal(true);
+            updateSpellUI();
+            updateTdxStats();
+          }
         }
-        return;
+        return true;
       }
-      const cell = e.target.closest("[data-tdx-cell]");
+      const cell = targetEl?.closest?.("[data-tdx-cell]");
       if (cell) {
         const tbl = cell.closest("[data-tdx-blk]");
         const blk = tbl && tdxDoc.blocks.find((b) => b.id === tbl.dataset.tdxBlk);
         if (blk && blk.rows) {
           const [r, c] = cell.dataset.tdxCell.split(":").map(Number);
           if (blk.rows[r]) blk.rows[r][c] = sanitizeTdxInlineHtml(cell.innerHTML || "");
-          saveTdxLocal(true);
-          updateSpellUI();
-          updateTdxStats();
+          if (!deferHeavyUi) {
+            saveTdxLocal(true);
+            updateSpellUI();
+            updateTdxStats();
+          }
         }
+        return true;
       }
+      return false;
+    };
+
+    tdxBlocksEl?.addEventListener("compositionstart", () => {
+      tdxIsComposing = true;
+      if (tdxSpellTimer) {
+        clearTimeout(tdxSpellTimer);
+        tdxSpellTimer = null;
+      }
+    });
+
+    tdxBlocksEl?.addEventListener("compositionend", (e) => {
+      tdxIsComposing = false;
+      syncTdxInputElementToModel(e.target, tdxVoiceSessionActive);
+      if (tdxVoiceSessionActive) {
+        armTdxVoiceQuietWindow(1400);
+      }
+    });
+
+    tdxBlocksEl?.addEventListener("input", (e) => {
+      hideTdxSpellHoverCard();
+      const composingNow = Boolean(tdxIsComposing || e.isComposing);
+      if (composingNow) {
+        syncTdxInputElementToModel(e.target, true);
+        return;
+      }
+      if (tdxVoiceSessionActive) {
+        syncTdxInputElementToModel(e.target, true);
+        armTdxVoiceQuietWindow(1400);
+        return;
+      }
+      if (tdxSpellIssues && tdxSpellIssues.length) scheduleRepositionTdxSpellUnderlines();
+      syncTdxInputElementToModel(e.target, false);
     });
 
     // Drag-and-Drop reordering via grip (⋮⋮)

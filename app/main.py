@@ -1542,12 +1542,23 @@ class TaxPrepApi:
             history=history if isinstance(history, list) else None,
         )
 
-    def trigger_windows_voice_typing(self) -> dict[str, Any]:
+    def open_windows_language_settings(self) -> dict[str, Any]:
+        """Open local Windows Language & Region Settings so users can install ES-MX/ES-ES speech."""
+        self._require_unlocked()
+        if sys.platform != "win32":
+            return {"ok": False, "error": "Windows Language settings are only available on Windows 10/11."}
+        try:
+            os.startfile("ms-settings:regionlanguage")  # type: ignore[attr-defined]
+            return {"ok": True}
+        except Exception as exc:
+            return {"ok": False, "error": str(exc)}
+
+    def trigger_windows_voice_typing(self, expected_lang: str = "") -> dict[str, Any]:
         """Trigger native Windows 10/11 Voice Typing (Win + H) for the currently focused field.
 
         Detects unsupported regional Spanish keyboard layouts (e.g. es-US 0x540A / es-PR 0x500A)
-        where Windows Win+H shows a red error, so the UI can guide the user to switch to
-        English or Spanish (Mexico / Spain) with Win+Space.
+        where Windows Win+H shows a red error, and compares the active Windows keyboard language
+        against `expected_lang` ('es' or 'en') so the UI can warn the user when mismatched.
         """
         self._require_unlocked()
         if sys.platform != "win32":
@@ -1567,14 +1578,33 @@ class TaxPrepApi:
             except Exception:
                 lcid = 0
 
+            primary_lang = lcid & 0x03FF if lcid else 0
+            win_lang = "en" if primary_lang == 0x09 else ("es" if primary_lang == 0x0A else "")
+            expected = str(expected_lang or "").strip().lower()
+
             # Primary language 0x0A = Spanish. Windows Win+H supports es-MX (0x080A) & es-ES (0x0C0A/0x040A),
             # NOT es-US (0x540A), es-PR (0x500A), etc.
-            if lcid and (lcid & 0x03FF) == 0x0A and lcid not in (0x080A, 0x0C0A, 0x040A):
+            if win_lang == "es" and lcid not in (0x080A, 0x0C0A, 0x040A):
                 return {
                     "ok": False,
                     "unsupported_spanish_layout": True,
+                    "language_mismatch": False,
+                    "win_lang": win_lang,
+                    "expected_lang": expected,
                     "lcid": f"0x{lcid:04x}",
                 }
+
+            lcid_labels = {
+                0x0409: "English (US)",
+                0x0809: "English (UK)",
+                0x1009: "English (Canada)",
+                0x0C09: "English (Australia)",
+                0x0C0A: "Español (España)",
+                0x040A: "Español (España)",
+                0x080A: "Español (México)",
+            }
+            lang_label = lcid_labels.get(lcid, "English" if win_lang == "en" else ("Español" if win_lang == "es" else ""))
+            language_mismatch = bool(expected in ("es", "en") and win_lang in ("es", "en") and win_lang != expected)
 
             INPUT_KEYBOARD = 1
             KEYEVENTF_KEYUP = 0x0002
@@ -1627,7 +1657,15 @@ class TaxPrepApi:
                 _make_key(VK_LWIN, KEYEVENTF_KEYUP),
             )
             sent = user32.SendInput(4, ctypes.byref(seq), ctypes.sizeof(INPUT))
-            return {"ok": bool(sent == 4), "unsupported_spanish_layout": False, "lcid": f"0x{lcid:04x}"}
+            return {
+                "ok": bool(sent == 4),
+                "unsupported_spanish_layout": False,
+                "language_mismatch": language_mismatch,
+                "win_lang": win_lang,
+                "expected_lang": expected,
+                "lcid": f"0x{lcid:04x}",
+                "lang_label": lang_label,
+            }
         except Exception as exc:
             return {"ok": False, "error": str(exc)}
 

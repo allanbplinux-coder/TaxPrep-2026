@@ -76,11 +76,13 @@
     <!-- Left Navigation Sidebar -->
     <aside class="sidebar" id="appSidebar">
       <div class="brand">
-        <img src="logo.png" alt="TaxPrep 1040" class="brand-logo" />
+        <div class="brand-logo-wrap">
+          <img src="logo.png" alt="TaxPrep 1040" class="brand-logo" />
+        </div>
         <div class="brand-info">
           <div class="brand-title">TaxPrep Local</div>
           <div class="brand-meta">
-            <span id="appVersionBadge" class="brand-ver-badge">v1.3.41</span>
+            <span id="appVersionBadge" class="brand-ver-badge">v1.3.42</span>
             <span id="activeTaxYearBadge" class="brand-form-badge">1040</span>
           </div>
           <div class="brand-sub" data-i18n="appSubtitle">100% Local • IRS 1040</div>
@@ -164,7 +166,9 @@
           </svg>
         </button>
         <div class="topbar-mini-brand" id="topbarMiniBrand" aria-hidden="true">
-          <img src="logo.png" alt="" class="topbar-mini-logo" />
+          <span class="topbar-mini-logo-wrap">
+            <img src="logo.png" alt="" class="topbar-mini-logo" />
+          </span>
           <span class="topbar-mini-title">TaxPrep Local</span>
           <span class="topbar-mini-sep">•</span>
           <span class="topbar-mini-profile" id="topbarMiniProfile"></span>
@@ -1775,7 +1779,7 @@
         <div class="settings-section">
           <div class="card-head-row" style="margin-bottom:6px">
             <h3 style="margin:0" data-i18n="setVersionHead">Application Version &amp; Updates</h3>
-            <span id="settingsAppVersionPill" class="pill parsed mono">v1.3.41</span>
+            <span id="settingsAppVersionPill" class="pill parsed mono">v1.3.42</span>
           </div>
           <div class="settings-version-meta">
             <strong data-i18n="setReleaseDateLbl">Update Date:</strong>
@@ -2154,7 +2158,12 @@
     <!-- Top Window Bar (Brand + Active File + Recents + Window Controls) -->
     <div id="floatingTextoDocxHeader" class="floating-tool-head tdx-head">
       <div class="tdx-head-left">
-        <span class="floating-tool-title">📄 TextoDocx</span>
+        <span class="floating-tool-title tdx-brand-title">
+          <span class="tdx-brand-logo-wrap">
+            <img src="logo.png" alt="TaxPrep Local" class="tdx-brand-logo" />
+          </span>
+          <span>TextoDocx</span>
+        </span>
         <span class="tdx-head-sep" aria-hidden="true"></span>
         <div class="tdx-doc-badge" id="tdxDocBadge" title="">
           <span id="tdxUnsavedDot" class="tdx-unsaved-dot hidden" aria-hidden="true"></span>
@@ -2252,20 +2261,6 @@
           <option value="normal" selected data-i18n="tdxSpaceNormal">Normal</option>
           <option value="relaxed" data-i18n="tdxSpaceRelaxed">Relaxed</option>
         </select>
-      </div>
-
-      <span class="tdx-tb-sep"></span>
-
-      <div class="tdx-tb-group">
-        <button type="button" class="tdx-tb-btn tdx-tb-action tdx-dictate-btn" id="btnTdxDictate" data-title-i18n="voiceDictateTitle" title="Voice typing via Windows (Win + H · English / Spanish MX-ES) — avoid dictating SSNs or bank numbers" aria-label="Voice typing (Win + H)">
-          <svg viewBox="0 0 24 24" width="13.5" height="13.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <rect x="9" y="2.5" width="6" height="11" rx="3"></rect>
-            <path d="M5.5 10.5a6.5 6.5 0 0 0 13 0"></path>
-            <line x1="12" y1="17" x2="12" y2="21"></line>
-            <line x1="9" y1="21" x2="15" y2="21"></line>
-          </svg>
-          <span data-i18n="tdxDictateBtn">Dictate</span>
-        </button>
       </div>
     </div>
 
@@ -2404,6 +2399,15 @@
         <span class="mono" style="font-size:11px" data-i18n="tdxPaperSpec">Letter 8.5" × 11" (1" margins)</span>
       </div>
       <div class="tdx-status-right">
+        <button type="button" class="tdx-pill-btn tdx-dictate-btn" id="btnTdxDictate" data-title-i18n="voiceDictateTitle" title="Voice typing via Windows (Win + H · English / Spanish MX-ES) — avoid dictating SSNs or bank numbers" aria-label="Voice typing (Win + H)">
+          <svg viewBox="0 0 24 24" width="12.5" height="12.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <rect x="9" y="2.5" width="6" height="11" rx="3"></rect>
+            <path d="M5.5 10.5a6.5 6.5 0 0 0 13 0"></path>
+            <line x1="12" y1="17" x2="12" y2="21"></line>
+            <line x1="9" y1="21" x2="15" y2="21"></line>
+          </svg>
+          <span data-i18n="tdxDictateBtn">Dictate</span>
+        </button>
         <div class="tdx-lang-seg" role="group" aria-label="Document Language">
           <button type="button" id="btnTdxLangEs" class="tdx-pill-btn active" data-tdx-lang="es" data-title-i18n="tdxTipLangEs" title="Spanish spelling dictionary (ES)">ES</button>
           <button type="button" id="btnTdxLangEn" class="tdx-pill-btn" data-tdx-lang="en" data-title-i18n="tdxTipLangEn" title="English spelling dictionary (EN)">EN</button>
