@@ -4066,7 +4066,11 @@
         thinkingRow.remove();
         updateAiYearDisplays(res?.meta);
         aiChatHistory.push({ role: "user", text: q });
-        aiChatHistory.push({ role: "assistant", topic_id: res?.topic_id || "" });
+        aiChatHistory.push({
+          role: "assistant",
+          topic_id: res?.topic_id || "",
+          sim_context: res?.sim_context || null,
+        });
         if (aiChatHistory.length > 24) aiChatHistory = aiChatHistory.slice(-24);
         appendAiBotBubble(res || {}, true);
       } catch (err) {
@@ -4204,6 +4208,37 @@
       showToast(t("toolsAiClearedMsg"));
       aiPromptInput?.focus();
     });
+    const launchWindowsVoiceTyping = (focusFn) => {
+      try {
+        if (typeof focusFn === "function") focusFn();
+      } catch (_e) {}
+      setTimeout(async () => {
+        try {
+          const res = await window.pywebview?.api?.trigger_windows_voice_typing?.();
+          if (res && res.unsupported_spanish_layout) {
+            showToast(t("voiceDictateUnsupportedEsToast"));
+          } else if (res && res.ok) {
+            showToast(t("voiceDictateToast"));
+          } else {
+            showToast(t("voiceDictateTitle"));
+          }
+        } catch (_err) {
+          showToast(t("voiceDictateTitle"));
+        }
+      }, 45);
+    };
+    const btnAiDictate = document.getElementById("btnAiDictate");
+    btnAiDictate?.addEventListener("mousedown", (e) => {
+      e.preventDefault();
+    });
+    btnAiDictate?.addEventListener("click", () => {
+      launchWindowsVoiceTyping(() => {
+        if (!aiPromptInput) return;
+        aiPromptInput.focus();
+        const len = aiPromptInput.value.length;
+        try { aiPromptInput.setSelectionRange(len, len); } catch (_e) {}
+      });
+    });
     aiComposerForm?.addEventListener("submit", (e) => {
       e.preventDefault();
       sendAiQuestion(aiPromptInput?.value || "");
@@ -4243,6 +4278,8 @@
           document.getElementById("btnMenuOpenTextoDocx")?.click();
         } else if (aType === "tool" && aVal === "planner") {
           openPlannerModal();
+        } else if (aType === "tool" && aVal === "calculator") {
+          document.getElementById("btnMenuOpenCalc")?.click();
         }
       }
     });
@@ -5428,6 +5465,18 @@
 
     document.getElementById("btnTdxUndo")?.addEventListener("click", performTdxUndo);
     document.getElementById("btnTdxRedo")?.addEventListener("click", performTdxRedo);
+    const btnTdxDictate = document.getElementById("btnTdxDictate");
+    btnTdxDictate?.addEventListener("mousedown", (e) => {
+      e.preventDefault();
+    });
+    btnTdxDictate?.addEventListener("click", () => {
+      launchWindowsVoiceTyping(() => {
+        const activeEl = document.activeElement;
+        if (!activeEl || !tdxBlocksEl?.contains(activeEl)) {
+          focusTdxBlock(tdxActiveBlockId);
+        }
+      });
+    });
     floatingTextoDocxWin?.addEventListener("keydown", (e) => {
       if ((e.ctrlKey || e.metaKey) && !e.altKey) {
         const k = e.key.toLowerCase();

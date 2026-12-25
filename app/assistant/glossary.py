@@ -66,7 +66,7 @@ _DEEP_RULE_GUARD_RE = re.compile(
     r"limite|limites|tope|topes|cuanto|cuantos|cuanta|puedo|califico|califica|califique|"
     r"deducir|deducible|tributa|tributan|impuesto pago|penalidad|multa|diferencia|vs|versus|"
     r"compara|comparar|mi |mis |en mi caso|reembolso|debo|si tengo|si gano|si dono|que pasa si|"
-    r"limit|limits|cap|caps|how much|can i|qualify|deduct|deductible|taxable|penalty|difference|"
+    r"limit|limits|cap|caps|how much|can i|qualify|deduct|deductible|taxable(?!\s+income\b)|penalty|difference|"
     r"compare|my |in my case|what if|two mortgages|dos hipotecas|casilla 12|box 12|"
     r"rate|rates|tarifa|tarifas|2026|2027"
     r")\b",
@@ -280,7 +280,7 @@ GLOSSARY_ENTRIES: list[dict[str, Any]] = [
         "def_en": "The IRS protection rule that avoids underpayment penalties if your withholding + estimated payments cover at least **90%** of current-year tax **OR 100%** of prior-year tax (**110%** if prior-year AGI exceeded $150,000).",
         "where_es": "TaxPrep lo calcula automáticamente en **Planificador W-4, 1040-ES y Prórrogas**.",
         "where_en": "TaxPrep calculates this automatically under **W-4, 1040-ES & Extensions**.",
-        "action": {"tab": "w4_es", "label_es": "Ir a Planificador 1040-ES", "label_en": "Open 1040-ES Planner"},
+        "action": {"tool": "planner", "label_es": "Abrir Planificador 1040-ES", "label_en": "Open 1040-ES Planner"},
         "followups_es": ["¿Cómo funcionan el Form W-4 y 1040-ES?", "¿Qué es el Form 1040-ES?"],
         "followups_en": ["How do Form W-4 and 1040-ES work?", "What is Form 1040-ES?"],
     },
@@ -647,7 +647,7 @@ GLOSSARY_ENTRIES: list[dict[str, Any]] = [
     },
     {
         "id": "credito_fiscal",
-        "aliases": ["credito", "creditos", "credito fiscal", "creditos fiscales", "tax credit", "tax credits", "ctc", "eic", "eitc", "odc"],
+        "aliases": ["credito", "creditos", "credito fiscal", "creditos fiscales", "tax credit", "tax credits"],
         "term_es": "Crédito Fiscal (Tax Credit — Reduce tu Impuesto Dólar por Dólar)",
         "term_en": "Tax Credit (Dollar-for-Dollar Tax Reduction)",
         "def_es": "A diferencia de una deducción (que baja tu ingreso tributable), un **crédito fiscal** descuenta **dólar por dólar directamente de tu impuesto a pagar**. Ejemplos clave: **Crédito por Hijos (CTC)**, **Crédito por Otros Dependientes (ODC)**, **Crédito por Ingreso del Trabajo (EIC)** y **Crédito de Prima de Salud (Form 8962)**.",

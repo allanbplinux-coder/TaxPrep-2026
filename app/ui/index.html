@@ -80,7 +80,7 @@
         <div class="brand-info">
           <div class="brand-title">TaxPrep Local</div>
           <div class="brand-meta">
-            <span id="appVersionBadge" class="brand-ver-badge">v1.3.39</span>
+            <span id="appVersionBadge" class="brand-ver-badge">v1.3.40</span>
             <span id="activeTaxYearBadge" class="brand-form-badge">1040</span>
           </div>
           <div class="brand-sub" data-i18n="appSubtitle">100% Local • IRS 1040</div>
@@ -1750,7 +1750,7 @@
         <div class="settings-section">
           <div class="card-head-row" style="margin-bottom:6px">
             <h3 style="margin:0" data-i18n="setVersionHead">Application Version &amp; Updates</h3>
-            <span id="settingsAppVersionPill" class="pill parsed mono">v1.3.39</span>
+            <span id="settingsAppVersionPill" class="pill parsed mono">v1.3.40</span>
           </div>
           <div class="settings-version-meta">
             <strong data-i18n="setReleaseDateLbl">Update Date:</strong>
@@ -2088,6 +2088,14 @@
       <div id="aiChatThread" class="ai-chat-thread" aria-live="polite"></div>
       <form id="aiComposerForm" class="ai-composer" autocomplete="off">
         <input type="text" id="aiPromptInput" class="ai-prompt-input" data-i18n-placeholder="toolsAiPlaceholder" placeholder="Ask about IRS 1040, your refund, SALT, EIC, W-2..." />
+        <button type="button" id="btnAiDictate" class="ai-dictate-btn" data-title-i18n="voiceDictateTitle" title="Voice typing via Windows (Win + H · English / Spanish MX-ES) — avoid dictating SSNs or bank numbers" aria-label="Voice typing (Win + H)">
+          <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <rect x="9" y="2.5" width="6" height="11" rx="3"></rect>
+            <path d="M5.5 10.5a6.5 6.5 0 0 0 13 0"></path>
+            <line x1="12" y1="17" x2="12" y2="21"></line>
+            <line x1="9" y1="21" x2="15" y2="21"></line>
+          </svg>
+        </button>
         <button type="submit" id="btnAiSend" class="btn-primary ai-send-btn" data-i18n="toolsAiSendBtn">Send</button>
       </form>
     </div>
@@ -2219,6 +2227,20 @@
           <option value="normal" selected data-i18n="tdxSpaceNormal">Normal</option>
           <option value="relaxed" data-i18n="tdxSpaceRelaxed">Relaxed</option>
         </select>
+      </div>
+
+      <span class="tdx-tb-sep"></span>
+
+      <div class="tdx-tb-group">
+        <button type="button" class="tdx-tb-btn tdx-tb-action tdx-dictate-btn" id="btnTdxDictate" data-title-i18n="voiceDictateTitle" title="Voice typing via Windows (Win + H · English / Spanish MX-ES) — avoid dictating SSNs or bank numbers" aria-label="Voice typing (Win + H)">
+          <svg viewBox="0 0 24 24" width="13.5" height="13.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <rect x="9" y="2.5" width="6" height="11" rx="3"></rect>
+            <path d="M5.5 10.5a6.5 6.5 0 0 0 13 0"></path>
+            <line x1="12" y1="17" x2="12" y2="21"></line>
+            <line x1="9" y1="21" x2="15" y2="21"></line>
+          </svg>
+          <span data-i18n="tdxDictateBtn">Dictate</span>
+        </button>
       </div>
     </div>
 

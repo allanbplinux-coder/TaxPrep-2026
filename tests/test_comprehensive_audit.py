@@ -943,7 +943,35 @@ def test_layer4_playwright_visual_and_interaction_audit(tmp_path: Path, monkeypa
         ai_txt = page.locator("#aiChatThread").inner_text()
         assert "Abrir Resumen 1040" in ai_txt and "$238" in ai_txt
         assert_clean_view("dark_ai")
+        # Verify AI -> Calculator handoff, float precision, div/0 recovery, and 2026 Mileage Adder H1/H2
+        page.fill("#aiPromptInput", "¿Cuánto es 1,250 + 430?")
+        page.click("#btnAiSend")
+        page.wait_for_timeout(600)
+        page.locator('#aiChatThread [data-ai-act-val="calculator"]').first.click()
+        page.wait_for_timeout(150)
+        assert page.is_visible("#floatingCalcWin:not(.hidden)")
+        page.click('#calcKeypad [data-calc="clear"]')
+        for sel in ('[data-val="0"]', '[data-calc="dot"]', '[data-val="1"]', '[data-val="+"]', '[data-val="0"]', '[data-calc="dot"]', '[data-val="2"]', '[data-calc="eq"]'):
+            page.click(f"#calcKeypad {sel}")
+        assert page.locator("#calcDisplay").inner_text().strip() == "0.3"
+        assert_clean_view("dark_calc")
+        page.click("#btnCalcClose")
         page.click("#btnAiClose")
+
+        page.click("#btnOpenTools")
+        page.click("#btnMenuOpenAdder")
+        page.wait_for_timeout(120)
+        page.check("#adderMileageChk")
+        page.click('[data-adder-rate="0.725"]')
+        page.fill("#adderAmountInput", "1000")
+        page.click("#btnAdderAdd")
+        page.click('[data-adder-rate="0.76"]')
+        page.fill("#adderAmountInput", "1000")
+        page.click("#btnAdderAdd")
+        assert "1485.00" in page.locator("#adderTotalVal").inner_text().replace(",", "")
+        assert_clean_view("dark_adder")
+        page.click("#btnAdderClear")
+        page.click("#btnAdderClose")
 
         # 6. Light Mode parity across key views
         page.click("#btnOpenSettings")
@@ -962,3 +990,404 @@ def test_layer4_playwright_visual_and_interaction_audit(tmp_path: Path, monkeypa
 
     assert not console_errors, f"Console errors detected: {console_errors}"
     assert not page_errors, f"Uncaught page errors detected: {page_errors}"
+
+
+def test_layer5_ai_reasoning_colloquial_multiturn_and_optimizer_benchmark():
+    """Permanent Layer 5 AI Benchmark: 65+ ES/EN queries covering the 4 trust/missing-W2 questions,
+    causal 'why?' reasoning, RAM tax optimizer + disclaimer, filing-status comparator, compound
+    multi-factor scenarios, W-4 withholding helper, colloquial NLU + typos, and multi-turn memory.
+    """
+    from app.assistant.engine import ask_tax_assistant, reset_assistant_index
+
+    reset_assistant_index()
+
+    # Profile A: Single W-2 + Form 1098 mortgage (< Standard Deduction) + 1 child < 17
+    inp_a = TaxReturnInput(
+        tax_year=2026,
+        profile_name="Juan Test (2026)",
+        filing_status=FilingStatus.SINGLE,
+        taxpayer=PersonInfo(first_name="Juan", last_name="Pueblo", dob="1982-04-10", ssn="123-45-6789"),
+        routing_number="021000021",
+        account_number="9988776655",
+        account_type="checking",
+        w2s=[W2Entry(employer_name="Acme Corp", wages_box1=62000.0, fed_withheld_box2=4200.0)],
+        form_1098_mortgages=[
+            Form1098MortgageEntry(
+                lender_name="First Bank",
+                mortgage_interest_box1=7165.0,
+                outstanding_principal_box2=137884.0,
+                origination_date_box3="2022-01-01",
+                mortgage_insurance_premiums_box5=1138.0,
+            )
+        ],
+        dependents=[
+            DependentInfo(
+                first_name="Mateo", last_name="Pueblo", relationship="son", dob="2018-05-01",
+                ssn="555-66-7777", has_valid_ssn=True, is_us_citizen_national_resident=True,
+                lived_with_taxpayer_more_than_half_2026=True, lived_in_us_more_than_half_2026=True,
+                months_lived_in_us_2026=12,
+            )
+        ],
+    )
+    calc_a = calculate_return(inp_a)
+
+    # Profile B: Owing self-employed 1099-NEC + W-2 profile (low withholding)
+    inp_b = TaxReturnInput(
+        tax_year=2026,
+        profile_name="Elena 1099 (2026)",
+        filing_status=FilingStatus.SINGLE,
+        taxpayer=PersonInfo(first_name="Elena", last_name="Vega", dob="1990-07-22", ssn="321-54-9876"),
+        w2s=[W2Entry(employer_name="Studio LLC", wages_box1=45000.0, fed_withheld_box2=2000.0)],
+        form_1099_necs=[Form1099NecMiscKEntry(form_type="1099-NEC", payer_name="Uber", nonemployee_comp_or_gross=24000.0)],
+    )
+    calc_b = calculate_return(inp_b)
+    assert calc_b.line_37_amount_owed > 1000.0
+
+    def _blob(resp: dict) -> str:
+        return " ".join([str(resp.get("title", "")), str(resp.get("summary", "")), " ".join(resp.get("bullets") or []), str(resp.get("source", ""))])
+
+    def _assert_zero_pii(resp: dict) -> None:
+        b = _blob(resp)
+        for secret in ("123-45-6789", "321-54-9876", "555-66-7777", "021000021", "9988776655"):
+            assert secret not in b, f"PII leak {secret!r} detected in AI reply!"
+
+    # 1) The 4 user-requested questions (ES + EN = 8 queries)
+    four_q_cases = [
+        ("¿Es seguro usar esta aplicación?", "es", "app_security_safety", ("aes-256", "dpapi")),
+        ("Is this app safe to use?", "en", "app_security_safety", ("aes-256", "dpapi")),
+        ("¿Esta aplicación usa internet?", "es", "app_internet_offline", ("100 % offline", "connect-src")),
+        ("Does this app use the internet?", "en", "app_internet_offline", ("100% offline", "connect-src")),
+        ("¿Qué modelo de IA eres?", "es", "ai_model_identity", ("offline", "fts5")),
+        ("What AI model are you?", "en", "ai_model_identity", ("offline", "fts5")),
+        ("¿Cómo puedo obtener mi W-2 que no me ha llegado?", "es", "missing_w2_form_4852", ("4852", "800-829-1040")),
+        ("How do I get my missing W-2 that hasn't arrived?", "en", "missing_w2_form_4852", ("4852", "800-829-1040")),
+    ]
+    for q, lang, exp_tid, must_have in four_q_cases:
+        r = ask_tax_assistant(q, lang=lang, active_input=inp_a, active_calc=calc_a)
+        _assert_zero_pii(r)
+        assert r["topic_id"] == exp_tid, f"{q!r} expected {exp_tid}, got {r['topic_id']}"
+        bl = _blob(r).lower()
+        for tok in must_have:
+            assert tok in bl, f"{q!r} missing {tok!r} in response"
+
+    # 2) Causal "Why?" diagnostics (8 queries)
+    r_mort_es = ask_tax_assistant("¿Por qué no me aplicó mi hipoteca en Schedule A?", lang="es", active_input=inp_a, active_calc=calc_a)
+    _assert_zero_pii(r_mort_es)
+    assert r_mort_es["live_diagnostic"] is True and "$16,100.00" in _blob(r_mort_es) and "$8,303.00" in _blob(r_mort_es)
+
+    r_mort_en = ask_tax_assistant("Why didn't my mortgage apply on Schedule A?", lang="en", active_input=inp_a, active_calc=calc_a)
+    assert r_mort_en["live_diagnostic"] is True and "$16,100.00" in _blob(r_mort_en)
+
+    r_owe_es = ask_tax_assistant("¿Por qué debo pagar tanto en este perfil?", lang="es", active_input=inp_b, active_calc=calc_b)
+    _assert_zero_pii(r_owe_es)
+    assert r_owe_es["live_diagnostic"] is True and "schedule se" in _blob(r_owe_es).lower()
+
+    r_owe_en = ask_tax_assistant("Why do I owe so much on my return?", lang="en", active_input=inp_b, active_calc=calc_b)
+    assert r_owe_en["live_diagnostic"] is True and "self-employment" in _blob(r_owe_en).lower()
+
+    r_ref_es = ask_tax_assistant("¿Por qué me salió poco reembolso?", lang="es", active_input=inp_a, active_calc=calc_a)
+    assert r_ref_es["live_diagnostic"] is True and "retuvo" in _blob(r_ref_es).lower()
+
+    r_ctc_empty = ask_tax_assistant("¿Por qué no recibí el Crédito por Hijos?", lang="es", active_input=inp_b, active_calc=calc_b)
+    assert r_ctc_empty["live_diagnostic"] is True and "no hay ningún dependiente" in _blob(r_ctc_empty).lower()
+
+    r_eic_a = ask_tax_assistant("¿Por qué no califiqué para EIC?", lang="es", active_input=inp_a, active_calc=calc_a)
+    assert r_eic_a["live_diagnostic"] is True and r_eic_a["topic_id"] == "eic"
+
+    r_eic_en = ask_tax_assistant("Why didn't I qualify for EIC?", lang="en", active_input=inp_a, active_calc=calc_a)
+    assert r_eic_en["live_diagnostic"] is True and r_eic_en["topic_id"] == "eic"
+
+    # 3) Live RAM Tax Optimizer + mandatory disclaimer (4 queries)
+    for q_opt, lang_opt, disc_words in (
+        ("¿Cómo puedo bajar mis impuestos legalmente?", "es", ("ram", "requisitos oficiales del irs")),
+        ("¿Cómo puedo subir mi reembolso en este perfil?", "es", ("ram", "requisitos oficiales del irs")),
+        ("How can I legally lower my taxes?", "en", ("ram", "official irs eligibility rules")),
+        ("How can I increase my refund in this profile?", "en", ("ram", "official irs eligibility rules")),
+    ):
+        r_opt = ask_tax_assistant(q_opt, lang=lang_opt, active_input=inp_a, active_calc=calc_a)
+        _assert_zero_pii(r_opt)
+        assert r_opt["topic_id"] == "live_tax_optimizer" and r_opt["live_diagnostic"] is True
+        bl = _blob(r_opt).lower()
+        assert "ira" in bl and "hsa" in bl and ("hoh" in bl or "cabeza de familia" in bl or "head of household" in bl)
+        for dw in disc_words:
+            assert dw in bl, f"Optimizer missing disclaimer phrase {dw!r}"
+
+    # 4) Direct Filing Status Comparison (4 queries)
+    for q_cmp, lang_cmp in (
+        ("¿Me conviene más declarar Soltero o Cabeza de Familia?", "es"),
+        ("¿Nos conviene más MFJ o MFS?", "es"),
+        ("Should I file Single or Head of Household?", "en"),
+        ("Compare MFJ vs MFS", "en"),
+    ):
+        r_cmp = ask_tax_assistant(q_cmp, lang=lang_cmp, active_input=inp_a, active_calc=calc_a)
+        _assert_zero_pii(r_cmp)
+        assert r_cmp["topic_id"] == "sim_status_compare" and r_cmp["is_simulation"] is True
+
+    # 5) Compound Multi-Factor Simulations + Bonus (5 queries)
+    compound_cases = [
+        ("¿Qué pasa si gano $5,000 más y aporto $3,000 a una IRA?", "es", "sim_compound"),
+        ("What if I earn $8,000 more and donate $1,000 to charity?", "en", "sim_compound"),
+        ("¿Qué pasa si recibo $10,000 en 1099-NEC y aporto $4,000 a una HSA?", "es", "sim_compound"),
+        ("¿Qué pasa si gano $5,000 más y agrego 1 hijo?", "es", "sim_compound"),
+        ("¿Cuánto me quitan de un bono de $3,000?", "es", "sim_wages"),
+    ]
+    for q_c, lang_c, exp_c in compound_cases:
+        r_c = ask_tax_assistant(q_c, lang=lang_c, active_input=inp_a, active_calc=calc_a)
+        _assert_zero_pii(r_c)
+        assert r_c["topic_id"] == exp_c and r_c["is_simulation"] is True, f"{q_c!r} got {r_c['topic_id']}"
+
+    # 6) W-4 Extra Withholding Per-Paycheck Advisor (4 queries)
+    for q_w4, lang_w4, test_inp, test_calc, exp_sub in (
+        ("¿Cuánto más debo retener por cheque para no deber el próximo año?", "es", inp_b, calc_b, "paso 4(c)"),
+        ("¿Cuánto debo retener semanal en el W-4 para no deber?", "es", inp_b, calc_b, "semanal"),
+        ("How much extra should I withhold per paycheck so I don't owe next year?", "en", inp_b, calc_b, "step 4(c)"),
+        ("¿Cuánto más debo retener por cheque para no deber?", "es", inp_a, calc_a, "no necesitas"),
+    ):
+        r_w4 = ask_tax_assistant(q_w4, lang=lang_w4, active_input=test_inp, active_calc=test_calc)
+        _assert_zero_pii(r_w4)
+        assert r_w4["topic_id"] == "sim_w4_withholding" and exp_sub in _blob(r_w4).lower()
+
+    # 7) Colloquial everyday ES/EN phrasing & typo tolerance (22 queries)
+    colloquial_cases = [
+        ("me casé este año, cómo afecta mis impuestos?", "es", {"marriage_divorce_custody", "filing_statuses"}),
+        ("tuve un bebé en noviembre, puedo reclamarlo?", "es", {"dependents_rules", "ctc_actc_8812"}),
+        ("trabajé en Uber y DoorDash este año", "es", {"self_employment_sch_c_se"}),
+        ("trabaje en uver este ano", "es", {"self_employment_sch_c_se"}),
+        ("cobré por Zelle y CashApp trabajos", "es", {"zelle_venmo_cashapp_1099k_crypto"}),
+        ("gané dinero en el casino y la lotería", "es", {"gambling_unemployment"}),
+        ("vendí acciones con ganancia este año", "es", {"capital_gains_1099b"}),
+        ("vendí cripto y bitcoin en 2026", "es", {"zelle_venmo_cashapp_1099k_crypto", "capital_gains_1099b"}),
+        ("qué pasa si no lleno taxes a tiempo?", "es", {"penalties_abate_audits_deceased", "who_must_file", "form_4868_9465_deadlines"}),
+        ("me descontaron muy poco de taxes en mi trabajo", "es", {"form_w4_1040es"}),
+        ("cuanto es la deducion estndar 2026?", "es", {"std_deduction"}),
+        ("puedo deducir mi ipoteca en el 1040?", "es", {"sch_a_mortgage"}),
+        ("cuanto es el tope de propinaz en 2026?", "es", {"sch1a_tips"}),
+        ("como funciona el divorsio con custodia?", "es", {"marriage_divorce_custody"}),
+        ("quien califica como dependinte?", "es", {"dependents_rules"}),
+        ("tarifa de millage 2026", "es", {"irs_mileage_rates_2026"}),
+        ("proroga 4868 fecha limite", "es", {"form_4868_9465_deadlines"}),
+        ("I got married this year, how should I file?", "en", {"marriage_divorce_custody", "filing_statuses"}),
+        ("I had a baby in December, can I claim the child?", "en", {"dependents_rules", "ctc_actc_8812"}),
+        ("I drove for Uber and DoorDash", "en", {"self_employment_sch_c_se"}),
+        ("I won money at the casino and lottery", "en", {"gambling_unemployment"}),
+        ("I sold stocks and crypto this year", "en", {"capital_gains_1099b", "zelle_venmo_cashapp_1099k_crypto"}),
+        ("¿Puedo poner los gastos de uniforme y el combustible?", "es", {"w2_vs_1099_work_expenses"}),
+        ("¿Puedo deducir gasolina, herramientas o ropa de trabajo?", "es", {"w2_vs_1099_work_expenses"}),
+        ("Can I deduct uniforms, gas, or work tools?", "en", {"w2_vs_1099_work_expenses"}),
+        ("¿Qué otras deducciones puedo aplicar?", "es", {"available_deductions_checklist"}),
+        ("¿A qué cosas podría aplicar para deducir?", "es", {"available_deductions_checklist"}),
+        ("What other deductions can I claim in 2026?", "en", {"available_deductions_checklist"}),
+    ]
+    for q_col, lang_col, allowed_tids in colloquial_cases:
+        r_col = ask_tax_assistant(q_col, lang=lang_col, active_input=inp_a, active_calc=calc_a)
+        assert r_col["topic_id"] in allowed_tids, f"Colloquial/typo query {q_col!r} expected {allowed_tids}, got {r_col['topic_id']}"
+
+    # 8) Multi-Turn Conversational Memory Chains (8 turns)
+    # Chain A: Simulation amount follow-up ("$5,000" -> "$10,000")
+    t1 = ask_tax_assistant("¿Qué pasa si gano $5,000 más?", lang="es", active_input=inp_a, active_calc=calc_a)
+    assert t1["topic_id"] == "sim_wages"
+    hist_a = [
+        {"role": "user", "text": "¿Qué pasa si gano $5,000 más?"},
+        {"role": "assistant", "topic_id": t1["topic_id"], "sim_context": t1.get("sim_context")},
+    ]
+    t2 = ask_tax_assistant("¿Y si fueran $10,000?", lang="es", active_input=inp_a, active_calc=calc_a, history=hist_a)
+    assert t2["topic_id"] == "sim_wages" and "$10,000.00" in t2["title"]
+
+    # Chain B: Standalone salary status follow-up ("$65,000 Soltero" -> "Cabeza de Familia")
+    empty_inp = TaxReturnInput(tax_year=2026)
+    empty_calc = calculate_return(empty_inp)
+    s1 = ask_tax_assistant("¿Cuánto impuesto pago si gano $65,000 siendo Soltero?", lang="es", active_input=empty_inp, active_calc=empty_calc)
+    assert s1["topic_id"] == "sim_wages"
+    hist_b = [
+        {"role": "user", "text": "¿Cuánto impuesto pago si gano $65,000 siendo Soltero?"},
+        {"role": "assistant", "topic_id": s1["topic_id"], "sim_context": s1.get("sim_context")},
+    ]
+    s2 = ask_tax_assistant("¿Y si fuera Cabeza de Familia?", lang="es", active_input=empty_inp, active_calc=empty_calc, history=hist_b)
+    assert s2["topic_id"] == "sim_wages" and "Cabeza de Familia" in s2["title"] and "$65,000.00" in s2["title"]
+
+    # Chain C: Topic facet follow-ups (CTC -> limit -> where to enter -> applies to my profile)
+    f1 = ask_tax_assistant("Explica el Crédito por Hijos Schedule 8812", lang="es", active_input=inp_a, active_calc=calc_a)
+    assert f1["topic_id"] == "ctc_actc_8812"
+    hist_c = [
+        {"role": "user", "text": "Explica el Crédito por Hijos Schedule 8812"},
+        {"role": "assistant", "topic_id": f1["topic_id"]},
+    ]
+    f2 = ask_tax_assistant("¿Cuál es el límite de ingreso?", lang="es", active_input=inp_a, active_calc=calc_a, history=hist_c)
+    assert f2["topic_id"] == "ctc_actc_8812" and "Límites" in f2["title"]
+    f3 = ask_tax_assistant("¿Dónde lo pongo en la app?", lang="es", active_input=inp_a, active_calc=calc_a, history=hist_c)
+    assert f3["topic_id"] == "ctc_actc_8812" and "botón directo" in f3["summary"].lower()
+    f4 = ask_tax_assistant("¿Aplica a mi perfil?", lang="es", active_input=inp_a, active_calc=calc_a, history=hist_c)
+    assert f4["live_diagnostic"] is True and f4["topic_id"] == "ctc_actc_8812"
+
+    # 9) Live Interactive Guided Coach ("Es la primera vez que uso TaxPrep..." + step-by-step progress)
+    g1 = ask_tax_assistant(
+        "Es la primera vez que estoy usando TaxPrep, ¿me puedes asistir a llenar la aplicación 1040? ¿Qué debo hacer primero?",
+        lang="es",
+        active_input=empty_inp,
+        active_calc=empty_calc,
+    )
+    assert g1["topic_id"] == "guided_coach" and g1["action"]["tab"] == "personal" and "Paso 1" in g1["title"]
+
+    g2 = ask_tax_assistant(
+        "Ya llené mis datos personales, ¿qué debo hacer después?",
+        lang="es",
+        active_input=inp_a,
+        active_calc=calc_a,
+    )
+    _assert_zero_pii(g2)
+    assert g2["topic_id"] == "guided_coach" and g2["action"]["tab"] == "income" and "Paso 3" in g2["title"]
+
+    g3 = ask_tax_assistant(
+        "Ya ingresé mi W-2, ¿qué sigue?",
+        lang="es",
+        active_input=inp_a,
+        active_calc=calc_a,
+    )
+    _assert_zero_pii(g3)
+    assert g3["topic_id"] == "guided_coach" and g3["action"]["tab"] == "sch1_1a" and "$62,000.00" in g3["summary"]
+
+    g4 = ask_tax_assistant(
+        "Ya revisé deducciones y créditos, ¿qué hago ahora?",
+        lang="es",
+        active_input=inp_a,
+        active_calc=calc_a,
+    )
+    _assert_zero_pii(g4)
+    assert g4["topic_id"] == "guided_coach" and g4["action"]["tab"] == "export" and "Paso 6" in g4["title"]
+
+    g_en = ask_tax_assistant(
+        "This is my first time using TaxPrep, can you guide me step by step? What should I do first?",
+        lang="en",
+        active_input=empty_inp,
+        active_calc=empty_calc,
+    )
+    assert g_en["topic_id"] == "guided_coach" and g_en["action"]["tab"] == "personal" and "Step 1" in g_en["title"]
+    assert "filing status" in _blob(g_en).lower() and "w-2" in _blob(g_en).lower()
+
+    # Interactive Q&A intake reply: user answers coach's proactive questions with status + docs + child
+    assert "estado civil" in _blob(g1).lower() and "w-2" in _blob(g1).lower()
+    hist_coach = [
+        {"role": "user", "text": "Es la primera vez que estoy usando TaxPrep, guíame"},
+        {"role": "assistant", "topic_id": g1["topic_id"]},
+    ]
+    g_intake = ask_tax_assistant(
+        "Sí, tengo mi W-2 y mi 1098 de la hipoteca, voy a declarar Soltero y tengo 1 hijo",
+        lang="es",
+        active_input=empty_inp,
+        active_calc=empty_calc,
+        history=hist_coach,
+    )
+    assert g_intake["topic_id"] == "guided_coach" and "Plan Personalizado" in g_intake["title"]
+    assert "cabeza de familia" in _blob(g_intake).lower() and "1098" in _blob(g_intake)
+
+    g_no_w2 = ask_tax_assistant(
+        "Todavía no tengo mi W-2, soy Soltero",
+        lang="es",
+        active_input=empty_inp,
+        active_calc=empty_calc,
+        history=hist_coach,
+    )
+    assert g_no_w2["topic_id"] == "guided_coach" and "4852" in _blob(g_no_w2)
+
+    # Proactive greeting offers step-by-step guidance
+    g_hi = ask_tax_assistant("Hola, ¿cómo estás?", lang="es", active_input=empty_inp, active_calc=empty_calc)
+    assert g_hi["topic_id"] == "welcome" and "paso a paso" in g_hi["summary"].lower()
+
+    # Direct "Can you help me?" / "me puedes ayudar a llenar la 1040" answers with explicit "¡Sí..." + Guided Coach
+    for q_help, lang_help, exp_yes in (
+        ("¿Me puedes ayudar?", "es", "sí, con mucho gusto"),
+        ("me puedes ayudar a llenar la 1040", "es", "sí, con mucho gusto"),
+        ("Can you help me fill out my 1040?", "en", "yes, gladly"),
+    ):
+        r_help = ask_tax_assistant(q_help, lang=lang_help, active_input=empty_inp, active_calc=empty_calc)
+        assert r_help["topic_id"] == "guided_coach" and exp_yes in r_help["summary"].lower()
+
+    # 10) Off-topic & Out-of-scope guards (4 queries)
+    for q_off, lang_off, exp_off in (
+        ("cuéntame un chiste", "es", "off_topic"),
+        ("dame una receta de pizza", "es", "off_topic"),
+        ("How do I file my California state tax return?", "en", "out_of_scope"),
+        ("xyzzy qwerty blorp", "es", "no_match"),
+    ):
+        r_off = ask_tax_assistant(q_off, lang=lang_off, active_input=inp_a, active_calc=calc_a)
+        assert r_off["topic_id"] == exp_off, f"{q_off!r} expected {exp_off}, got {r_off['topic_id']}"
+
+    # 11) Permanent Audit Gate: 8 fixed edge queries + EVERY clickable chip (420+) + zero broken actions + zero PII + zero RAM mutation
+    from app.assistant.engine import _get_index, get_assistant_suggestions
+    from app.assistant.glossary import GLOSSARY_ENTRIES
+
+    audit_8_cases = [
+        ("How is Social Security taxed?", "en", {"social_security_taxable"}),
+        ("¿Cómo exporto el paquete completo PDF del Form 1040?", "es", {"app_export_filing"}),
+        ("What is Taxable Income?", "en", {"glossary_taxable_income_rates"}),
+        ("EIC", "en", {"eic"}),
+        ("¿Cuál es la diferencia entre deducción y crédito?", "es", {"deduction_vs_credit"}),
+        ("¿Cuánto tarda en llegar mi reembolso del IRS?", "es", {"irs_refund_timing_tracking"}),
+        ("¿Cómo rastreo mi reembolso (Where's My Refund)?", "es", {"irs_refund_timing_tracking"}),
+        ("gano 5000 mas", "es", {"sim_wages"}),
+    ]
+    for q8, l8, allowed8 in audit_8_cases:
+        r8 = ask_tax_assistant(q8, lang=l8, active_input=inp_a, active_calc=calc_a)
+        _assert_zero_pii(r8)
+        assert r8["topic_id"] in allowed8, f"Audit query {q8!r} expected {allowed8}, got {r8['topic_id']}"
+
+    html_txt = (UI_DIR / "index.html").read_text(encoding="utf-8")
+    valid_tabs = set(re.findall(r'id="tab-([a-zA-Z0-9_-]+)"', html_txt))
+    valid_modals = {"settings", "guide"}
+    valid_tools = {"textodocx", "planner", "calculator"}
+
+    inp_before_json = json.dumps(inp_a.to_dict(), sort_keys=True)
+    idx26 = _get_index(2026)
+    seen_chips: set[tuple[str, str]] = set()
+    chip_queue: list[tuple[str, str, str]] = []
+    for tb in ("", "vault", "personal", "income", "sch1_1a", "deductions", "export"):
+        for lg in ("es", "en"):
+            for ch in get_assistant_suggestions(2026, lg, tb):
+                chip_queue.append((f"starter:{tb or 'default'}", lg, ch))
+    for tid, entry in idx26.entries.items():
+        for ch in entry.get("followups_es") or []:
+            chip_queue.append((f"kb:{tid}", "es", ch))
+        for ch in entry.get("followups_en") or []:
+            chip_queue.append((f"kb:{tid}", "en", ch))
+    for g in GLOSSARY_ENTRIES:
+        for ch in g.get("followups_es") or []:
+            chip_queue.append((f"glossary:{g['id']}", "es", ch))
+        for ch in g.get("followups_en") or []:
+            chip_queue.append((f"glossary:{g['id']}", "en", ch))
+
+    for origin, lg, ch in chip_queue:
+        if (lg, ch) in seen_chips:
+            continue
+        seen_chips.add((lg, ch))
+        rc = ask_tax_assistant(ch, lang=lg, tax_year=2026, active_input=inp_a, active_calc=calc_a)
+        _assert_zero_pii(rc)
+        assert rc["topic_id"] not in ("no_match", "clarify", "off_topic"), f"Dead chip [{origin} {lg}] {ch!r} -> {rc['topic_id']}"
+        act = rc.get("action")
+        if act:
+            if act.get("tab"):
+                assert act["tab"] in valid_tabs, f"Broken tab action on chip {ch!r}: {act['tab']!r}"
+            if act.get("modal"):
+                assert act["modal"] in valid_modals, f"Unhandled modal action on chip {ch!r}: {act['modal']!r}"
+            if act.get("tool"):
+                assert act["tool"] in valid_tools, f"Unhandled tool action on chip {ch!r}: {act['tool']!r}"
+
+    assert len(seen_chips) >= 400, f"Expected 400+ unique clickable chips audited, got {len(seen_chips)}"
+    assert json.dumps(inp_a.to_dict(), sort_keys=True) == inp_before_json, "active_input mutated by AI engine!"
+
+    # 12) Safe Basic Math Evaluator + Direct Calculator Button (and zero collision with IRS form codes)
+    for mq, mlang, exp_str in (
+        ("¿Cuánto es 1,250 + 430?", "es", "1,680"),
+        ("52545 - 16100", "es", "36,445"),
+        ("multiplica 1500 por 0.76", "es", "1,140"),
+        ("divide 2400 entre 12", "es", "200"),
+        ("What is 350 times 12?", "en", "4,200"),
+        ("¿Me puedes ayudar a hacer una suma?", "es", "sí, con mucho gusto"),
+    ):
+        rm = ask_tax_assistant(mq, lang=mlang, active_input=inp_a, active_calc=calc_a)
+        assert rm["topic_id"] == "basic_math_calculator", f"{mq!r} got {rm['topic_id']}"
+        assert exp_str in rm["summary"].lower() or exp_str in rm["summary"]
+        assert rm.get("action") and rm["action"].get("tool") == "calculator"
+
+    # Anti-collision: IRS form codes with hyphens must NEVER be treated as subtraction
+    assert ask_tax_assistant("1040-X", lang="es", active_input=inp_a, active_calc=calc_a)["topic_id"] != "basic_math_calculator"
+    assert ask_tax_assistant("W-2", lang="es", active_input=inp_a, active_calc=calc_a)["topic_id"] != "basic_math_calculator"

@@ -1542,6 +1542,95 @@ class TaxPrepApi:
             history=history if isinstance(history, list) else None,
         )
 
+    def trigger_windows_voice_typing(self) -> dict[str, Any]:
+        """Trigger native Windows 10/11 Voice Typing (Win + H) for the currently focused field.
+
+        Detects unsupported regional Spanish keyboard layouts (e.g. es-US 0x540A / es-PR 0x500A)
+        where Windows Win+H shows a red error, so the UI can guide the user to switch to
+        English or Spanish (Mexico / Spain) with Win+Space.
+        """
+        self._require_unlocked()
+        if sys.platform != "win32":
+            return {"ok": False, "error": "Windows Voice Typing is only available on Windows 10/11."}
+        try:
+            import ctypes
+            from ctypes import wintypes
+
+            user32 = ctypes.windll.user32
+            # Inspect active keyboard layout LCID (low 16 bits of HKL)
+            lcid = 0
+            try:
+                hwnd = user32.GetForegroundWindow()
+                tid = user32.GetWindowThreadProcessId(hwnd, None) if hwnd else 0
+                hkl = user32.GetKeyboardLayout(tid)
+                lcid = int(hkl) & 0xFFFF
+            except Exception:
+                lcid = 0
+
+            # Primary language 0x0A = Spanish. Windows Win+H supports es-MX (0x080A) & es-ES (0x0C0A/0x040A),
+            # NOT es-US (0x540A), es-PR (0x500A), etc.
+            if lcid and (lcid & 0x03FF) == 0x0A and lcid not in (0x080A, 0x0C0A, 0x040A):
+                return {
+                    "ok": False,
+                    "unsupported_spanish_layout": True,
+                    "lcid": f"0x{lcid:04x}",
+                }
+
+            INPUT_KEYBOARD = 1
+            KEYEVENTF_KEYUP = 0x0002
+            VK_LWIN = 0x5B
+            VK_H = 0x48
+            ULONG_PTR = ctypes.c_uint64 if ctypes.sizeof(ctypes.c_void_p) == 8 else ctypes.c_uint32
+
+            class KEYBDINPUT(ctypes.Structure):
+                _fields_ = [
+                    ("wVk", wintypes.WORD),
+                    ("wScan", wintypes.WORD),
+                    ("dwFlags", wintypes.DWORD),
+                    ("time", wintypes.DWORD),
+                    ("dwExtraInfo", ULONG_PTR),
+                ]
+
+            class MOUSEINPUT(ctypes.Structure):
+                _fields_ = [
+                    ("dx", wintypes.LONG),
+                    ("dy", wintypes.LONG),
+                    ("mouseData", wintypes.DWORD),
+                    ("dwFlags", wintypes.DWORD),
+                    ("time", wintypes.DWORD),
+                    ("dwExtraInfo", ULONG_PTR),
+                ]
+
+            class HARDWAREINPUT(ctypes.Structure):
+                _fields_ = [
+                    ("uMsg", wintypes.DWORD),
+                    ("wParamL", wintypes.WORD),
+                    ("wParamH", wintypes.WORD),
+                ]
+
+            class _INPUT_UNION(ctypes.Union):
+                _fields_ = [("ki", KEYBDINPUT), ("mi", MOUSEINPUT), ("hi", HARDWAREINPUT)]
+
+            class INPUT(ctypes.Structure):
+                _fields_ = [("type", wintypes.DWORD), ("union", _INPUT_UNION)]
+
+            def _make_key(vk: int, flags: int = 0) -> INPUT:
+                inp_ev = INPUT()
+                inp_ev.type = INPUT_KEYBOARD
+                inp_ev.union.ki = KEYBDINPUT(wVk=vk, wScan=0, dwFlags=flags, time=0, dwExtraInfo=0)
+                return inp_ev
+
+            seq = (INPUT * 4)(
+                _make_key(VK_LWIN, 0),
+                _make_key(VK_H, 0),
+                _make_key(VK_H, KEYEVENTF_KEYUP),
+                _make_key(VK_LWIN, KEYEVENTF_KEYUP),
+            )
+            sent = user32.SendInput(4, ctypes.byref(seq), ctypes.sizeof(INPUT))
+            return {"ok": bool(sent == 4), "unsupported_spanish_layout": False, "lcid": f"0x{lcid:04x}"}
+        except Exception as exc:
+            return {"ok": False, "error": str(exc)}
+
     def export_waiver_pdf(
         self,
         return_id: str,

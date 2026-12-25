@@ -157,7 +157,7 @@ def test_api_multi_year_bootstrap_and_create_return(tmp_path: Path, monkeypatch)
     api = TaxPrepApi(db=db)
 
     boot = api.bootstrap()
-    assert boot["app_version"] == "1.3.39"
+    assert boot["app_version"] == "1.3.40"
     assert boot["app_release_date"] == "2026-12-24"
     assert boot["store_url"] == "https://apps.microsoft.com/detail/9P1TG0PH7JL8"
     assert boot["app_release_notes_en"]
@@ -1205,8 +1205,10 @@ def test_local_irs_ai_assistant_rag_live_diagnostics_and_ui(tmp_path: Path, monk
     api.lock_session()
     with pytest.raises(PermissionError):
         api.ask_local_assistant(rid, "Explain standard deduction", "en")
+    with pytest.raises(PermissionError):
+        api.trigger_windows_voice_typing()
 
-    # 7. UI wiring checks (Tools menu item, FAQ shortcut button, floating chat window, no extra topbar button)
+    # 7. UI wiring checks (Tools menu item, FAQ shortcut button, floating chat window, voice dictation buttons)
     html = (UI_DIR / "index.html").read_text(encoding="utf-8")
     app_js = (UI_DIR / "app.js").read_text(encoding="utf-8")
     for req_id in (
@@ -1223,11 +1225,13 @@ def test_local_irs_ai_assistant_rag_live_diagnostics_and_ui(tmp_path: Path, monk
         "aiChatThread",
         "aiComposerForm",
         "aiPromptInput",
+        "btnAiDictate",
         "btnAiSend",
         "btnAiClear",
         "btnAiMinimize",
         "btnAiClose",
         "aiResizeHandle",
+        "btnTdxDictate",
     ):
         assert f'id="{req_id}"' in html, f"Missing AI assistant element #{req_id}"
     assert 'id="aiYearNoticeBanner"' not in html
