@@ -6268,6 +6268,96 @@
       });
     });
 
+    // External File Drag & Drop into TextoDocx (.docx -> open to edit; image -> insert block)
+    const tdxDropOverlay = document.getElementById("tdxDropOverlay");
+    let tdxFileDragDepth = 0;
+    const isExternalFileDrag = (e) => {
+      const dt = e && e.dataTransfer;
+      return Boolean(dt && dt.types && Array.from(dt.types).includes("Files"));
+    };
+    const readFileAsDataUrl = (file) =>
+      new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(String(reader.result || ""));
+        reader.onerror = () => reject(new Error("File read failed"));
+        reader.readAsDataURL(file);
+      });
+    const resetTdxDropOverlay = () => {
+      tdxFileDragDepth = 0;
+      tdxDropOverlay?.classList.add("hidden");
+    };
+    floatingTextoDocxWin?.addEventListener("dragenter", (e) => {
+      if (tdxDragFromIdx !== null || !isExternalFileDrag(e)) return;
+      e.preventDefault();
+      tdxFileDragDepth += 1;
+      tdxDropOverlay?.classList.remove("hidden");
+    });
+    floatingTextoDocxWin?.addEventListener("dragover", (e) => {
+      if (tdxDragFromIdx !== null || !isExternalFileDrag(e)) return;
+      e.preventDefault();
+      if (e.dataTransfer) e.dataTransfer.dropEffect = "copy";
+    });
+    floatingTextoDocxWin?.addEventListener("dragleave", (e) => {
+      if (tdxDragFromIdx !== null || !isExternalFileDrag(e)) return;
+      tdxFileDragDepth = Math.max(0, tdxFileDragDepth - 1);
+      if (tdxFileDragDepth === 0) tdxDropOverlay?.classList.add("hidden");
+    });
+    floatingTextoDocxWin?.addEventListener("drop", async (e) => {
+      if (tdxDragFromIdx !== null || !isExternalFileDrag(e)) return;
+      e.preventDefault();
+      e.stopPropagation();
+      resetTdxDropOverlay();
+      const files = Array.from((e.dataTransfer && e.dataTransfer.files) || []);
+      if (!files.length) return;
+      let handled = false;
+      for (const file of files) {
+        const name = String(file.name || "");
+        const lower = name.toLowerCase();
+        if (lower.endsWith(".docx")) {
+          try {
+            const dataUrl = await readFileAsDataUrl(file);
+            const b64 = dataUrl.includes(",") ? dataUrl.split(",", 2)[1] : dataUrl;
+            const res = await window.pywebview?.api?.open_textodocx_dropped_docx?.(name, b64);
+            if (res && res.ok && res.doc) {
+              closeTdxSavePopover();
+              closeTdxRecentsPopover();
+              loadTdxDocModel(res.doc, "", true);
+              showToast(t("tdxOpenedMsg").replace("{file}", res.filename || name));
+              handled = true;
+              break;
+            } else {
+              showToast(t("tdxOpenErrMsg"));
+              handled = true;
+            }
+          } catch (err) {
+            showToast(String(err || t("tdxOpenErrMsg")));
+            handled = true;
+          }
+        } else if (/\.(png|jpe?g|webp)$/i.test(lower)) {
+          try {
+            const dataUrl = await readFileAsDataUrl(file);
+            const blk = newTdxBlock("image");
+            blk.src = dataUrl;
+            blk.alt = name || "Image";
+            const curIdx = tdxDoc.blocks.findIndex((b) => b.id === tdxActiveBlockId);
+            if (curIdx >= 0) tdxDoc.blocks.splice(curIdx + 1, 0, blk);
+            else tdxDoc.blocks.push(blk);
+            tdxActiveBlockId = blk.id;
+            saveTdxLocal();
+            renderTdxBlocks();
+            showToast(t("tdxDropImgAddedMsg").replace("{file}", name));
+            handled = true;
+          } catch (err) {
+            showToast(String(err));
+            handled = true;
+          }
+        }
+      }
+      if (!handled) {
+        showToast(t("tdxDropUnsupportedMsg"));
+      }
+    });
+
     tdxBlocksEl?.addEventListener("click", async (e) => {
       const blkEl = e.target.closest("[data-tdx-block-id]");
       if (blkEl) {
@@ -7132,16 +7222,125 @@
 
     // Document Attach (Reference PDF -> store in Vault without auto-opening viewer)
     const btnAttachRefPdf = document.getElementById("btnAttachRefPdf");
+    const triggerAttachRefPdf = async () => {
+      const res = await window.pywebview.api.pick_and_attach_document(state.activeReturnId, "AUTO", "reference");
+      if (!res || res.cancelled) return;
+      state.documents = res.documents || [];
+      renderVault();
+      renderReadinessChecklist();
+      const total = Array.isArray(res.attached) ? res.attached.length : 1;
+      const docxCnt = Number(res.docx_count || 0);
+      if (total === 1 && docxCnt === 1) {
+        showToast(t("vaultDropDocxSavedMsg"));
+      } else if (total > 1) {
+        showToast(t("vaultDropMultiSavedMsg").replace("{count}", String(total)));
+      } else {
+        showToast(t("pdfAttachedVaultMsg"));
+      }
+    };
     if (btnAttachRefPdf) {
-      btnAttachRefPdf.onclick = async () => {
-        const res = await window.pywebview.api.pick_and_attach_document(state.activeReturnId, "AUTO", "reference");
-        if (!res || res.cancelled) return;
-        state.documents = res.documents || [];
+      btnAttachRefPdf.onclick = triggerAttachRefPdf;
+    }
+
+    // Global WebView2 shield: prevent browser from navigating away if a file is dropped outside drop zones
+    window.addEventListener("dragover", (e) => {
+      if (e.dataTransfer && Array.from(e.dataTransfer.types || []).includes("Files")) {
+        e.preventDefault();
+      }
+    });
+    window.addEventListener("drop", (e) => {
+      if (e.dataTransfer && Array.from(e.dataTransfer.types || []).includes("Files")) {
+        e.preventDefault();
+      }
+    });
+
+    // Drag & Drop into Documents Vault (.pdf -> encrypted + auto-detect; .docx -> auto-convert to encrypted PDF)
+    const tabVaultEl = document.getElementById("tab-vault");
+    const vaultDropZone = document.getElementById("vaultDropZone");
+    const vaultDropOverlay = document.getElementById("vaultDropOverlay");
+    let vaultDragDepth = 0;
+    const resetVaultDropUi = () => {
+      vaultDragDepth = 0;
+      tabVaultEl?.classList.remove("is-file-dragover");
+      vaultDropOverlay?.classList.add("hidden");
+    };
+    vaultDropZone?.addEventListener("click", triggerAttachRefPdf);
+    vaultDropZone?.addEventListener("keydown", (e) => {
+      if (e.key === "Enter" || e.key === " ") {
+        e.preventDefault();
+        triggerAttachRefPdf();
+      }
+    });
+    tabVaultEl?.addEventListener("dragenter", (e) => {
+      if (!e.dataTransfer || !Array.from(e.dataTransfer.types || []).includes("Files")) return;
+      e.preventDefault();
+      vaultDragDepth += 1;
+      tabVaultEl.classList.add("is-file-dragover");
+      vaultDropOverlay?.classList.remove("hidden");
+    });
+    tabVaultEl?.addEventListener("dragover", (e) => {
+      if (!e.dataTransfer || !Array.from(e.dataTransfer.types || []).includes("Files")) return;
+      e.preventDefault();
+      e.dataTransfer.dropEffect = "copy";
+    });
+    tabVaultEl?.addEventListener("dragleave", (e) => {
+      if (!e.dataTransfer || !Array.from(e.dataTransfer.types || []).includes("Files")) return;
+      vaultDragDepth = Math.max(0, vaultDragDepth - 1);
+      if (vaultDragDepth === 0) resetVaultDropUi();
+    });
+    tabVaultEl?.addEventListener("drop", async (e) => {
+      if (!e.dataTransfer || !Array.from(e.dataTransfer.types || []).includes("Files")) return;
+      e.preventDefault();
+      e.stopPropagation();
+      resetVaultDropUi();
+      if (!state.activeReturnId || state.locked) return;
+      const files = Array.from(e.dataTransfer.files || []);
+      if (!files.length) return;
+      let pdfCount = 0;
+      let docxCount = 0;
+      let skippedCount = 0;
+      for (const file of files) {
+        const name = String(file.name || "");
+        const lower = name.toLowerCase();
+        if (!lower.endsWith(".pdf") && !lower.endsWith(".docx")) {
+          skippedCount += 1;
+          continue;
+        }
+        try {
+          const dataUrl = await new Promise((resolve, reject) => {
+            const reader = new FileReader();
+            reader.onload = () => resolve(String(reader.result || ""));
+            reader.onerror = () => reject(new Error("File read failed"));
+            reader.readAsDataURL(file);
+          });
+          const b64 = dataUrl.includes(",") ? dataUrl.split(",", 2)[1] : dataUrl;
+          const res = await window.pywebview?.api?.attach_dropped_vault_file?.(state.activeReturnId, name, b64);
+          if (res && res.ok) {
+            state.documents = res.documents || state.documents;
+            if (res.kind === "docx_converted") docxCount += 1;
+            else pdfCount += 1;
+          } else {
+            skippedCount += 1;
+          }
+        } catch (_err) {
+          skippedCount += 1;
+        }
+      }
+      const totalSaved = pdfCount + docxCount;
+      if (totalSaved > 0) {
         renderVault();
         renderReadinessChecklist();
-        showToast(t("pdfAttachedVaultMsg"));
-      };
-    }
+        if (totalSaved === 1 && docxCount === 1) {
+          showToast(t("vaultDropDocxSavedMsg"));
+        } else if (totalSaved === 1 && pdfCount === 1) {
+          showToast(t("pdfAttachedVaultMsg"));
+        } else {
+          showToast(t("vaultDropMultiSavedMsg").replace("{count}", String(totalSaved)));
+        }
+      } else if (skippedCount > 0) {
+        showToast(t("vaultDropUnsupportedMsg"));
+      }
+    });
 
     // Income & Forms Card -> Open Attached PDF Picker
     document.querySelectorAll(".btn-card-view-pdf").forEach((btn) => {

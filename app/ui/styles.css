@@ -8095,3 +8095,100 @@ html[data-theme="dark"] .faq-open-ai-btn {
   font-weight: 600;
   gap: 5px;
 }
+
+/* =========================================================
+   Drag & Drop File Zone (Documents Vault & TextoDocx)
+   ========================================================= */
+#tab-vault {
+  position: relative;
+}
+
+.vault-drop-zone {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 11px 16px;
+  margin-bottom: 14px;
+  border-radius: var(--radius-md);
+  border: 1.5px dashed var(--border-strong);
+  background: var(--surface-subtle);
+  color: var(--muted);
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: border-color var(--ease-fast), background-color var(--ease-fast), color var(--ease-fast), box-shadow var(--ease-fast);
+}
+.vault-drop-zone:hover,
+.vault-drop-zone:focus-visible,
+#tab-vault.is-file-dragover .vault-drop-zone {
+  border-color: var(--primary);
+  background: var(--primary-soft);
+  color: var(--primary);
+  box-shadow: 0 0 0 3px var(--primary-soft);
+}
+.vault-drop-ico {
+  font-size: 16px;
+  line-height: 1;
+  flex-shrink: 0;
+}
+
+.file-drop-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 40;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  border-radius: var(--radius-lg);
+  background: rgba(15, 23, 42, 0.56);
+  backdrop-filter: blur(4px);
+  pointer-events: none;
+}
+.file-drop-overlay.hidden {
+  display: none;
+}
+.tdx-drop-overlay {
+  z-index: 90;
+  border-radius: inherit;
+}
+.file-drop-overlay-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 8px;
+  max-width: 440px;
+  padding: 26px 32px;
+  border-radius: var(--radius-xl);
+  background: var(--card);
+  border: 2px dashed var(--primary);
+  box-shadow: 0 18px 44px rgba(15, 23, 42, 0.34), 0 0 0 4px var(--primary-soft);
+}
+.file-drop-overlay-ico {
+  font-size: 34px;
+  line-height: 1;
+}
+.file-drop-overlay-title {
+  font-size: 15.5px;
+  font-weight: 700;
+  color: var(--text);
+}
+.file-drop-overlay-sub {
+  font-size: 12.5px;
+  color: var(--muted);
+  line-height: 1.45;
+}
+html[data-theme="dark"] .vault-drop-zone:hover,
+html[data-theme="dark"] .vault-drop-zone:focus-visible,
+html[data-theme="dark"] #tab-vault.is-file-dragover .vault-drop-zone {
+  color: #93c5fd;
+  border-color: #60a5fa;
+}
+html[data-theme="dark"] .file-drop-overlay {
+  background: rgba(7, 13, 27, 0.72);
+}
+html[data-theme="dark"] .file-drop-overlay-card {
+  border-color: #60a5fa;
+}

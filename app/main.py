@@ -578,10 +578,14 @@ class TaxPrepApi:
             raise RuntimeError("Window not initialized")
         clean_mode = "reference" if str(mode).lower() == "reference" else "scan"
         if clean_mode == "reference":
-            file_types = ("PDF Documents (*.pdf)",)
+            file_types = (
+                "PDF and DOCX Documents (*.pdf;*.docx)",
+                "PDF Documents (*.pdf)",
+                "OpenXML Documents (*.docx)",
+            )
         else:
             file_types = (
-                "Tax Documents (*.pdf;*.png;*.jpg;*.jpeg;*.tif;*.tiff;*.bmp)",
+                "Tax Documents (*.pdf;*.docx;*.png;*.jpg;*.jpeg;*.tif;*.tiff;*.bmp)",
                 "All files (*.*)",
             )
         selection = self._window.create_file_dialog(
@@ -593,14 +597,101 @@ class TaxPrepApi:
             return {"cancelled": True, "mode": clean_mode, "documents": self.db.list_documents(return_id)}
 
         attached = []
+        docx_count = 0
         for fpath in selection:
-            attached.append(self.attach_document_from_path(return_id, str(fpath), hint_type, mode=clean_mode))
+            p = Path(str(fpath))
+            if p.suffix.lower() == ".docx":
+                doc_model = import_textodocx_docx(p)
+                if not str(doc_model.get("title") or "").strip():
+                    doc_model["title"] = p.stem
+                out_name = f"{p.stem}.pdf"
+                with tempfile.TemporaryDirectory() as tmp_dir:
+                    tmp_pdf = Path(tmp_dir) / out_name
+                    generate_textodocx_pdf(doc_model, tmp_pdf)
+                    doc_rec = self._store_generated_pdf_in_vault(
+                        return_id, tmp_pdf, out_name, doc_type="TEXTODOCX", parse_status="manual_reference"
+                    )
+                attached.append({"kind": "docx_converted", "document": doc_rec})
+                docx_count += 1
+            else:
+                attached.append(self.attach_document_from_path(return_id, str(fpath), hint_type, mode=clean_mode))
         return {
             "cancelled": False,
             "mode": clean_mode,
             "attached": attached,
+            "docx_count": docx_count,
             "documents": self.db.list_documents(return_id),
         }
+
+    def attach_dropped_vault_file(
+        self,
+        return_id: str,
+        filename: str,
+        data_b64: str,
+    ) -> dict[str, Any]:
+        """Attach a dragged-and-dropped .pdf or .docx file into the active profile's encrypted Vault.
+
+        - .pdf files are encrypted with AES-256-GCM and auto-detected across all 20 supported IRS forms.
+        - .docx files are automatically converted to a clean US Letter PDF and stored encrypted in Vault.
+        """
+        self._require_unlocked()
+        rec = self.db.get_return(return_id)
+        if not rec:
+            raise KeyError("Return not found")
+
+        raw_name = Path(str(filename or "document.pdf")).name
+        safe_name = "".join(c if c.isalnum() or c in " .-_()" else "_" for c in raw_name).strip() or "document.pdf"
+        ext = Path(safe_name).suffix.lower()
+        if ext not in (".pdf", ".docx"):
+            return {
+                "ok": False,
+                "error": "unsupported_type",
+                "filename": safe_name,
+                "documents": self.db.list_documents(return_id),
+            }
+
+        b64_payload = str(data_b64 or "").strip()
+        if "," in b64_payload and b64_payload.lower().startswith("data:"):
+            b64_payload = b64_payload.split(",", 1)[1]
+        try:
+            raw_bytes = base64.b64decode(b64_payload, validate=False)
+        except Exception:
+            return {"ok": False, "error": "invalid_data", "filename": safe_name}
+
+        if not raw_bytes or len(raw_bytes) > 45 * 1024 * 1024:
+            return {"ok": False, "error": "invalid_size", "filename": safe_name}
+
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            tmp_in = Path(tmp_dir) / safe_name
+            tmp_in.write_bytes(raw_bytes)
+            if ext == ".pdf":
+                if not raw_bytes.lstrip().startswith(b"%PDF-"):
+                    return {"ok": False, "error": "invalid_pdf", "filename": safe_name}
+                attached = self.attach_document_from_path(return_id, str(tmp_in), hint_type="AUTO", mode="reference")
+                return {
+                    "ok": True,
+                    "kind": "pdf",
+                    "filename": safe_name,
+                    "attached": attached,
+                    "documents": self.db.list_documents(return_id),
+                }
+            # .docx -> parse with TextoDocx importer, render US Letter PDF, store encrypted in Vault
+            doc_model = import_textodocx_docx(tmp_in)
+            if not str(doc_model.get("title") or "").strip():
+                doc_model["title"] = Path(safe_name).stem
+            out_name = f"{Path(safe_name).stem}.pdf"
+            tmp_pdf = Path(tmp_dir) / out_name
+            generate_textodocx_pdf(doc_model, tmp_pdf)
+            doc_rec = self._store_generated_pdf_in_vault(
+                return_id, tmp_pdf, out_name, doc_type="TEXTODOCX", parse_status="manual_reference"
+            )
+            return {
+                "ok": True,
+                "kind": "docx_converted",
+                "filename": out_name,
+                "document": doc_rec,
+                "documents": self.db.list_documents(return_id),
+            }
 
     def get_document_preview(
         self,
@@ -1289,6 +1380,34 @@ class TaxPrepApi:
             "filename": p.name,
             "doc": doc_model,
             "recents": recents,
+        }
+
+    def open_textodocx_dropped_docx(self, filename: str, data_b64: str) -> dict[str, Any]:
+        """Parse a dragged-and-dropped .docx file directly into the TextoDocx editor (100% local in RAM)."""
+        self._require_unlocked()
+        raw_name = Path(str(filename or "document.docx")).name
+        safe_name = "".join(c if c.isalnum() or c in " .-_()" else "_" for c in raw_name).strip() or "document.docx"
+        if Path(safe_name).suffix.lower() != ".docx":
+            return {"ok": False, "error": "unsupported_type", "filename": safe_name}
+        b64_payload = str(data_b64 or "").strip()
+        if "," in b64_payload and b64_payload.lower().startswith("data:"):
+            b64_payload = b64_payload.split(",", 1)[1]
+        try:
+            raw_bytes = base64.b64decode(b64_payload, validate=False)
+        except Exception:
+            return {"ok": False, "error": "invalid_data", "filename": safe_name}
+        if not raw_bytes or len(raw_bytes) > 30 * 1024 * 1024:
+            return {"ok": False, "error": "invalid_size", "filename": safe_name}
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            tmp_docx = Path(tmp_dir) / safe_name
+            tmp_docx.write_bytes(raw_bytes)
+            doc_model = import_textodocx_docx(tmp_docx)
+            if not str(doc_model.get("title") or "").strip():
+                doc_model["title"] = Path(safe_name).stem
+        return {
+            "ok": True,
+            "filename": safe_name,
+            "doc": doc_model,
         }
 
     def export_textodocx_docx(

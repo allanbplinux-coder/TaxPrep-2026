@@ -157,7 +157,7 @@ def test_api_multi_year_bootstrap_and_create_return(tmp_path: Path, monkeypatch)
     api = TaxPrepApi(db=db)
 
     boot = api.bootstrap()
-    assert boot["app_version"] == "1.3.42"
+    assert boot["app_version"] == "1.3.43"
     assert boot["app_release_date"] == "2026-12-25"
     assert boot["store_url"] == "https://apps.microsoft.com/detail/9P1TG0PH7JL8"
     assert boot["app_release_notes_en"]
@@ -1521,3 +1521,82 @@ def test_pdf_word_extraction_preserves_proportional_spaces():
     _, _, _, boxes = render_pdf_page_png_and_boxes(buf.getvalue(), page_index=0, scale=1.5)
     tokens = [b[5] for b in boxes]
     assert tokens == ["Walmart", "Associate,", "Inc."], f"Unexpected tokens: {tokens}"
+
+
+def test_drag_and_drop_vault_and_textodocx_apis(tmp_path: Path, monkeypatch):
+    """Verify dragging & dropping .pdf and .docx into Vault (AES-256 encrypted + auto-convert)
+    and dropping .docx directly into TextoDocx."""
+    import base64
+    import io
+    from reportlab.pdfgen import canvas as rl_canvas
+    from app.pdf.textodocx_export import generate_textodocx_docx
+    from app.storage.crypto import VAULT_MAGIC
+
+    data_dir = tmp_path / "dnd_data"
+    data_dir.mkdir(parents=True, exist_ok=True)
+    monkeypatch.setenv("TAXPREP_DATA_DIR", str(data_dir))
+    db = TaxDatabase(data_dir / "taxprep.db")
+    api = TaxPrepApi(db=db)
+    boot = api.bootstrap()
+    rid = boot["active"]["return"]["id"]
+
+    # 1. Drop a real PDF into Vault -> stored encrypted with VAULT_MAGIC
+    pdf_buf = io.BytesIO()
+    c = rl_canvas.Canvas(pdf_buf, pagesize=(612, 792))
+    c.drawString(72, 720, "Form W-2 Wage and Tax Statement 2026")
+    c.save()
+    pdf_b64 = base64.b64encode(pdf_buf.getvalue()).decode("ascii")
+    res_pdf = api.attach_dropped_vault_file(rid, "my_w2_2026.pdf", pdf_b64)
+    assert res_pdf["ok"] is True
+    assert res_pdf["kind"] == "pdf"
+    assert len(res_pdf["documents"]) == 1
+    stored_pdf = Path(res_pdf["documents"][0]["stored_path"])
+    assert stored_pdf.read_bytes().startswith(VAULT_MAGIC)
+
+    # 2. Drop a real .docx into Vault -> auto-converted to US Letter PDF and stored encrypted
+    sample_doc = {
+        "title": "Carta_IRS_2026",
+        "lang": "es",
+        "fontFamily": "Arial",
+        "fontSize": 11,
+        "blocks": [
+            {"id": "b1", "type": "h1", "content": "Carta de Explicación IRS"},
+            {"id": "b2", "type": "paragraph", "content": "Adjunto comprobante de retención 2026."},
+        ],
+    }
+    docx_path = tmp_path / "Carta_IRS_2026.docx"
+    generate_textodocx_docx(sample_doc, docx_path)
+    docx_b64 = base64.b64encode(docx_path.read_bytes()).decode("ascii")
+
+    res_docx_vault = api.attach_dropped_vault_file(rid, "Carta_IRS_2026.docx", docx_b64)
+    assert res_docx_vault["ok"] is True
+    assert res_docx_vault["kind"] == "docx_converted"
+    assert res_docx_vault["filename"] == "Carta_IRS_2026.pdf"
+    assert len(res_docx_vault["documents"]) == 2
+    docx_vault_rec = next(d for d in res_docx_vault["documents"] if d["doc_type"] == "TEXTODOCX")
+    assert Path(docx_vault_rec["stored_path"]).read_bytes().startswith(VAULT_MAGIC)
+
+    # 3. Drop unsupported file into Vault -> rejected cleanly
+    bad_res = api.attach_dropped_vault_file(rid, "notes.txt", base64.b64encode(b"hello").decode("ascii"))
+    assert bad_res["ok"] is False
+    assert bad_res["error"] == "unsupported_type"
+
+    # 4. Drop .docx directly into TextoDocx -> parsed cleanly into editable document model
+    tdx_res = api.open_textodocx_dropped_docx("Carta_IRS_2026.docx", docx_b64)
+    assert tdx_res["ok"] is True
+    assert tdx_res["filename"] == "Carta_IRS_2026.docx"
+    combined_txt = " ".join(str(b.get("content") or "") for b in tdx_res["doc"]["blocks"])
+    assert "Carta de Explicación IRS" in combined_txt
+    assert "comprobante de retención" in combined_txt
+
+    # 5. Guard: every pywebview create_file_dialog filter in app/main.py must pass parse_file_type
+    import re
+    import webview.util
+
+    main_src = (Path(__file__).resolve().parent.parent / "app" / "main.py").read_text(encoding="utf-8")
+    all_filters = re.findall(r'"([^"]*\(\*\.[^"]*\))"', main_src)
+    assert len(all_filters) >= 5
+    for flt in all_filters:
+        desc, exts = webview.util.parse_file_type(flt)
+        assert desc and exts
+    db.close()

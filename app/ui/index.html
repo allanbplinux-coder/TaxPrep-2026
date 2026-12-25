@@ -82,7 +82,7 @@
         <div class="brand-info">
           <div class="brand-title">TaxPrep Local</div>
           <div class="brand-meta">
-            <span id="appVersionBadge" class="brand-ver-badge">v1.3.42</span>
+            <span id="appVersionBadge" class="brand-ver-badge">v1.3.43</span>
             <span id="activeTaxYearBadge" class="brand-form-badge">1040</span>
           </div>
           <div class="brand-sub" data-i18n="appSubtitle">100% Local • IRS 1040</div>
@@ -278,6 +278,19 @@
               <button type="button" id="btnBannerGoChecklist" class="btn-primary" style="padding:5px 12px;font-size:12px" data-i18n="backToChecklistBtn">← Back to Pre-Export Checklist</button>
               <button type="button" id="btnBannerGoIncome" class="btn-secondary" style="padding:5px 12px;font-size:12px" data-i18n="goIncomeFormsBtn">Go to Income &amp; Forms →</button>
               <button type="button" id="btnCloseReviewedBanner" class="btn-secondary" style="padding:4px 9px;font-size:12px" data-title-i18n="tipClose" title="Close" aria-label="Close">✕</button>
+            </div>
+          </div>
+
+          <div id="vaultDropZone" class="vault-drop-zone" role="button" tabindex="0" data-title-i18n="vaultDropZoneTip" title="Drag & drop PDFs or .docx files here, or click to attach PDF">
+            <span class="vault-drop-ico" aria-hidden="true">📥</span>
+            <span class="vault-drop-text" data-i18n="vaultDropHint">Drag &amp; drop tax PDFs or .docx files here (auto-detected &amp; encrypted AES-256)</span>
+          </div>
+
+          <div id="vaultDropOverlay" class="file-drop-overlay hidden" aria-hidden="true">
+            <div class="file-drop-overlay-card">
+              <div class="file-drop-overlay-ico">📥</div>
+              <div class="file-drop-overlay-title" data-i18n="vaultDropOverlayTitle">Drop PDF or .docx files into Vault</div>
+              <div class="file-drop-overlay-sub" data-i18n="vaultDropOverlaySub">Tax PDFs are auto-detected (20 IRS forms) • .docx files are converted to encrypted PDF</div>
             </div>
           </div>
 
@@ -1779,7 +1792,7 @@
         <div class="settings-section">
           <div class="card-head-row" style="margin-bottom:6px">
             <h3 style="margin:0" data-i18n="setVersionHead">Application Version &amp; Updates</h3>
-            <span id="settingsAppVersionPill" class="pill parsed mono">v1.3.42</span>
+            <span id="settingsAppVersionPill" class="pill parsed mono">v1.3.43</span>
           </div>
           <div class="settings-version-meta">
             <strong data-i18n="setReleaseDateLbl">Update Date:</strong>
@@ -2421,6 +2434,13 @@
       </div>
     </div>
     <input type="file" id="tdxImagePicker" accept="image/png,image/jpeg,image/webp" style="position:fixed;left:-9999px;opacity:0" />
+    <div id="tdxDropOverlay" class="file-drop-overlay tdx-drop-overlay hidden" aria-hidden="true">
+      <div class="file-drop-overlay-card">
+        <div class="file-drop-overlay-ico">📄</div>
+        <div class="file-drop-overlay-title" data-i18n="tdxDropOverlayTitle">Drop .docx or Image into TextoDocx</div>
+        <div class="file-drop-overlay-sub" data-i18n="tdxDropOverlaySub">.docx opens directly for editing • .png / .jpg / .webp inserts as an image block</div>
+      </div>
+    </div>
   </div>
 
   <!-- FLOATING IN-APP PDF VIEWER (Non-blocking, Draggable, Resizable, Side-by-Side Dockable) -->
