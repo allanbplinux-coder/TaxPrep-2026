@@ -1938,7 +1938,7 @@ def launch_desktop_app(headless_check: bool = False) -> int:
         js_api=api,
         width=1360,
         height=880,
-        min_size=(1060, 700),
+        min_size=(640, 620),
         background_color=win_bg,
     )
     api.attach_window(window)

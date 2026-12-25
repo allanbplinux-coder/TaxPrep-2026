@@ -556,7 +556,12 @@
     });
     const activeRet = state.returns.find((r) => r.id === state.activeReturnId);
     if (activeRet) {
-      sel.title = `${activeRet.profile_name} (${activeRet.tax_year || 2026} • ${String(activeRet.filing_status || "single").toUpperCase()})`;
+      const yr = String(activeRet.tax_year || 2026);
+      const baseName = String(activeRet.profile_name || "").trim() || `${yr} Return`;
+      const disp = baseName.includes(yr) ? baseName : `${baseName} (${yr})`;
+      sel.title = `${activeRet.profile_name} (${yr} • ${String(activeRet.filing_status || "single").toUpperCase()})`;
+      const miniProf = document.getElementById("topbarMiniProfile");
+      if (miniProf) miniProf.textContent = disp;
     }
     const badge = document.getElementById("activeTaxYearBadge");
     if (badge) {
@@ -2739,11 +2744,89 @@
   }
 
   function bindStaticEvents() {
+    // Collapsible Left Sidebar (Manual Toggle + Auto-Collapse < 880px + Ctrl+B)
+    const SIDEBAR_NARROW_BP = 880;
+    const SIDEBAR_STORAGE_KEY = "taxprep_sidebar_collapsed";
+    let sidebarManualCollapsed = false;
+    try {
+      sidebarManualCollapsed = window.localStorage.getItem(SIDEBAR_STORAGE_KEY) === "1";
+    } catch (_) {}
+    let sidebarNarrowOpen = false;
+    let lastWasNarrow = window.innerWidth < SIDEBAR_NARROW_BP;
+
+    const syncSidebarState = () => {
+      const shell = document.getElementById("appShell");
+      const btn = document.getElementById("btnToggleSidebar");
+      const backdrop = document.getElementById("sidebarBackdrop");
+      if (!shell) return;
+      document.documentElement.removeAttribute("data-sidebar-boot-collapsed");
+      const isNarrow = window.innerWidth < SIDEBAR_NARROW_BP;
+      if (isNarrow !== lastWasNarrow) {
+        sidebarNarrowOpen = false;
+        lastWasNarrow = isNarrow;
+      }
+      const isCollapsed = isNarrow ? !sidebarNarrowOpen : sidebarManualCollapsed;
+      const isOverlayOpen = isNarrow && sidebarNarrowOpen;
+      shell.classList.toggle("sidebar-narrow", isNarrow);
+      shell.classList.toggle("sidebar-collapsed", isCollapsed);
+      shell.classList.toggle("sidebar-overlay-open", isOverlayOpen);
+      if (backdrop) backdrop.classList.toggle("hidden", !isOverlayOpen);
+      if (btn) {
+        btn.setAttribute("aria-expanded", isCollapsed ? "false" : "true");
+        btn.classList.toggle("is-collapsed", isCollapsed);
+      }
+    };
+
+    const toggleSidebar = () => {
+      const isNarrow = window.innerWidth < SIDEBAR_NARROW_BP;
+      if (isNarrow) {
+        sidebarNarrowOpen = !sidebarNarrowOpen;
+      } else {
+        sidebarManualCollapsed = !sidebarManualCollapsed;
+        try {
+          window.localStorage.setItem(SIDEBAR_STORAGE_KEY, sidebarManualCollapsed ? "1" : "0");
+        } catch (_) {}
+      }
+      syncSidebarState();
+    };
+
+    const closeSidebarOverlayIfNarrow = () => {
+      if (window.innerWidth < SIDEBAR_NARROW_BP && sidebarNarrowOpen) {
+        sidebarNarrowOpen = false;
+        syncSidebarState();
+      }
+    };
+
+    document.getElementById("btnToggleSidebar")?.addEventListener("click", toggleSidebar);
+    document.getElementById("btnCloseSidebarOverlay")?.addEventListener("click", closeSidebarOverlayIfNarrow);
+    document.getElementById("sidebarBackdrop")?.addEventListener("click", closeSidebarOverlayIfNarrow);
+    window.addEventListener("resize", syncSidebarState);
+    document.addEventListener("keydown", (e) => {
+      if (state.locked || !state.termsAccepted) return;
+      if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === "b") {
+        // Preserve Ctrl+B (Bold) whenever TextoDocx editor is focused
+        const tdxWin = document.getElementById("floatingTextoDocxWin");
+        if (
+          tdxWin &&
+          !tdxWin.classList.contains("hidden") &&
+          (tdxWin.contains(e.target) || tdxWin.contains(document.activeElement))
+        ) {
+          return;
+        }
+        e.preventDefault();
+        toggleSidebar();
+      } else if (e.key === "Escape" && sidebarNarrowOpen) {
+        closeSidebarOverlayIfNarrow();
+      }
+    });
+    syncSidebarState();
+
     // Navigation tabs & Guided Wizard buttons
     document.getElementById("navList").addEventListener("click", (e) => {
       const btn = e.target.closest(".nav-item");
       if (!btn) return;
       switchTab(btn.dataset.tab);
+      closeSidebarOverlayIfNarrow();
     });
     document.getElementById("workspace").addEventListener("click", (e) => {
       const eyeBtn = e.target.closest(".ssn-eye-btn");
@@ -2850,6 +2933,7 @@
       }
     });
     document.getElementById("btnSidebarOpenAi")?.addEventListener("click", () => {
+      closeSidebarOverlayIfNarrow();
       if (typeof window.openLocalAiAssistant === "function") {
         window.openLocalAiAssistant();
       }

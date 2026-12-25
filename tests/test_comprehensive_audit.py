@@ -885,12 +885,21 @@ def test_layer4_playwright_visual_and_interaction_audit(tmp_path: Path, monkeypa
             assert_clean_view(f"dark_{tab_name}")
         assert page.get_attribute('input[data-bind="account_number"]', "type") == "password"
 
-        # 3. Official IRS PDFs -> Individual Forms accordion + filter
+        # 3. Official IRS PDFs -> Individual Forms accordion + filter + bottom Previous wizard button
         page.click('[data-tab="export"]')
         assert_clean_view("dark_export")
         page.click("#btnToggleIndividualForms")
         page.click("#btnIndFilterActive")
         assert page.evaluate("() => document.querySelectorAll('#individualFormsGrid .export-item:not(.hidden)').length") >= 2
+        # Verify bottom ← Previous button sits below individual forms section and navigates back to Deductions
+        assert page.evaluate(
+            "() => document.querySelector('#tab-export .wizard-prev-btn').getBoundingClientRect().top >= document.getElementById('individualFormsSection').getBoundingClientRect().bottom - 2"
+        ) is True
+        page.click('#tab-export .wizard-prev-btn')
+        page.wait_for_timeout(120)
+        assert page.evaluate("() => document.querySelector('.tab-panel.active')?.id") == "tab-deductions"
+        page.click('[data-tab="export"]')
+        page.wait_for_timeout(120)
 
         # 4. Line-by-Line 1040 Summary -> Only with data (no phantom Sch SE / Sch 1-A), Copy checkmark & SSN eye toggle
         page.click('.chk-btn[data-jump-tab="inspector"]')
@@ -985,6 +994,74 @@ def test_layer4_playwright_visual_and_interaction_audit(tmp_path: Path, monkeypa
         page.click("#btnOpenTools")
         page.click("#btnMenuOpenTextoDocx")
         assert_clean_view("light_textodocx")
+
+        # 7. Collapsible Sidebar (Manual toggle + Ctrl+B + TextoDocx Bold guard + Narrow < 880px Auto-Collapse & Overlay)
+        # Ensure Ctrl+B inside TextoDocx does NOT toggle sidebar
+        sb_before_tdx = page.evaluate("() => document.getElementById('appShell').classList.contains('sidebar-collapsed')")
+        page.locator("#tdxBlocks [contenteditable='true']").first.click()
+        page.keyboard.press("Control+b")
+        page.wait_for_timeout(120)
+        assert page.evaluate("() => document.getElementById('appShell').classList.contains('sidebar-collapsed')") == sb_before_tdx
+        page.click("#btnTdxClose")
+        page.wait_for_timeout(120)
+
+        # Manual toggle at 1360x880 via button + Ctrl+B
+        assert page.evaluate("() => document.getElementById('appSidebar').getBoundingClientRect().width") >= 260
+        page.click("#btnToggleSidebar")
+        page.wait_for_timeout(240)
+        assert page.evaluate("() => document.getElementById('appShell').classList.contains('sidebar-collapsed')") is True
+        assert page.evaluate("() => document.getElementById('appSidebar').getBoundingClientRect().width") < 2
+        assert_clean_view("light_desktop_sidebar_collapsed")
+        page.keyboard.press("Control+b")
+        page.wait_for_timeout(240)
+        assert page.evaluate("() => document.getElementById('appShell').classList.contains('sidebar-collapsed')") is False
+        assert page.evaluate("() => document.getElementById('appSidebar').getBoundingClientRect().width") >= 260
+
+        # Auto-collapse on narrow side-by-side viewport (680x760 & 640x720)
+        page.set_viewport_size({"width": 680, "height": 760})
+        page.wait_for_timeout(260)
+        assert page.evaluate("() => document.getElementById('appShell').classList.contains('sidebar-narrow')") is True
+        assert page.evaluate("() => document.getElementById('appShell').classList.contains('sidebar-collapsed')") is True
+        assert page.evaluate("() => document.getElementById('appSidebar').getBoundingClientRect().width") < 2
+        assert_clean_view("light_narrow_680_export")
+
+        # Open sidebar overlay drawer manually on narrow viewport and switch tab -> auto-closes overlay
+        page.click("#btnToggleSidebar")
+        page.wait_for_timeout(220)
+        assert page.evaluate("() => document.getElementById('appShell').classList.contains('sidebar-overlay-open')") is True
+        assert page.is_visible("#sidebarBackdrop:not(.hidden)")
+        assert page.evaluate("() => document.getElementById('appSidebar').getBoundingClientRect().width") >= 260
+        page.click('[data-tab="personal"]')
+        page.wait_for_timeout(220)
+        assert page.evaluate("() => document.getElementById('appShell').classList.contains('sidebar-overlay-open')") is False
+        assert_clean_view("light_narrow_680_personal")
+
+        # Jump to Inspector 1040 in narrow side-by-side mode (Dark & Light, down to 640x720)
+        page.click("#btnToggleSidebar")
+        page.wait_for_timeout(160)
+        page.click('[data-tab="export"]')
+        page.wait_for_timeout(160)
+        page.click('.chk-btn[data-jump-tab="inspector"]')
+        assert_clean_view("light_narrow_680_inspector")
+
+        page.set_viewport_size({"width": 640, "height": 720})
+        page.wait_for_timeout(220)
+        assert_clean_view("light_narrow_640_inspector")
+
+        # Switch back to Dark mode on 680x760 and verify narrow Dark parity
+        page.click("#btnOpenSettings")
+        page.click("#btnSetThemeDark")
+        page.click("#btnDoneSettings")
+        page.set_viewport_size({"width": 680, "height": 760})
+        page.wait_for_timeout(220)
+        assert_clean_view("dark_narrow_680_inspector")
+
+        # Resize back to desktop 1360x880 -> restores desktop sidebar automatically
+        page.set_viewport_size({"width": 1360, "height": 880})
+        page.wait_for_timeout(240)
+        assert page.evaluate("() => document.getElementById('appShell').classList.contains('sidebar-narrow')") is False
+        assert page.evaluate("() => document.getElementById('appShell').classList.contains('sidebar-collapsed')") is False
+        assert page.evaluate("() => document.getElementById('appSidebar').getBoundingClientRect().width") >= 260
 
         browser.close()
 
