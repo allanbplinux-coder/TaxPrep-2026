@@ -14,11 +14,14 @@ class Form4868Result:
     tax_year: int
     filing_deadline: str
     extended_due_date: str
+    deadline_rule: str
     line_4_total_tax: float
     line_5_total_payments: float
     line_6_balance_due: float
     line_7_amount_paying: float
     remaining_unpaid: float
+    overpayment_with_extension: float
+    has_zero_balance_due: bool
     out_of_country: bool
     form_1040nr_no_withholding: bool
 
@@ -39,8 +42,13 @@ class Form9465Result:
     suggested_72_month_min: float
     estimated_months_to_pay: int
     line_11_payment_day: int
+    opa_status: str
     eligible_simple_online_opa: bool
     eligible_180_day_short_term: bool
+    direct_debit_required: bool
+    exceeds_72_months: bool
+    routing_partial: bool
+    has_zero_balance: bool
     low_income_fee_waiver_checked: bool
     direct_debit_configured: bool
 
@@ -52,7 +60,7 @@ def calculate_4868(
     inp: TaxReturnInput,
     res_1040: Optional[Form1040Result] = None,
 ) -> Form4868Result:
-    """Compute Form 4868 Lines 4-7 from Form 1040 or explicit user overrides."""
+    """Compute Form 4868 Lines 4-7 and IRS Line 8/9 deadlines from Form 1040 or overrides."""
     res = res_1040 or calculate_return(inp)
     yr = int(inp.tax_year or 2026)
     due_yr = yr + 1
@@ -72,18 +80,37 @@ def calculate_4868(
     l6 = round(max(0.0, l4 - l5), 2)
     l7 = round(max(0.0, float(inp.f4868_amount_paying or 0.0)), 2)
     rem = round(max(0.0, l6 - l7), 2)
+    overpay = round(max(0.0, l7 - l6), 2)
+
+    out_of_country = bool(inp.f4868_out_of_country)
+    nr_no_wh = bool(inp.f4868_form_1040nr_no_withholding)
+    if nr_no_wh:
+        filing_deadline = f"June 15, {due_yr}"
+        extended_due_date = f"December 15, {due_yr}"
+        deadline_rule = "1040nr_no_withholding"
+    elif out_of_country:
+        filing_deadline = f"June 15, {due_yr}"
+        extended_due_date = f"October 15, {due_yr}"
+        deadline_rule = "out_of_country"
+    else:
+        filing_deadline = f"April 15, {due_yr}"
+        extended_due_date = f"October 15, {due_yr}"
+        deadline_rule = "standard"
 
     return Form4868Result(
         tax_year=yr,
-        filing_deadline=f"April 15, {due_yr}",
-        extended_due_date=f"October 15, {due_yr}",
+        filing_deadline=filing_deadline,
+        extended_due_date=extended_due_date,
+        deadline_rule=deadline_rule,
         line_4_total_tax=l4,
         line_5_total_payments=l5,
         line_6_balance_due=l6,
         line_7_amount_paying=l7,
         remaining_unpaid=rem,
-        out_of_country=bool(inp.f4868_out_of_country),
-        form_1040nr_no_withholding=bool(inp.f4868_form_1040nr_no_withholding),
+        overpayment_with_extension=overpay,
+        has_zero_balance_due=(l6 <= 0.0),
+        out_of_country=out_of_country,
+        form_1040nr_no_withholding=nr_no_wh,
     )
 
 
@@ -91,7 +118,7 @@ def calculate_9465(
     inp: TaxReturnInput,
     res_1040: Optional[Form1040Result] = None,
 ) -> Form9465Result:
-    """Compute Form 9465 (Rev. 12-2026) Lines 5-11 and eligibility helpers."""
+    """Compute Form 9465 (Rev. 12-2026) Lines 5-11 and IRS OPA / 72-mo / Direct Debit helpers."""
     res = res_1040 or calculate_return(inp)
     yr = int(inp.tax_year or 2026)
 
@@ -106,7 +133,7 @@ def calculate_9465(
     l8 = round(max(0.0, float(inp.f9465_initial_payment_line8 or 0.0)), 2)
     l9 = round(max(0.0, l7 - l8), 2)
 
-    suggested_min = round(l9 / 72.0, 2) if l9 > 0 else 0.0
+    suggested_min = round(math.ceil((l9 / 72.0) * 100.0 - 1e-9) / 100.0, 2) if l9 > 0 else 0.0
     l10 = round(max(0.0, float(inp.f9465_monthly_payment_line10 or 0.0)), 2)
     effective_monthly = l10 if l10 > 0 else suggested_min
     est_months = math.ceil(l9 / effective_monthly) if (l9 > 0 and effective_monthly > 0) else 0
@@ -116,6 +143,13 @@ def calculate_9465(
 
     routing_clean = "".join(ch for ch in (inp.f9465_routing_12a or "") if ch.isdigit())
     acct_clean = (inp.f9465_account_12b or "").strip()
+
+    if l7 <= 0.0:
+        opa_status = "zero_balance"
+    elif l7 <= 50_000.0:
+        opa_status = "eligible"
+    else:
+        opa_status = "over_50k"
 
     return Form9465Result(
         tax_year=yr,
@@ -129,8 +163,13 @@ def calculate_9465(
         suggested_72_month_min=suggested_min,
         estimated_months_to_pay=est_months,
         line_11_payment_day=pay_day,
+        opa_status=opa_status,
         eligible_simple_online_opa=(0.0 < l7 <= 50_000.0),
         eligible_180_day_short_term=(0.0 < l7 < 100_000.0),
+        direct_debit_required=(25_000.0 < l7 <= 50_000.0),
+        exceeds_72_months=bool(l9 > 0.0 and l10 > 0.0 and est_months > 72),
+        routing_partial=bool(0 < len(routing_clean) < 9),
+        has_zero_balance=(l7 <= 0.0),
         low_income_fee_waiver_checked=bool(inp.f9465_low_income_12c),
         direct_debit_configured=bool(len(routing_clean) == 9 and len(acct_clean) >= 3),
     )

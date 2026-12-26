@@ -1618,6 +1618,7 @@
                 </button>
               </div>
               <div class="planner-card-actions">
+                <button type="button" id="btnResetEs" class="btn-ghost-sm" data-title-i18n="esResetTip" title="Clear Form 1040-ES fields only">↺ <span data-i18n="esResetBtn">Clear</span></button>
                 <button type="button" class="btn-ghost-sm export-preview-btn" data-target="1040es" data-title-i18n="previewFormTip" title="Preview PDF"><svg class="export-eye-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12Z"></path><circle cx="12" cy="12" r="3"></circle></svg><span data-i18n="previewBtnShort">View</span></button>
                 <button type="button" class="btn-secondary export-trigger" data-target="1040es">📄 <span data-i18n="dlEsBtn">Export 1040-ES PDF</span></button>
               </div>
@@ -1626,12 +1627,18 @@
               <div class="planner-info-line"><strong data-i18n="plannerPurposeLbl">Purpose:</strong> <span data-i18n="plannerEsPurpose">Calculates 4 quarterly estimated tax vouchers (Apr, Jun, Sep, Jan) if you are self-employed or have untaxed income and expect to owe $1,000+.</span></div>
               <div class="planner-info-line"><strong data-i18n="plannerHowLbl">How to use:</strong> <span data-i18n="plannerEsHow">Enter prior-year total tax and AGI for Safe Harbor protection; pay quarterly via IRS Direct Pay / EFTPS or mail the exported vouchers.</span></div>
             </div>
-            <div class="form-grid cols-2">
-              <div class="field"><label data-i18n="esPriorTax">2025 Prior Year Total Tax</label><input type="number" min="0" step="0.01" data-bind-num="es_prior_year_2025_tax" /></div>
+            <div id="esZeroPdfNote" class="es-zero-pdf-note hidden"></div>
+            <div class="form-grid cols-2 es-form-grid">
+              <div class="field">
+                <label data-i18n="esPriorTax">2025 Prior Year Total Tax</label>
+                <input type="number" min="0" step="0.01" data-bind-num="es_prior_year_2025_tax" />
+                <div id="esPriorTaxBadge" class="w4-field-origin"></div>
+              </div>
               <div class="field"><label data-i18n="esPriorAgi">2025 Prior Year AGI (110% if &gt;$150k)</label><input type="number" min="0" step="0.01" data-bind-num="es_prior_year_2025_agi" /></div>
               <div class="field"><label data-i18n="esOverpay">2025 Overpayment Applied to 2026</label><input type="number" min="0" step="0.01" data-bind-num="es_2025_overpayment_applied" /></div>
               <div class="field check-stack check-align-input">
-                <label><input type="checkbox" data-bind-check="es_farming_or_fishing" /> <span data-i18n="esFarm">Qualified Farmer / Fisherman (66⅔%)</span></label>
+                <label data-title-i18n="esFarmTip" title="IRS special schedule: 66⅔% Safe Harbor + single payment due Jan 15, 2027 (or file & pay 100% by Mar 1, 2027)."><input type="checkbox" data-bind-check="es_farming_or_fishing" /> <span data-i18n="esFarm">Qualified Farmer / Fisherman (66⅔%)</span></label>
+                <div class="es-farm-help" data-i18n="esFarmHelpShort">Changes Safe Harbor (66⅔%) &amp; IRS schedule: 1 payment due Jan 15, 2027 (or file &amp; pay by Mar 1, 2027).</div>
               </div>
             </div>
             <div id="esVouchersBox" class="summary-kv"></div>
@@ -1647,6 +1654,7 @@
                 </button>
               </div>
               <div class="planner-card-actions">
+                <button type="button" id="btnReset4868" class="btn-ghost-sm" data-title-i18n="f4868ResetTip" title="Clear Form 4868 fields only">↺ <span data-i18n="f4868ResetBtn">Clear</span></button>
                 <button type="button" class="btn-ghost-sm export-preview-btn" data-target="4868" data-title-i18n="previewFormTip" title="Preview PDF"><svg class="export-eye-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12Z"></path><circle cx="12" cy="12" r="3"></circle></svg><span data-i18n="previewBtnShort">View</span></button>
                 <button type="button" class="btn-secondary export-trigger" data-target="4868">📄 <span data-i18n="dl4868Btn">Export 4868 PDF</span></button>
               </div>
@@ -1655,6 +1663,7 @@
               <div class="planner-info-line"><strong data-i18n="plannerPurposeLbl">Purpose:</strong> <span data-i18n="planner4868Purpose">Requests an automatic 6-month extension to FILE Form 1040 (until October 15). Important: it extends filing time only, NOT payment time.</span></div>
               <div class="planner-info-line"><strong data-i18n="plannerHowLbl">How to use:</strong> <span data-i18n="planner4868How">Enter any amount you can pay now on Line 7 and submit/pay by April 15 via IRS Direct Pay (selecting Extension) or mail Form 4868 to reduce late-payment interest.</span></div>
             </div>
+            <div id="f4868ZeroPdfNote" class="es-zero-pdf-note hidden"></div>
             <div class="form-grid cols-2">
               <div class="field span-2">
                 <label data-i18n="f4868PayingLbl">Line 7: Amount You Are Paying Now with Extension ($)</label>
@@ -1680,6 +1689,7 @@
                 </button>
               </div>
               <div class="planner-card-actions">
+                <button type="button" id="btnReset9465" class="btn-ghost-sm" data-title-i18n="f9465ResetTip" title="Clear Form 9465 fields only">↺ <span data-i18n="f9465ResetBtn">Clear</span></button>
                 <button type="button" class="btn-ghost-sm export-preview-btn" data-target="9465" data-title-i18n="previewFormTip" title="Preview PDF"><svg class="export-eye-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12Z"></path><circle cx="12" cy="12" r="3"></circle></svg><span data-i18n="previewBtnShort">View</span></button>
                 <button type="button" class="btn-secondary export-trigger" data-target="9465">📄 <span data-i18n="dl9465Btn">Export 9465 PDF</span></button>
               </div>
@@ -1688,21 +1698,34 @@
               <div class="planner-info-line"><strong data-i18n="plannerPurposeLbl">Purpose:</strong> <span data-i18n="planner9465Purpose">Requests a monthly IRS installment plan if you owe a tax balance and cannot pay it all at once.</span></div>
               <div class="planner-info-line"><strong data-i18n="plannerHowLbl">How to use:</strong> <span data-i18n="planner9465How">Enter your initial payment, proposed monthly amount, and due day (1–28). If you owe $50,000 or less, applying online via IRS Online Payment Agreement (OPA) has lower fees than mailing paper Form 9465.</span></div>
             </div>
-            <div class="form-grid cols-2">
-              <div class="field"><label data-i18n="f9465FormsLbl">Form(s) Covered</label><input type="text" data-bind="f9465_forms_text" placeholder="Form 1040" /></div>
-              <div class="field"><label data-i18n="f9465InitPayLbl">Line 8: Initial Payment Enclosed ($)</label><input type="number" data-bind-num="f9465_initial_payment_line8" /></div>
-              <div class="field"><label data-i18n="f9465MonthlyLbl">Line 10: Proposed Monthly Payment ($)</label><input type="number" data-bind-num="f9465_monthly_payment_line10" /></div>
-              <div class="field"><label data-i18n="f9465DayLbl">Line 11: Monthly Due Day (1–28)</label><input type="number" min="1" max="28" data-bind-int="f9465_payment_day_line11" /></div>
-              <div class="field"><label data-i18n="f9465BestTimeLbl">Line 3: Best Time to Call (Home)</label><input type="text" data-bind="f9465_best_time_home_3" placeholder="e.g. 6pm-8pm" /></div>
-              <div class="field"><label data-i18n="f9465WorkPhoneLbl">Line 4: Work Phone (Optional)</label><input type="text" data-bind="f9465_work_phone_4" /></div>
-              <div class="field"><label data-i18n="f9465RoutingLbl">Line 12a: Routing # (Direct Debit)</label><input type="text" maxlength="9" data-bind="f9465_routing_12a" placeholder="9 digits (optional)" /></div>
-              <div class="field"><label data-i18n="f9465AccountLbl">Line 12b: Checking Account #</label><input type="text" maxlength="17" data-bind="f9465_account_12b" placeholder="Account # (optional)" /></div>
+            <div id="f9465ZeroPdfNote" class="es-zero-pdf-note hidden"></div>
+            <div class="f9465-layout-grid">
+              <div class="f9465-inputs-col">
+                <div class="form-grid cols-2 es-form-grid">
+                  <div class="field"><label data-i18n="f9465FormsLbl">Form(s) Covered</label><input type="text" data-bind="f9465_forms_text" placeholder="Form 1040" /></div>
+                  <div class="field"><label data-i18n="f9465AddlBalLbl">Line 6: Additional Prior-Year Balances ($)</label><input type="number" min="0" step="0.01" data-bind-num="f9465_additional_balances_line6" /></div>
+                  <div class="field"><label data-i18n="f9465InitPayLbl">Line 8: Initial Payment Enclosed ($)</label><input type="number" min="0" step="0.01" data-bind-num="f9465_initial_payment_line8" /></div>
+                  <div class="field"><label data-i18n="f9465MonthlyLbl">Line 10: Proposed Monthly Payment ($)</label><input type="number" min="0" step="0.01" data-bind-num="f9465_monthly_payment_line10" /></div>
+                  <div class="field"><label data-i18n="f9465DayLbl">Line 11: Monthly Due Day (1–28)</label><input type="number" min="1" max="28" data-bind-int="f9465_payment_day_line11" /></div>
+                  <div class="field"><label data-i18n="f9465BestTimeLbl">Line 3: Best Time to Call (Home)</label><input type="text" data-bind="f9465_best_time_home_3" placeholder="e.g. 6pm-8pm" /></div>
+                  <div class="field"><label data-i18n="f9465WorkPhoneLbl">Line 4: Work Phone (Optional)</label><input type="text" data-bind="f9465_work_phone_4" /></div>
+                  <div class="field">
+                    <label data-i18n="f9465RoutingLbl">Line 12a: Routing # (Direct Debit)</label>
+                    <input type="text" maxlength="9" data-bind="f9465_routing_12a" placeholder="9 digits (optional)" />
+                    <div id="f9465RoutingHint" class="w4-field-origin"></div>
+                  </div>
+                  <div class="field span-2"><label data-i18n="f9465AccountLbl">Line 12b: Checking Account #</label><input type="text" maxlength="17" data-bind="f9465_account_12b" placeholder="Account # (optional)" /></div>
+                </div>
+                <div class="check-row" style="margin-top:10px">
+                  <label><input type="checkbox" data-bind-check="f9465_new_address_1b" /> <span data-i18n="f9465NewAddrLbl">Line 1b: New address since last return</span></label>
+                  <label><input type="checkbox" data-bind-check="f9465_low_income_12c" /> <span data-i18n="f9465LowIncomeLbl">Line 12c: Low-income fee waiver</span></label>
+                </div>
+              </div>
+              <div class="f9465-results-col">
+                <div id="f9465SummaryBox" class="summary-kv f9465-summary-panel"></div>
+                <div id="f9465AlertsBox" class="f9465-alerts-list"></div>
+              </div>
             </div>
-            <div class="check-row">
-              <label><input type="checkbox" data-bind-check="f9465_new_address_1b" /> <span data-i18n="f9465NewAddrLbl">Line 1b: New address since last return</span></label>
-              <label><input type="checkbox" data-bind-check="f9465_low_income_12c" /> <span data-i18n="f9465LowIncomeLbl">Line 12c: Low-income fee waiver</span></label>
-            </div>
-            <div id="f9465SummaryBox" class="summary-kv"></div>
           </div>
         </div>
       </div>

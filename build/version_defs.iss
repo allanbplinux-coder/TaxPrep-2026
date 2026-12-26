@@ -3,7 +3,7 @@
   #define MyAppName "TaxPrep Local"
 #endif
 #ifndef MyAppVersion
-  #define MyAppVersion "1.3.44"
+  #define MyAppVersion "1.3.45"
 #endif
 #ifndef MyAppPublisher
   #define MyAppPublisher "Bastidas TaxPrep Local"

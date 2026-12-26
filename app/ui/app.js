@@ -2619,56 +2619,257 @@
       }
     }
     if (es) {
+      // 1. Prior-year 2025 tax badge ("Not entered" / "2025 Safe Harbor active")
+      const esPriorBadge = document.getElementById("esPriorTaxBadge");
+      if (esPriorBadge) {
+        esPriorBadge.innerHTML = es.prior_year_2025_tax_entered
+          ? `<span class="w4-origin-pill is-w2">${L(
+              es.safe_harbor_prior_multiplier > 1.0 ? "2025 entered (110% rule)" : "2025 entered (100% rule)",
+              es.safe_harbor_prior_multiplier > 1.0 ? "Capturado (regla 110%)" : "Capturado (regla 100%)"
+            )}</span>`
+          : `<span class="w4-origin-pill">${L("Not entered", "No capturado")}</span>`;
+      }
+
+      // 2. Non-blocking $0 PDF draft notice
+      const esZeroNote = document.getElementById("esZeroPdfNote");
+      if (esZeroNote) {
+        if (es.all_vouchers_zero) {
+          esZeroNote.classList.remove("hidden");
+          esZeroNote.innerHTML = L(
+            `📄 <strong>$0 Vouchers Notice:</strong> There is no estimated payment due — <em>View</em> / <em>Export 1040-ES PDF</em> remains available and will generate a draft worksheet with <strong>$0</strong> payment vouchers.`,
+            `📄 <strong>Aviso PDF en $0:</strong> No hay saldo trimestral a pagar — <em>Ver</em> y <em>Exportar 1040-ES PDF</em> siguen disponibles y generarán un borrador con comprobantes en <strong>$0</strong>.`
+          );
+        } else {
+          esZeroNote.classList.add("hidden");
+          esZeroNote.innerHTML = "";
+        }
+      }
+
+      // 3. Safe Harbor basis explanation (90% / 66⅔% current vs 100%/110% prior)
+      const basisLabels = {
+        current_90pct: es.prior_year_2025_tax_entered
+          ? L(`Safe Harbor basis: 90% of ${yr} tax (lower than 2025 rule).`, `Base Safe Harbor: 90% de ${yr} (menor que la regla 2025).`)
+          : L(`Safe Harbor basis: 90% of ${yr} tax (2025 tax not entered — 100%/110% prior-year rule not applied).`, `Base Safe Harbor: 90% de ${yr} (impuesto 2025 no capturado — no aplica regla 100%/110% de 2025).`),
+        current_66pct_farmer: es.prior_year_2025_tax_entered
+          ? L(`Farmer/Fisherman Safe Harbor: 66⅔% of ${yr} tax (single payment due Jan 15, ${Number(yr) + 1}, or file & pay by Mar 1, ${Number(yr) + 1}).`, `Safe Harbor Agricultor/Pescador: 66⅔% de ${yr} (1 solo pago el 15 ene ${Number(yr) + 1}, o radicar y pagar antes del 1 mar ${Number(yr) + 1}).`)
+          : L(`Farmer/Fisherman Safe Harbor: 66⅔% of ${yr} tax (2025 tax not entered; 1 payment due Jan 15, ${Number(yr) + 1}, or file & pay by Mar 1, ${Number(yr) + 1}).`, `Safe Harbor Agricultor/Pescador: 66⅔% de ${yr} (impuesto 2025 no capturado; 1 pago el 15 ene ${Number(yr) + 1}, o radicar y pagar al 1 mar ${Number(yr) + 1}).`),
+        prior_100pct: L(`Safe Harbor basis: 100% of 2025 prior-year tax (lower than 90% of ${yr}).`, `Base Safe Harbor: 100% del impuesto de 2025 (menor que 90% de ${yr}).`),
+        prior_110pct: L(`Safe Harbor basis: 110% of 2025 tax (2025 AGI > $150k / $75k MFS).`, `Base Safe Harbor: 110% del impuesto de 2025 (AGI 2025 > $150k / $75k MFS).`),
+      };
+      const shNoteTxt = basisLabels[es.safe_harbor_basis] || basisLabels.current_90pct;
+
+      // 4. Vouchers with dynamic date badges (Past due vs Next due) + Farmer/Fisherman schedule tag
       const vRows = (es.vouchers || [])
-        .map((v) => `<div class="kv-row"><span>${v.label} (${localizeIrsDate(v.due_date)})</span><strong class="mono">${fmtMoney(v.amount_to_pay)}</strong></div>`)
+        .map((v) => {
+          const isPast = v.date_status === "past";
+          const isNext = v.date_status === "next";
+          const isFarmerSkip = Boolean(v.farmer_skipped);
+          const rowCls = `es-voucher-row${isNext ? " is-next" : (isPast ? " is-past" : "")}`;
+          let pillHtml = "";
+          if (isFarmerSkip) {
+            pillHtml = `<span class="es-date-pill is-farmer-skip">${L("Not required (66⅔% schedule)", "No requerido (calendario especial)")}</span>`;
+          } else if (isPast) {
+            pillHtml = `<span class="es-date-pill is-past">${L("Past due", "Fecha pasada")}</span>`;
+          } else if (isNext) {
+            pillHtml = `<span class="es-date-pill is-next">${L("Next due", "Próximo vencimiento")}</span>`;
+          }
+          return `
+            <div class="${rowCls}">
+              <div class="es-voucher-left">
+                <span><strong>${v.label}</strong> (${localizeIrsDate(v.due_date)})</span>
+                ${pillHtml}
+              </div>
+              <strong class="mono">${fmtMoney(v.amount_to_pay)}</strong>
+            </div>
+          `;
+        })
         .join("");
+
+      const netBalVal = Number(es.line_14b_remaining_balance || 0);
+      const netBalTxt = netBalVal <= 0
+        ? `${fmtMoney(0)} (${L("covered", "cubierto")})`
+        : fmtMoney(netBalVal);
+      const refCreditsRow = Number(es.line_11b_refundable_credits || 0) > 0
+        ? `<div class="kv-row"><span>${L("Line 11b Refundable Credits (from 1040)", "Línea 11b Créditos Reembolsables (perfil 1040)")}</span><strong class="mono">−${fmtMoney(es.line_11b_refundable_credits)}</strong></div>`
+        : "";
+
+      const l11cTip = L(
+        "IRS Form 1040-ES (p. 10) uses the continuous Tax Rate Schedules, whereas Form 1040 and Form 4868 use the IRS $50-bracket Tax Table — a $1–$2 difference is normal and follows official IRS instructions.",
+        "El Formulario 1040-ES (pág. 10) usa las escalas continuas (Tax Rate Schedules), mientras que el Form 1040 y el Form 4868 usan la tabla por tramos de $50 del IRS (Tax Table); una diferencia de $1–$2 es normal y sigue las instrucciones oficiales del IRS."
+      );
       document.getElementById("esVouchersBox").innerHTML = `
-        <div class="kv-row"><span>${L(`Line 11c Total Estimated ${yr} Tax`, `Línea 11c Impuesto Total Estimado ${yr}`)}</span><strong class="mono">${fmtMoney(es.line_11c_total_estimated_tax)}</strong></div>
-        <div class="kv-row"><span>${L("Line 12c Required Annual Payment", "Línea 12c Pago Anual Requerido (Safe Harbor)")}</span><strong class="mono">${fmtMoney(es.line_12c_required_annual_payment)}</strong></div>
+        <div class="kv-row"><span>${L(`Line 11c Total Estimated ${yr} Tax`, `Línea 11c Impuesto Total Estimado ${yr}`)} <span class="es-inline-tip" tabindex="0" title="${escHtml(l11cTip)}" aria-label="${escHtml(l11cTip)}">ⓘ</span></span><strong class="mono">${fmtMoney(es.line_11c_total_estimated_tax)}</strong></div>
+        ${refCreditsRow}
+        <div class="kv-row"><span>${L("Line 13 Expected Withholding (from 1040 profile)", "Línea 13 Retenciones Estimadas (desde perfil 1040)")}</span><strong class="mono">−${fmtMoney(es.line_13_expected_withholding)}</strong></div>
+        <div class="kv-row"><span>${L("Line 14b Estimated Net Balance (11c − 13)", "Línea 14b Saldo Neto Estimado (Lín. 11c − Lín. 13)")}</span><strong class="mono">${netBalTxt}</strong></div>
+        <div class="kv-row"><span>${L("Line 12c Required Annual Payment (Safe Harbor)", "Línea 12c Pago Anual Requerido (Safe Harbor)")}</span><strong class="mono">${fmtMoney(es.line_12c_required_annual_payment)}</strong></div>
+        <div class="es-sh-note${es.prior_year_2025_tax_entered ? "" : " is-no-prior"}">${shNoteTxt}</div>
         <div class="kv-row"><span>${L("Estimated Payments Required?", "¿Requiere Pagos Trimestrales?")}</span><strong>${es.estimated_payments_required ? L("YES", "SÍ") : L("NO (<$1,000 or covered)", "NO (<$1,000 o cubierto)")}</strong></div>
-        ${vRows}
+        <div class="es-vouchers-list">${vRows}</div>
       `;
     }
     const f48 = state.calc4868;
     const f48Box = document.getElementById("f4868SummaryBox");
+    const f48ZeroNote = document.getElementById("f4868ZeroPdfNote");
     if (f48 && f48Box) {
-      f48Box.innerHTML = state.lang === "es"
-        ? `
-          <div class="kv-row"><span>Línea 4 Impuesto Total Estimado</span><strong class="mono">${fmtMoney(f48.line_4_total_tax)}</strong></div>
-          <div class="kv-row"><span>Línea 5 Pagos y Retenciones Totales</span><strong class="mono">${fmtMoney(f48.line_5_total_payments)}</strong></div>
-          <div class="kv-row"><span>Línea 6 Saldo Pendiente (Vence ${localizeIrsDate(f48.filing_deadline)})</span><strong class="mono">${fmtMoney(f48.line_6_balance_due)}</strong></div>
-          <div class="kv-row"><span>Línea 7 Monto Pagado con Prórroga</span><strong class="mono" style="color:var(--primary)">${fmtMoney(f48.line_7_amount_paying)}</strong></div>
-          <div class="kv-row"><span>Nueva Fecha Límite para Declarar</span><strong>${localizeIrsDate(f48.extended_due_date)}</strong></div>
-        `
-        : `
-          <div class="kv-row"><span>Line 4 Estimated Total Tax</span><strong class="mono">${fmtMoney(f48.line_4_total_tax)}</strong></div>
-          <div class="kv-row"><span>Line 5 Total Payments &amp; Credits</span><strong class="mono">${fmtMoney(f48.line_5_total_payments)}</strong></div>
-          <div class="kv-row"><span>Line 6 Balance Due (Due ${f48.filing_deadline})</span><strong class="mono">${fmtMoney(f48.line_6_balance_due)}</strong></div>
-          <div class="kv-row"><span>Line 7 Amount Paying Now</span><strong class="mono" style="color:var(--primary)">${fmtMoney(f48.line_7_amount_paying)}</strong></div>
-          <div class="kv-row"><span>Extended Filing Deadline</span><strong>${f48.extended_due_date}</strong></div>
-        `;
+      if (f48ZeroNote) {
+        if (f48.has_zero_balance_due) {
+          f48ZeroNote.classList.remove("hidden");
+          f48ZeroNote.innerHTML = L(
+            `📄 <strong>$0 Balance Due:</strong> You owe <strong>$0</strong> (or expect a refund) — no payment is needed on Line 7, yet you can still file Form 4868 if you need more time until <strong>${escHtml(f48.extended_due_date)}</strong> to submit Form 1040.`,
+            `📄 <strong>Saldo Pendiente $0:</strong> No debes saldo (o tienes reembolso) — no necesitas enviar pago en Línea 7, pero aún puedes presentar el Form 4868 si necesitas plazo hasta el <strong>${escHtml(localizeIrsDate(f48.extended_due_date))}</strong> para radicar.`
+          );
+        } else {
+          f48ZeroNote.classList.add("hidden");
+          f48ZeroNote.innerHTML = "";
+        }
+      }
+      const f48Notes = [];
+      if (f48.deadline_rule === "1040nr_no_withholding") {
+        f48Notes.push(
+          `<div class="f4868-note-box is-info">${L(
+            `<strong>Line 9 (Form 1040-NR no wage withholding):</strong> Base due date is <strong>${escHtml(f48.filing_deadline)}</strong> and Form 4868 grants a 6-month filing extension to <strong>${escHtml(f48.extended_due_date)}</strong>.`,
+            `<strong>Línea 9 (Form 1040-NR sin retención salarial):</strong> El vencimiento base es <strong>${escHtml(localizeIrsDate(f48.filing_deadline))}</strong> y el Form 4868 otorga 6 meses extra hasta el <strong>${escHtml(localizeIrsDate(f48.extended_due_date))}</strong>.`
+          )}</div>`
+        );
+      } else if (f48.deadline_rule === "out_of_country") {
+        f48Notes.push(
+          `<div class="f4868-note-box is-info">${L(
+            `<strong>Line 8 (Out of country):</strong> Automatic 2-month extension moves the base filing date to <strong>${escHtml(f48.filing_deadline)}</strong> (interest still accrues from April 15), and Form 4868 adds 4 more months to <strong>${escHtml(f48.extended_due_date)}</strong>.`,
+            `<strong>Línea 8 (Fuera de EE. UU.):</strong> La prórroga automática de 2 meses mueve el vencimiento base al <strong>${escHtml(localizeIrsDate(f48.filing_deadline))}</strong> (los intereses corren desde el 15 abr) y el Form 4868 añade 4 meses más hasta el <strong>${escHtml(localizeIrsDate(f48.extended_due_date))}</strong>.`
+          )}</div>`
+        );
+      }
+      if (Number(f48.remaining_unpaid || 0) > 0) {
+        f48Notes.push(
+          `<div class="f4868-note-box is-warn">${L(
+            `⚠️ <strong>Filing extension only — NOT a payment extension:</strong> Unpaid balance of <strong>${fmtMoney(f48.remaining_unpaid)}</strong> accrues IRS interest &amp; late-payment penalty after April 15.`,
+            `⚠️ <strong>Prórroga solo para declarar, NO para pagar:</strong> El saldo remanente de <strong>${fmtMoney(f48.remaining_unpaid)}</strong> genera intereses y multa por pago tardío tras el 15 de abril.`
+          )}</div>`
+        );
+      }
+      if (Number(f48.overpayment_with_extension || 0) > 0) {
+        f48Notes.push(
+          `<div class="f4868-note-box is-info">${L(
+            `ℹ️ Line 7 exceeds Line 6 by <strong>${fmtMoney(f48.overpayment_with_extension)}</strong> — any overpayment paid with an extension is credited/refunded on your filed Form 1040.`,
+            `ℹ️ La Línea 7 supera la Línea 6 por <strong>${fmtMoney(f48.overpayment_with_extension)}</strong> — cualquier monto abonado de más se acredita o reembolsa al presentar tu Form 1040.`
+          )}</div>`
+        );
+      }
+
+      const f48DueDisp = state.lang === "es" ? localizeIrsDate(f48.filing_deadline) : f48.filing_deadline;
+      const f48ExtDisp = state.lang === "es" ? localizeIrsDate(f48.extended_due_date) : f48.extended_due_date;
+      f48Box.innerHTML = `
+        <div class="kv-row"><span>${L("Line 4 Estimated Total Tax", "Línea 4 Impuesto Total Estimado")}</span><strong class="mono">${fmtMoney(f48.line_4_total_tax)}</strong></div>
+        <div class="kv-row"><span>${L("Line 5 Total Payments & Credits", "Línea 5 Pagos y Retenciones Totales")}</span><strong class="mono">${fmtMoney(f48.line_5_total_payments)}</strong></div>
+        <div class="kv-row"><span>${L(`Line 6 Balance Due (Due ${f48DueDisp})`, `Línea 6 Saldo Pendiente (Vence ${f48DueDisp})`)}</span><strong class="mono">${fmtMoney(f48.line_6_balance_due)}</strong></div>
+        <div class="kv-row"><span>${L("Line 7 Amount Paying Now", "Línea 7 Monto Pagado con Prórroga")}</span><strong class="mono" style="color:var(--primary)">${fmtMoney(f48.line_7_amount_paying)}</strong></div>
+        <div class="kv-row"><span>${L("Remaining Unpaid Balance", "Saldo Remanente sin Pagar")}</span><strong class="mono"${Number(f48.remaining_unpaid || 0) > 0 ? ' style="color:var(--amber, #d97706)"' : ""}>${fmtMoney(f48.remaining_unpaid)}</strong></div>
+        <div class="kv-row"><span>${L("Extended Filing Deadline", "Nueva Fecha Límite para Declarar")}</span><strong>${escHtml(f48ExtDisp)}</strong></div>
+        ${f48Notes.join("")}
+      `;
     }
     const f94 = state.calc9465;
     const f94Box = document.getElementById("f9465SummaryBox");
+    const f94ZeroNote = document.getElementById("f9465ZeroPdfNote");
+    const f94AlertsBox = document.getElementById("f9465AlertsBox");
+    const f94RoutingHint = document.getElementById("f9465RoutingHint");
     if (f94 && f94Box) {
-      const opaTag = f94.eligible_simple_online_opa
-        ? (state.lang === "es" ? "Sí (≤$50k, elegible Online OPA)" : "Yes (≤$50k, Online OPA eligible)")
-        : (state.lang === "es" ? "No (>$50k)" : "No (>$50k)");
-      f94Box.innerHTML = state.lang === "es"
-        ? `
-          <div class="kv-row"><span>Línea 5 Saldo de la Declaración</span><strong class="mono">${fmtMoney(f94.line_5_return_amount_owed)}</strong></div>
-          <div class="kv-row"><span>Línea 9 Saldo Neto tras Pago Inicial</span><strong class="mono">${fmtMoney(f94.line_9_net_amount_owed)}</strong></div>
-          <div class="kv-row"><span>Mínimo Sugerido (72 meses)</span><strong class="mono" style="color:var(--primary)">${fmtMoney(f94.suggested_72_month_min)}/mes</strong></div>
-          <div class="kv-row"><span>Meses Estimados al Pago Propuesto</span><strong>${f94.estimated_months_to_pay || 0}</strong></div>
-          <div class="kv-row"><span>Elegible Online (sin enviar papel)?</span><strong>${opaTag}</strong></div>
-        `
-        : `
-          <div class="kv-row"><span>Line 5 Return Balance Owed</span><strong class="mono">${fmtMoney(f94.line_5_return_amount_owed)}</strong></div>
-          <div class="kv-row"><span>Line 9 Net Owed After Initial Payment</span><strong class="mono">${fmtMoney(f94.line_9_net_amount_owed)}</strong></div>
-          <div class="kv-row"><span>Suggested 72-Mo Minimum</span><strong class="mono" style="color:var(--primary)">${fmtMoney(f94.suggested_72_month_min)}/mo</strong></div>
-          <div class="kv-row"><span>Estimated Months to Pay</span><strong>${f94.estimated_months_to_pay || 0}</strong></div>
-          <div class="kv-row"><span>Online OPA Eligible (No Paper)?</span><strong>${opaTag}</strong></div>
-        `;
+      if (f94ZeroNote) {
+        if (f94.has_zero_balance) {
+          f94ZeroNote.classList.remove("hidden");
+          f94ZeroNote.innerHTML = L(
+            `📄 <strong>$0 Balance Owed:</strong> You do not need an IRS installment agreement right now — <em>View</em> and <em>Export 9465 PDF</em> remain available to generate a <strong>$0</strong> draft if desired (or add prior-year balances on Line 6).`,
+            `📄 <strong>Saldo Adeudado $0:</strong> No necesitas un plan de pagos mensual en este momento — <em>Ver</em> y <em>Exportar 9465 PDF</em> siguen disponibles para generar un borrador en <strong>$0</strong> si lo deseas (o agrega saldos de años previos en Línea 6).`
+          );
+        } else {
+          f94ZeroNote.classList.add("hidden");
+          f94ZeroNote.innerHTML = "";
+        }
+      }
+      if (f94RoutingHint) {
+        if (f94.routing_partial) {
+          f94RoutingHint.innerHTML = `<span class="w4-origin-pill is-manual">${L("Must be 9 digits", "Debe tener 9 dígitos")}</span>`;
+        } else if (f94.direct_debit_configured) {
+          f94RoutingHint.innerHTML = `<span class="w4-origin-pill is-w2">${L("Direct Debit ready ✓", "Débito directo listo ✓")}</span>`;
+        } else if (f94.direct_debit_required) {
+          f94RoutingHint.innerHTML = `<span class="w4-origin-pill is-manual">${L("Required >$25k (OPA)", "Requerido >$25k (OPA)")}</span>`;
+        } else {
+          f94RoutingHint.innerHTML = "";
+        }
+      }
+
+      let opaTag = "";
+      if (f94.opa_status === "zero_balance") {
+        opaTag = L("Not applicable ($0 balance — no plan needed)", "No aplica (saldo $0 — no necesitas plan de pagos)");
+      } else if (f94.opa_status === "eligible") {
+        opaTag = L("Yes (≤$50k, Online OPA eligible)", "Sí (≤$50k, elegible Online OPA)");
+      } else {
+        opaTag = L("No (>$50k — requires Form 9465 + Form 433-F)", "No (>$50k — requiere Form 9465 + Form 433-F)");
+      }
+
+      let ddTag = L("Optional", "Opcional");
+      if (f94.direct_debit_configured) {
+        ddTag = L("Configured ✓ (Lines 12a/12b)", "Configurado ✓ (Líneas 12a/12b)");
+      } else if (f94.direct_debit_required) {
+        ddTag = L("Required for >$25k Online OPA", "Requerido para >$25k en Online OPA");
+      }
+
+      const shortTermRow = f94.eligible_180_day_short_term
+        ? `<div class="kv-row"><span>${L("180-Day Short-Term Plan (<$100k)", "Plan Corto Plazo 180 Días (<$100k)")}</span><strong>${L("Eligible ($0 setup fee)", "Elegible ($0 tarifa apertura)")}</strong></div>`
+        : "";
+      const minBtnHtml = Number(f94.suggested_72_month_min || 0) > 0
+        ? ` <button type="button" id="btnApply9465Min72" class="f9465-inline-btn btn-apply-9465-min72">${L("Apply", "Aplicar")}</button>`
+        : "";
+
+      f94Box.innerHTML = `
+        <div class="kv-row"><span>${L("Line 5 Return Balance Owed (from 1040)", "Línea 5 Saldo de la Declaración (desde 1040)")}</span><strong class="mono">${fmtMoney(f94.line_5_return_amount_owed)}</strong></div>
+        <div class="kv-row"><span>${L("Line 6 Additional Prior-Year Balances", "Línea 6 Saldos Adicionales Años Previos")}</span><strong class="mono">${fmtMoney(f94.line_6_additional_balances)}</strong></div>
+        <div class="kv-row"><span>${L("Line 7 Total Combined Balance (5 + 6)", "Línea 7 Saldo Total Combinado (5 + 6)")}</span><strong class="mono">${fmtMoney(f94.line_7_total_balance)}</strong></div>
+        <div class="kv-row"><span>${L("Line 9 Net Owed After Initial Payment", "Línea 9 Saldo Neto tras Pago Inicial")}</span><strong class="mono">${fmtMoney(f94.line_9_net_amount_owed)}</strong></div>
+        <div class="kv-row"><span>${L("Suggested 72-Mo Minimum", "Mínimo Sugerido (72 meses)")}</span><strong class="mono" style="color:var(--primary)">${fmtMoney(f94.suggested_72_month_min)}/${L("mo", "mes")}${minBtnHtml}</strong></div>
+        <div class="kv-row"><span>${L("Estimated Months to Pay", "Meses Estimados al Pago Propuesto")}</span><strong${f94.exceeds_72_months ? ' style="color:var(--amber, #d97706)"' : ""}>${f94.estimated_months_to_pay || 0}</strong></div>
+        <div class="kv-row"><span>${L("Direct Debit (Lines 12a/12b)", "Débito Directo (Líneas 12a/12b)")}</span><strong>${ddTag}</strong></div>
+        <div class="kv-row"><span>${L("Online OPA Eligible (No Paper)?", "¿Elegible Online OPA (sin papel)?")}</span><strong>${opaTag}</strong></div>
+        ${shortTermRow}
+      `;
+
+      if (f94AlertsBox) {
+        const alerts = [];
+        if (f94.exceeds_72_months) {
+          alerts.push(
+            `<div class="f9465-alert-box is-warn"><span>⚠️ ${L(
+              `Proposed monthly payment (${fmtMoney(f94.line_10_proposed_monthly)}) takes <strong>${f94.estimated_months_to_pay} months</strong> — IRS Simple Payment Plan / Online OPA requires paying within <strong>72 months</strong> (min. <strong>${fmtMoney(f94.suggested_72_month_min)}/mo</strong>).`,
+              `La mensualidad propuesta (${fmtMoney(f94.line_10_proposed_monthly)}) toma <strong>${f94.estimated_months_to_pay} meses</strong> — el plan simplificado del IRS / Online OPA requiere liquidar en <strong>≤72 meses</strong> (mín. <strong>${fmtMoney(f94.suggested_72_month_min)}/mes</strong>).`
+            )}</span><button type="button" class="f9465-inline-btn btn-apply-9465-min72">${L("Apply 72-mo minimum", "Aplicar mínimo 72 meses")}</button></div>`
+          );
+        }
+        if (f94.direct_debit_required && !f94.direct_debit_configured) {
+          alerts.push(
+            `<div class="f9465-alert-box is-warn"><span>⚠️ ${L(
+              `<strong>Balance exceeds $25,000:</strong> The IRS requires Direct Debit (enter 9-digit Routing # on Line 12a and Account # on Line 12b) to qualify for streamlined Online OPA without Form 433-F.`,
+              `<strong>Saldo mayor a $25,000:</strong> El IRS exige Débito Directo (ingresa Ruta de 9 dígitos en Línea 12a y Cuenta en Línea 12b) para calificar al plan simplificado Online OPA sin Form 433-F.`
+            )}</span></div>`
+          );
+        }
+        if (f94.opa_status === "over_50k") {
+          alerts.push(
+            `<div class="f9465-alert-box is-warn"><span>⚠️ ${L(
+              `<strong>Balance exceeds $50,000:</strong> Not eligible for simplified Online OPA — you must file Form 9465 with <strong>Form 433-F</strong> (Collection Information Statement).`,
+              `<strong>Saldo mayor a $50,000:</strong> No califica para Online OPA simplificado — deberás presentar Form 9465 junto con el <strong>Form 433-F</strong> (declaración financiera).`
+            )}</span></div>`
+          );
+        }
+        if (f94.routing_partial) {
+          alerts.push(
+            `<div class="f9465-alert-box is-warn"><span>⚠️ ${L(
+              "Line 12a Routing Number is incomplete — enter all <strong>9 digits</strong> for Direct Debit.",
+              "El Número de Ruta (Línea 12a) está incompleto — escribe los <strong>9 dígitos</strong> para activar Débito Directo."
+            )}</span></div>`
+          );
+        }
+        f94AlertsBox.innerHTML = alerts.join("");
+      }
     }
   }
 
@@ -4320,6 +4521,78 @@
         const nextOpen = infoBtn.getAttribute("aria-expanded") !== "true";
         infoBtn.setAttribute("aria-expanded", nextOpen ? "true" : "false");
         box?.classList.toggle("hidden", !nextOpen);
+        return;
+      }
+      const resetEsBtn = e.target.closest("#btnResetEs");
+      if (resetEsBtn && state.input) {
+        Object.assign(state.input, {
+          es_prior_year_2025_tax: 0,
+          es_prior_year_2025_agi: 0,
+          es_2025_overpayment_applied: 0,
+          es_farming_or_fishing: false,
+        });
+        syncSimpleInputs();
+        saveImmediate();
+        showToast(
+          state.lang === "es"
+            ? "✓ Campos del Form 1040-ES restablecidos (tu Form 1040 sigue intacto)"
+            : "✓ Form 1040-ES fields cleared (your Form 1040 data is untouched)"
+        );
+        return;
+      }
+      const reset4868Btn = e.target.closest("#btnReset4868");
+      if (reset4868Btn && state.input) {
+        Object.assign(state.input, {
+          f4868_amount_paying: 0,
+          f4868_out_of_country: false,
+          f4868_form_1040nr_no_withholding: false,
+          f4868_total_tax_override: null,
+          f4868_payments_override: null,
+        });
+        syncSimpleInputs();
+        saveImmediate();
+        showToast(
+          state.lang === "es"
+            ? "✓ Campos del Form 4868 restablecidos (tu Form 1040 sigue intacto)"
+            : "✓ Form 4868 fields cleared (your Form 1040 data is untouched)"
+        );
+        return;
+      }
+      const reset9465Btn = e.target.closest("#btnReset9465");
+      if (reset9465Btn && state.input) {
+        Object.assign(state.input, {
+          f9465_forms_text: "Form 1040",
+          f9465_additional_balances_line6: 0,
+          f9465_initial_payment_line8: 0,
+          f9465_monthly_payment_line10: 0,
+          f9465_payment_day_line11: 15,
+          f9465_best_time_home_3: "",
+          f9465_work_phone_4: "",
+          f9465_routing_12a: "",
+          f9465_account_12b: "",
+          f9465_new_address_1b: false,
+          f9465_low_income_12c: false,
+          f9465_amount_owed_override: null,
+        });
+        syncSimpleInputs();
+        saveImmediate();
+        showToast(
+          state.lang === "es"
+            ? "✓ Campos del Form 9465 restablecidos (tu Form 1040 sigue intacto)"
+            : "✓ Form 9465 fields cleared (your Form 1040 data is untouched)"
+        );
+        return;
+      }
+      const apply9465MinBtn = e.target.closest(".btn-apply-9465-min72");
+      if (apply9465MinBtn && state.input && state.calc9465 && Number(state.calc9465.suggested_72_month_min || 0) > 0) {
+        state.input.f9465_monthly_payment_line10 = Number(state.calc9465.suggested_72_month_min);
+        syncSimpleInputs();
+        saveImmediate();
+        showToast(
+          state.lang === "es"
+            ? `✓ Mensualidad mínima de 72 meses aplicada (${fmtMoney(state.calc9465.suggested_72_month_min)}/mes)`
+            : `✓ Suggested 72-month minimum applied (${fmtMoney(state.calc9465.suggested_72_month_min)}/mo)`
+        );
         return;
       }
       const resetW4Btn = e.target.closest("#btnResetW4");

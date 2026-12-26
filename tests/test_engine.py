@@ -820,3 +820,166 @@ def test_form_w4_2026_complete_engine_and_pub15t():
     assert r_17.step3_total == 500.0
     assert "step3_dep_aged_out" in r_17.warnings
     assert r_17.step3_dependents_audit[0]["status"] == "aged_out_to_odc"
+
+
+def test_form_1040es_2026_safe_harbor_farmer_dates_and_zero_state():
+    """Verify Form 1040-ES 2026: Safe Harbor basis, withholding vs net balance, Farmer 66 2/3% single Jan-15 voucher, dynamic date badges, and $0 draft flag."""
+    from datetime import date
+    from app.engine.form_1040es import calculate_1040es
+    from app.engine.models import FilingStatus, Form1099NecMiscKEntry, TaxReturnInput, W2Entry
+
+    # 1. No prior-year 2025 tax entered + covered by withholding -> 90% basis, no payments required, all vouchers $0
+    inp_cov = TaxReturnInput(
+        tax_year=2026,
+        filing_status=FilingStatus.SINGLE,
+        w2s=[W2Entry(wages_box1=52_544.60, fed_withheld_box2=4_500.0)],
+        es_prior_year_2025_tax=0.0,
+    )
+    es_cov = calculate_1040es(inp_cov, as_of_date=date(2026, 12, 26))
+    assert es_cov.prior_year_2025_tax_entered is False
+    assert es_cov.safe_harbor_basis == "current_90pct"
+    assert es_cov.line_12b_prior_year_safe_harbor is None
+    assert es_cov.line_13_expected_withholding == 4_500.0
+    assert es_cov.line_14b_remaining_balance < 0.0
+    assert es_cov.estimated_payments_required is False
+    assert es_cov.all_vouchers_zero is True
+    assert [v["date_status"] for v in es_cov.vouchers] == ["past", "past", "past", "next"]
+    assert es_cov.next_due_voucher_number == 4
+
+    # 2. Prior-year 2025 tax entered with high AGI (>$150k) -> 110% safe harbor wins if lower than 90% of 2026
+    inp_110 = TaxReturnInput(
+        tax_year=2026,
+        filing_status=FilingStatus.SINGLE,
+        form_1099_necs=[Form1099NecMiscKEntry(nonemployee_comp_or_gross=180_000.0)],
+        es_prior_year_2025_tax=15_000.0,
+        es_prior_year_2025_agi=165_000.0,
+    )
+    es_110 = calculate_1040es(inp_110, as_of_date=date(2026, 5, 1))
+    assert es_110.prior_year_2025_tax_entered is True
+    assert es_110.safe_harbor_prior_multiplier == 1.10
+    assert es_110.line_12b_prior_year_safe_harbor == 16_500.0
+    assert es_110.safe_harbor_basis == "prior_110pct"
+    assert es_110.estimated_payments_required is True
+    assert es_110.all_vouchers_zero is False
+    assert [v["date_status"] for v in es_110.vouchers] == ["past", "next", "upcoming", "upcoming"]
+    assert es_110.next_due_voucher_number == 2
+
+    # 3. Qualified Farmer / Fisherman (66 2/3%) -> single payment on Voucher 4 (Jan 15, 2027); Vouchers 1-3 = $0 & farmer_skipped=True
+    inp_farm = TaxReturnInput(
+        tax_year=2026,
+        filing_status=FilingStatus.SINGLE,
+        form_1099_necs=[Form1099NecMiscKEntry(nonemployee_comp_or_gross=90_000.0)],
+        es_prior_year_2025_tax=0.0,
+        es_2025_overpayment_applied=1_000.0,
+        es_farming_or_fishing=True,
+    )
+    es_farm = calculate_1040es(inp_farm, as_of_date=date(2026, 12, 26))
+    assert es_farm.farming_fishing_mode is True
+    assert es_farm.safe_harbor_basis == "current_66pct_farmer"
+    assert es_farm.estimated_payments_required is True
+    assert [v["farmer_skipped"] for v in es_farm.vouchers] == [True, True, True, False]
+    assert [v["amount_to_pay"] for v in es_farm.vouchers[:3]] == [0.0, 0.0, 0.0]
+    assert es_farm.vouchers[3]["gross_installment"] == es_farm.line_14a_annual_shortfall_required
+    assert es_farm.vouchers[3]["overpayment_applied"] == 1_000.0
+    assert es_farm.vouchers[3]["amount_to_pay"] == round(es_farm.line_14a_annual_shortfall_required - 1_000.0, 2)
+    assert es_farm.vouchers[3]["date_status"] == "next"
+
+
+def test_form_4868_and_9465_2026_deadlines_zero_opa_72mo_and_direct_debit():
+    """Verify Form 4868 Line 8/9 IRS deadlines & remaining unpaid, and Form 9465 $0 OPA label, 72-mo guard & Direct Debit >$25k."""
+    from app.engine.form_4868_9465 import calculate_4868, calculate_9465
+    from app.engine.models import FilingStatus, Form1099NecMiscKEntry, TaxReturnInput, W2Entry
+
+    # --- Form 4868 ---
+    # 1. Standard balance due with partial payment -> Apr 15 / Oct 15, remaining unpaid > 0
+    inp_48_std = TaxReturnInput(
+        tax_year=2026,
+        filing_status=FilingStatus.SINGLE,
+        form_1099_necs=[Form1099NecMiscKEntry(nonemployee_comp_or_gross=50_000.0)],
+        f4868_amount_paying=1_000.0,
+    )
+    r48_std = calculate_4868(inp_48_std)
+    assert r48_std.deadline_rule == "standard"
+    assert r48_std.filing_deadline == "April 15, 2027"
+    assert r48_std.extended_due_date == "October 15, 2027"
+    assert r48_std.has_zero_balance_due is False
+    assert r48_std.remaining_unpaid == round(r48_std.line_6_balance_due - 1_000.0, 2)
+    assert r48_std.overpayment_with_extension == 0.0
+
+    # 2. Line 8 Out of country -> June 15 base, October 15 extended
+    inp_48_l8 = TaxReturnInput(tax_year=2026, filing_status=FilingStatus.SINGLE, f4868_out_of_country=True)
+    r48_l8 = calculate_4868(inp_48_l8)
+    assert r48_l8.deadline_rule == "out_of_country"
+    assert r48_l8.filing_deadline == "June 15, 2027"
+    assert r48_l8.extended_due_date == "October 15, 2027"
+    assert r48_l8.has_zero_balance_due is True
+
+    # 3. Line 9 Form 1040-NR no withholding -> June 15 base, December 15 extended + overpayment check
+    inp_48_l9 = TaxReturnInput(
+        tax_year=2026,
+        filing_status=FilingStatus.SINGLE,
+        w2s=[W2Entry(wages_box1=40_000.0, fed_withheld_box2=5_000.0)],
+        f4868_amount_paying=250.0,
+        f4868_form_1040nr_no_withholding=True,
+    )
+    r48_l9 = calculate_4868(inp_48_l9)
+    assert r48_l9.deadline_rule == "1040nr_no_withholding"
+    assert r48_l9.filing_deadline == "June 15, 2027"
+    assert r48_l9.extended_due_date == "December 15, 2027"
+    assert r48_l9.has_zero_balance_due is True
+    assert r48_l9.overpayment_with_extension == 250.0
+
+    # --- Form 9465 ---
+    # 1. $0 balance -> opa_status == 'zero_balance' (NOT over_50k!)
+    inp_94_zero = TaxReturnInput(
+        tax_year=2026,
+        filing_status=FilingStatus.SINGLE,
+        w2s=[W2Entry(wages_box1=45_000.0, fed_withheld_box2=6_000.0)],
+    )
+    r94_zero = calculate_9465(inp_94_zero)
+    assert r94_zero.has_zero_balance is True
+    assert r94_zero.opa_status == "zero_balance"
+    assert r94_zero.eligible_simple_online_opa is False
+    assert r94_zero.direct_debit_required is False
+    assert r94_zero.exceeds_72_months is False
+
+    # 2. >$25k..$50k balance (via Line 6) + low monthly payment + partial routing -> triggers >72mo, DD required, routing_partial
+    inp_94_dd = TaxReturnInput(
+        tax_year=2026,
+        filing_status=FilingStatus.SINGLE,
+        f9465_additional_balances_line6=30_000.0,
+        f9465_initial_payment_line8=1_000.0,
+        f9465_monthly_payment_line10=100.0,
+        f9465_routing_12a="12345",
+    )
+    r94_dd = calculate_9465(inp_94_dd)
+    assert r94_dd.line_7_total_balance == 30_000.0
+    assert r94_dd.line_9_net_amount_owed == 29_000.0
+    assert r94_dd.opa_status == "eligible"
+    assert r94_dd.eligible_simple_online_opa is True
+    assert r94_dd.direct_debit_required is True
+    assert r94_dd.direct_debit_configured is False
+    assert r94_dd.routing_partial is True
+    assert r94_dd.exceeds_72_months is True
+    assert r94_dd.estimated_months_to_pay == 290
+
+    # Applying suggested_72_month_min + full 9-digit routing & account resolves both warnings cleanly
+    inp_94_dd.f9465_monthly_payment_line10 = r94_dd.suggested_72_month_min
+    inp_94_dd.f9465_routing_12a = "021000021"
+    inp_94_dd.f9465_account_12b = "987654321"
+    r94_fixed = calculate_9465(inp_94_dd)
+    assert r94_fixed.estimated_months_to_pay <= 72
+    assert r94_fixed.exceeds_72_months is False
+    assert r94_fixed.routing_partial is False
+    assert r94_fixed.direct_debit_configured is True
+
+    # 3. >$50k balance -> opa_status == 'over_50k', still eligible for 180-day short-term if <$100k
+    inp_94_hi = TaxReturnInput(
+        tax_year=2026,
+        filing_status=FilingStatus.SINGLE,
+        f9465_additional_balances_line6=60_000.0,
+    )
+    r94_hi = calculate_9465(inp_94_hi)
+    assert r94_hi.opa_status == "over_50k"
+    assert r94_hi.eligible_simple_online_opa is False
+    assert r94_hi.eligible_180_day_short_term is True

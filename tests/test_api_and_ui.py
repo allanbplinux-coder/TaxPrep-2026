@@ -157,7 +157,7 @@ def test_api_multi_year_bootstrap_and_create_return(tmp_path: Path, monkeypatch)
     api = TaxPrepApi(db=db)
 
     boot = api.bootstrap()
-    assert boot["app_version"] == "1.3.44"
+    assert boot["app_version"] == "1.3.45"
     assert boot["app_release_date"] == "2026-12-26"
     assert boot["store_url"] == "https://apps.microsoft.com/detail/9P1TG0PH7JL8"
     assert boot["app_release_notes_en"]
@@ -1677,6 +1677,10 @@ def test_w4_2026_planner_ui_api_and_playwright_audit(tmp_path: Path, monkeypatch
             page.on("pageerror", lambda err: errors.append(str(err)))
             page.on("console", lambda msg: errors.append(msg.text) if msg.type == "error" else None)
 
+            def _py_save_calc(ret_id: str, payload: dict):
+                return api.save_and_calculate(ret_id, payload)
+
+            page.expose_function("__py_save_calc", _py_save_calc)
             page.add_init_script(f"""
                 window.__BOOT = {boot_json};
                 window.pywebview = {{
@@ -1684,8 +1688,9 @@ def test_w4_2026_planner_ui_api_and_playwright_audit(tmp_path: Path, monkeypatch
                         get: (_t, prop) => async (...args) => {{
                             if (prop === 'bootstrap') return window.__BOOT;
                             if (prop === 'save_and_calculate') {{
-                                window.__BOOT.active.return.input = args[1];
-                                return window.__BOOT;
+                                const updated = await window.__py_save_calc(args[0], args[1]);
+                                window.__BOOT.active = updated;
+                                return updated;
                             }}
                             if (prop === 'set_theme') return {{ theme: args[0] }};
                             if (prop === 'set_language') return {{ language: args[0] }};
@@ -1724,6 +1729,60 @@ def test_w4_2026_planner_ui_api_and_playwright_audit(tmp_path: Path, monkeypatch
             assert "999-88-7777" not in age_notice_txt
             assert "15-T" in page.locator("#w4ProjectionBox").inner_text()
             assert "1392" in page.locator("#w4DisclaimerBox").inner_text()
+
+            # Verify Form 1040-ES card upgrades: Clear button, Not entered badge, Line 11c tooltip, withholding vs net balance, date badges, $0 PDF note
+            assert page.locator("#btnResetEs").is_visible()
+            assert "No capturado" in page.locator("#esPriorTaxBadge").inner_text()
+            es_txt = page.locator("#esVouchersBox").inner_text()
+            assert "Línea 13" in es_txt and "Línea 14b" in es_txt
+            assert "90%" in es_txt
+            assert page.locator("#esVouchersBox .es-inline-tip").count() == 1
+            assert "Tax Table" in (page.locator("#esVouchersBox .es-inline-tip").get_attribute("title") or "")
+            assert page.locator("#esVouchersBox .es-voucher-row").count() == 4
+            assert page.locator("#esZeroPdfNote").is_visible()
+
+            # Verify Form 4868 upgrades: $0 note, remaining unpaid, Line 8 & Line 9 deadlines, and Clear button
+            assert page.locator("#btnReset4868").is_visible()
+            assert page.locator("#f4868ZeroPdfNote").is_visible()
+            assert "Saldo Remanente sin Pagar" in page.locator("#f4868SummaryBox").inner_text()
+
+            page.check('input[data-bind-check="f4868_out_of_country"]')
+            page.wait_for_function("() => document.getElementById('f4868SummaryBox').innerText.includes('15 jun 2027')")
+            f48_l8_txt = page.locator("#f4868SummaryBox").inner_text()
+            assert "15 jun 2027" in f48_l8_txt and "15 oct 2027" in f48_l8_txt
+
+            page.check('input[data-bind-check="f4868_form_1040nr_no_withholding"]')
+            page.wait_for_function("() => document.getElementById('f4868SummaryBox').innerText.includes('15 dic 2027')")
+            f48_l9_txt = page.locator("#f4868SummaryBox").inner_text()
+            assert "15 jun 2027" in f48_l9_txt and "15 dic 2027" in f48_l9_txt
+
+            page.click("#btnReset4868")
+            page.wait_for_function("() => document.getElementById('f4868SummaryBox').innerText.includes('15 abr 2027')")
+            assert not page.is_checked('input[data-bind-check="f4868_out_of_country"]')
+            assert not page.is_checked('input[data-bind-check="f4868_form_1040nr_no_withholding"]')
+
+            # Verify Form 9465 upgrades (Option A 2-col): $0 OPA label (NO false '>$50k'), >72mo alert + 1-click Apply, Direct Debit >$25k, Clear button
+            assert page.locator("#btnReset9465").is_visible()
+            assert page.locator("#f9465ZeroPdfNote").is_visible()
+            f94_zero_txt = page.locator("#f9465SummaryBox").inner_text()
+            assert "No aplica (saldo $0" in f94_zero_txt
+            assert ">$50k" not in f94_zero_txt
+
+            page.fill('input[data-bind-num="f9465_additional_balances_line6"]', "30000")
+            page.fill('input[data-bind-num="f9465_monthly_payment_line10"]', "100")
+            page.fill('input[data-bind="f9465_routing_12a"]', "12345")
+            page.wait_for_function("() => document.getElementById('f9465AlertsBox').innerText.includes('72 meses')")
+            f94_alerts_txt = page.locator("#f9465AlertsBox").inner_text()
+            assert "72 meses" in f94_alerts_txt
+            assert "$25,000" in f94_alerts_txt
+            assert "9 dígitos" in f94_alerts_txt
+
+            page.click("#btnApply9465Min72")
+            page.wait_for_function("() => !document.getElementById('f9465AlertsBox').innerText.includes('72 meses')")
+
+            page.click("#btnReset9465")
+            page.wait_for_function("() => document.getElementById('f9465SummaryBox').innerText.includes('No aplica (saldo $0')")
+            assert "$2,200" in page.locator("#w4Step3SummaryStrip").inner_text()  # Form 1040 profile untouched
 
             # Expand 15-line Step 4(b) Deductions Worksheet
             page.click("#w4DeductionsDetails summary")
