@@ -244,6 +244,8 @@ class TaxPrepApi:
         parsed_input: Optional[TaxReturnInput] = None,
     ) -> dict[str, Any]:
         inp = parsed_input if parsed_input is not None else TaxReturnInput.from_dict(return_record["input"])
+        normalized_record = dict(return_record)
+        normalized_record["input"] = {**inp.to_dict(), **(return_record.get("input") or {})}
         res_1040 = calculate_return(inp)
         res_w4 = calculate_w4(inp)
         res_1040es = calculate_1040es(inp, res_1040)
@@ -252,7 +254,7 @@ class TaxPrepApi:
         docs = self.db.list_documents(return_record["id"])
         tools_data = self.db.get_profile_tools(return_record["id"])
         return {
-            "return": return_record,
+            "return": normalized_record,
             "calc_1040": res_1040.to_dict(),
             "calc_w4": res_w4.to_dict(),
             "calc_1040es": res_1040es.to_dict(),
@@ -753,6 +755,7 @@ class TaxPrepApi:
             "schedule_3a": ("Schedule 3-A", "SCH-3A"),
             "8962": ("Form 8962", "FORM-8962"),
             "w4": ("Form W-4", "W-4"),
+            "w4_secondary": ("Form W-4 (Secondary Job)", "W-4-2ND"),
             "1040es": ("Form 1040-ES", "1040-ES"),
             "4868": ("Form 4868", "FORM-4868"),
             "9465": ("Form 9465", "FORM-9465"),

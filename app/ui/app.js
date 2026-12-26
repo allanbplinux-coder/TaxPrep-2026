@@ -716,7 +716,21 @@
     document.querySelectorAll("[data-bind]").forEach((el) => {
       if (document.activeElement === el) return;
       const val = getByPath(state.input, el.dataset.bind);
-      el.value = el.type === "date" ? sanitizeDateValue(val) : (val ?? "");
+      if (el.tagName === "SELECT") {
+        const strVal = String(val ?? "");
+        const hasOpt = Array.from(el.options).some((o) => o.value === strVal);
+        if (hasOpt) {
+          el.value = strVal;
+        } else if (el.id === "w4Step2ModeSelect") {
+          const fallbackMode = state.input.w4_two_jobs_only_checkbox ? "2c_checkbox" : "auto";
+          el.value = fallbackMode;
+          state.input.w4_step2_mode = fallbackMode;
+        } else if (el.options.length > 0) {
+          el.value = el.options[0].value;
+        }
+      } else {
+        el.value = el.type === "date" ? sanitizeDateValue(val) : (val ?? "");
+      }
     });
     document.querySelectorAll("[data-bind-num]").forEach((el) => {
       if (document.activeElement === el) return;
@@ -726,7 +740,19 @@
     document.querySelectorAll("[data-bind-int]").forEach((el) => {
       if (document.activeElement === el) return;
       const val = getByPath(state.input, el.dataset.bindInt);
-      el.value = val ?? 0;
+      if (el.tagName === "SELECT") {
+        const strVal = String(val ?? "");
+        const hasOpt = Array.from(el.options).some((o) => o.value === strVal);
+        if (hasOpt) {
+          el.value = strVal;
+        } else if (el.id === "w4PayPeriodsSelect") {
+          el.value = "26";
+        } else if (el.options.length > 0) {
+          el.value = el.options[0].value;
+        }
+      } else {
+        el.value = val ?? 0;
+      }
     });
     document.querySelectorAll("[data-bind-bool]").forEach((el) => {
       if (document.activeElement === el) return;
@@ -736,6 +762,12 @@
     document.querySelectorAll("[data-bind-check]").forEach((el) => {
       el.checked = Boolean(getByPath(state.input, el.dataset.bindCheck));
     });
+    const remEl = document.getElementById("w4RemainingPeriodsInput");
+    if (remEl && document.activeElement !== remEl) {
+      const remVal = state.input.w4_remaining_pay_periods;
+      remEl.value = (remVal === null || remVal === undefined) ? "" : String(remVal);
+      remEl.placeholder = String(state.input.w4_pay_periods_per_year || 26);
+    }
     syncAccountTypeUi();
     syncThirdPartyDesigneeUi();
   }
@@ -2082,13 +2114,509 @@
       );
     };
     if (w4) {
+      const fsNames = esLang
+        ? {
+            single: "Soltero / Casado por separado",
+            mfs: "Soltero / Casado por separado",
+            mfj: "Casado declaración conjunta",
+            qss: "Cónyuge sobreviviente calificado",
+            hoh: "Jefe de familia",
+          }
+        : {
+            single: "Single / Married Filing Separately",
+            mfs: "Single / Married Filing Separately",
+            mfj: "Married Filing Jointly",
+            qss: "Qualifying Surviving Spouse",
+            hoh: "Head of Household",
+          };
+      const fsPill = document.getElementById("w4FilingStatusPill");
+      if (fsPill) {
+        const fsTxt = fsNames[w4.step1_filing_status] || w4.step1_filing_status;
+        fsPill.textContent = w4.is_nonresident_alien
+          ? `${fsTxt} • NRA (Notice 1392)`
+          : fsTxt;
+        fsPill.classList.toggle("is-nra", Boolean(w4.is_nonresident_alien));
+      }
+
+      // Step 1 W-2 explicit import bar + per-field origin badges + quick period buttons (Option A)
+      const w2Bar = document.getElementById("w4W2ImportBar");
+      const grossPerPeriodVal = Number((state.input && state.input.w4_gross_pay_per_period) || 0);
+      const curJob1Val = Number((state.input && state.input.w4_job1_annual_wages) || 0);
+      const curYtdVal = Number((state.input && state.input.w4_ytd_fed_withheld) || 0);
+      const w2Jobs = Array.isArray(w4.w2_available_jobs) ? w4.w2_available_jobs : [];
+      const w2Box1Top = Number(w2Jobs[0] || 0);
+      const w2Box2Tot = Number(w4.w2_available_withheld || 0);
+      const approxEq = (a, b) => Math.abs(Number(a || 0) - Number(b || 0)) < 0.01;
+
+      if (w2Bar) {
+        if ((w4.total_taxable_wages_annual || 0) <= 0 && (w4.w2_available_total || 0) > 0) {
+          w2Bar.classList.remove("hidden");
+          w2Bar.innerHTML = `
+            <span>${L(
+              `Your Form 1040 profile has W-2 data (Box 1: ${fmtMoney(w4.w2_available_total)} · Box 2: ${fmtMoney(w2Box2Tot)}). Step 1 is currently $0.`,
+              `Tu perfil 1040 tiene W-2 (Casilla 1: ${fmtMoney(w4.w2_available_total)} · Casilla 2: ${fmtMoney(w2Box2Tot)}). El Paso 1 está en $0.`
+            )}</span>
+            <button type="button" id="btnImportW2ToW4" class="btn-ghost-sm">📥 ${L("Load from W-2s", "Cargar desde tus W-2")}</button>
+          `;
+        } else if (grossPerPeriodVal > 0) {
+          w2Bar.classList.remove("hidden");
+          w2Bar.innerHTML = `<span>${L(
+            `Job 1 annualized from Gross/Period: ${fmtMoney(grossPerPeriodVal)} × ${w4.step2_pay_periods} = <strong>${fmtMoney(w4.job1_gross_annual)}/yr</strong> (overrides Job 1 annual field).`,
+            `Empleo 1 anualizado desde Bruto/Periodo: ${fmtMoney(grossPerPeriodVal)} × ${w4.step2_pay_periods} = <strong>${fmtMoney(w4.job1_gross_annual)}/año</strong> (tiene prioridad sobre salario anual).`
+          )}</span>`;
+        } else {
+          w2Bar.classList.add("hidden");
+          w2Bar.innerHTML = "";
+        }
+      }
+
+      // Per-field Step 1 origin labels
+      const remHintEl = document.getElementById("w4RemPeriodsHint");
+      if (remHintEl) {
+        const isDefaultRem = state.input && (state.input.w4_remaining_pay_periods === null || state.input.w4_remaining_pay_periods === undefined);
+        remHintEl.innerHTML = isDefaultRem
+          ? `<span class="w4-origin-pill">${L(`Default: ${w4.step2_pay_periods}/${w4.step2_pay_periods} (no cutoff date set)`, `Por defecto: ${w4.step2_pay_periods}/${w4.step2_pay_periods} (sin fecha de corte)`)}</span>`
+          : `<span class="w4-origin-pill is-manual">${L(`Custom: ${w4.step2_remaining_pay_periods}/${w4.step2_pay_periods} left`, `Personalizado: ${w4.step2_remaining_pay_periods}/${w4.step2_pay_periods} rest.`)}</span>`;
+      }
+      const grossBadgeEl = document.getElementById("w4GrossOriginBadge");
+      if (grossBadgeEl) {
+        grossBadgeEl.innerHTML = `<span class="w4-origin-pill">${L("Not included on W-2 — optional", "No incluido en W-2 — opcional")}</span>`;
+      }
+      const pretaxBadgeEl = document.getElementById("w4PretaxOriginBadge");
+      if (pretaxBadgeEl) {
+        pretaxBadgeEl.innerHTML = `<span class="w4-origin-pill">${L("Not included on W-2 — optional", "No incluido en W-2 — opcional")}</span>`;
+      }
+      const ytdBadgeEl = document.getElementById("w4YtdOriginBadge");
+      if (ytdBadgeEl) {
+        if (w2Box2Tot > 0 && approxEq(curYtdVal, w2Box2Tot)) {
+          ytdBadgeEl.innerHTML = `<span class="w4-origin-pill is-w2">${L("From W-2 (Box 2)", "Desde W-2 (Casilla 2)")}</span>`;
+        } else if (w2Box2Tot > 0 && curYtdVal > 0) {
+          ytdBadgeEl.innerHTML = `<span class="w4-origin-pill is-manual">${L("Manually edited", "Editado manualmente")}</span><button type="button" class="w4-origin-restore-btn" data-w4-restore="ytd">↺ ${L("Restore W-2", "Restaurar W-2")}</button>`;
+        } else if (w2Box2Tot > 0) {
+          ytdBadgeEl.innerHTML = `<span class="w4-origin-pill">${L("Full-year $0 YTD", "Año completo $0 YTD")}</span><button type="button" class="w4-origin-restore-btn" data-w4-restore="ytd">↺ ${L(`Use W-2 (${fmtMoney(w2Box2Tot)})`, `Usar W-2 (${fmtMoney(w2Box2Tot)})`)}</button>`;
+        } else {
+          ytdBadgeEl.innerHTML = curYtdVal > 0
+            ? `<span class="w4-origin-pill is-manual">${L("Manually edited", "Editado manualmente")}</span>`
+            : "";
+        }
+      }
+      const job1BadgeEl = document.getElementById("w4Job1OriginBadge");
+      if (job1BadgeEl) {
+        if (w2Box1Top > 0 && approxEq(curJob1Val, w2Box1Top) && grossPerPeriodVal <= 0) {
+          job1BadgeEl.innerHTML = `<span class="w4-origin-pill is-w2">${L("From W-2 (Box 1)", "Desde W-2 (Casilla 1)")}</span>`;
+        } else if (w2Box1Top > 0 && (curJob1Val > 0 || grossPerPeriodVal > 0)) {
+          job1BadgeEl.innerHTML = `<span class="w4-origin-pill is-manual">${L("Manually edited", "Editado manualmente")}</span><button type="button" class="w4-origin-restore-btn" data-w4-restore="job1">↺ ${L("Restore W-2", "Restaurar W-2")}</button>`;
+        } else {
+          job1BadgeEl.innerHTML = curJob1Val > 0
+            ? `<span class="w4-origin-pill is-manual">${L("Manually edited", "Editado manualmente")}</span>`
+            : "";
+        }
+      }
+
+      // Quick 1-click period helpers when YTD > 0 (Option A — prevents double-counting full-year W-2 Box 2)
+      const quickBarEl = document.getElementById("w4QuickPeriodsBar");
+      if (quickBarEl) {
+        if (curYtdVal > 0) {
+          quickBarEl.classList.remove("hidden");
+          quickBarEl.innerHTML = `
+            <span>${L("Quick YTD mode:", "Ajuste rápido YTD:")}</span>
+            <div class="w4-quick-period-btns">
+              <button type="button" id="btnW4QuickFullYear" class="btn-ghost-sm">${L(`Full year (YTD = $0, ${w4.step2_pay_periods}/${w4.step2_pay_periods})`, `Año completo (YTD = $0, ${w4.step2_pay_periods}/${w4.step2_pay_periods})`)}</button>
+              <button type="button" id="btnW4QuickYearClosed" class="btn-ghost-sm">${L("Year closed (0 left vs. 1040)", "Año cerrado (0 rest. vs. 1040)")}</button>
+            </div>
+          `;
+        } else {
+          quickBarEl.classList.add("hidden");
+          quickBarEl.innerHTML = "";
+        }
+      }
+
+      // Secondary job export buttons visibility
+      const showSec = (w4.active_jobs_count || 0) >= 2 || (w4.step2_mode && w4.step2_mode !== "none");
+      document.getElementById("btnPreviewW4Secondary")?.classList.toggle("hidden", !showSec);
+      document.getElementById("btnExportW4Secondary")?.classList.toggle("hidden", !showSec);
+
+      // Step 2 business rule note
+      const step2NoteEl = document.getElementById("w4Step2RuleNote");
+      if (step2NoteEl) {
+        if (w4.step2_mode === "2a_estimator") {
+          step2NoteEl.classList.remove("hidden");
+          step2NoteEl.innerHTML = L(
+            `<strong>Option 2(a):</strong> Use the official IRS Tax Withholding Estimator at <code>www.irs.gov/W4App</code> (recommended if you have self-employment income, partial-year work, or mid-year changes).`,
+            `<strong>Opción 2(a):</strong> Usa el Estimador oficial de Retención del IRS en <code>www.irs.gov/W4App</code> (recomendado si tienes ingresos por cuenta propia, trabajaste parte del año o hubo cambios a mitad de año).`
+          );
+        } else if (showSec) {
+          step2NoteEl.classList.remove("hidden");
+          step2NoteEl.innerHTML = L(
+            `<strong>IRS Multiple Jobs Rule:</strong> Complete Steps 3 and 4(b) <u>only</u> on the highest-paying job's W-4. Leave Steps 3 and 4 blank on secondary jobs (use <em>Export 2nd Job W-4</em> above).`,
+            `<strong>Regla IRS de Múltiples Empleos:</strong> Aplica los Pasos 3 y 4(b) <u>únicamente</u> en el empleo mejor pagado y déjalos en blanco/cero en empleos secundarios (usa <em>Exportar W-4 2do Empleo</em> arriba).`
+          );
+        } else {
+          step2NoteEl.classList.add("hidden");
+        }
+      }
+
+      // Step 3 breakdown strip (3a: $2,200 | 3b: $500) + Form 1040 inheritance badge & CTC age audit
+      const s3OriginEl = document.getElementById("w4Step3OriginBadge");
+      if (s3OriginEl) {
+        s3OriginEl.innerHTML = w4.step3_from_profile_1040
+          ? `<span class="w4-origin-pill is-profile">${L("From 1040 profile", "Desde perfil 1040")}</span>`
+          : "";
+      }
+      const s3Strip = document.getElementById("w4Step3SummaryStrip");
+      if (s3Strip) {
+        s3Strip.innerHTML = `
+          <div class="w4-chip-kv"><span>${L("3(a) Qualifying children <17 ($2,200)", "3(a) Hijos calificados <17 ($2,200)")}:</span><strong class="mono">${w4.step3_qualifying_children_count} × $2,200 = ${fmtMoney(w4.step3_qualifying_children_credit)}</strong></div>
+          <div class="w4-chip-kv"><span>${L("3(b) Other dependents ($500)", "3(b) Otros dependientes ($500)")}:</span><strong class="mono">${w4.step3_other_dependents_count} × $500 = ${fmtMoney(w4.step3_other_dependents_credit)}</strong></div>
+          <div class="w4-chip-kv"><span>${L("Step 3 Total", "Total Paso 3")}:</span><strong class="mono" style="color:var(--primary)">${fmtMoney(w4.step3_total)}</strong></div>
+        `;
+      }
+      const s3AgeEl = document.getElementById("w4Step3AgeNotice");
+      if (s3AgeEl) {
+        const depAudit = Array.isArray(w4.step3_dependents_audit) ? w4.step3_dependents_audit : [];
+        if (depAudit.length > 0) {
+          s3AgeEl.classList.remove("hidden");
+          const nextYr = Number(yr) + 1;
+          const rowsHtml = depAudit.map((d) => {
+            const safeName = escHtml(d.label || L("Dependent", "Dependiente"));
+            const ageTxt = d.age_at_year_end !== null && d.age_at_year_end !== undefined
+              ? L(`Age ${d.age_at_year_end} on Dec 31, ${yr}`, `${d.age_at_year_end} años al 31/12/${yr}`)
+              : L("DOB not entered", "Sin fecha de nacimiento");
+            let rowCls = "w4-dep-audit-row";
+            let detailMsg = "";
+            if (d.status === "ctc_last_year_16") {
+              rowCls += " is-near-limit";
+              detailMsg = L(
+                `Qualifies for $2,200 CTC in ${yr} (under 17), but turns 17 in ${nextYr} — last eligible year; will move to $500 Step 3(b) in ${nextYr} (update W-4 next year).`,
+                `Sí califica para CTC ($2,200) en ${yr} (menor de 17), pero cumple 17 en ${nextYr} — último año elegible; en ${nextYr} pasará a $500 en Paso 3(b) y convendrá actualizar tu W-4.`
+              );
+            } else if (d.status === "aged_out_to_odc") {
+              rowCls += " is-aged-out";
+              detailMsg = L(
+                `Age 17+ at end of ${yr}: not eligible for $2,200 CTC in Step 3(a); classified as $500 Other Dependent in Step 3(b).`,
+                `Tiene 17+ años al cierre de ${yr}: no califica para CTC ($2,200) en Paso 3(a); se clasifica en Paso 3(b) ($500 Otros dependientes).`
+              );
+            } else if (d.status === "missing_ssn") {
+              rowCls += " is-aged-out";
+              detailMsg = L(
+                `Missing valid employment SSN: excluded from $2,200 Step 3(a) per 2026 W-4 instructions.`,
+                `Sin SSN válido para empleo: excluido de $2,200 en Paso 3(a) según instrucciones del W-4 2026.`
+              );
+            } else if (d.status === "missing_dob") {
+              rowCls += " is-near-limit";
+              detailMsg = L(
+                `Enter date of birth in Personal & Dependents to confirm the under-17 CTC age rule.`,
+                `Ingresa la fecha de nacimiento en Datos Personales y Dependientes para confirmar la regla de edad (< 17 años).`
+              );
+            } else if (d.status === "ctc_ok") {
+              detailMsg = L(`Qualifies for $2,200 CTC in Step 3(a) for ${yr}.`, `Califica para CTC ($2,200) en Paso 3(a) para ${yr}.`);
+            } else {
+              detailMsg = L(`Other Dependent credit ($500) in Step 3(b).`, `Crédito por Otros Dependientes ($500) en Paso 3(b).`);
+            }
+            return `
+              <div class="${rowCls}">
+                <div class="w4-dep-audit-meta">
+                  <div><strong>${safeName}</strong> · <span>${ageTxt}</span></div>
+                  <div class="w4-dep-audit-msg">${detailMsg}</div>
+                </div>
+                <strong class="mono">${fmtMoney(d.credit_amount || 0)}</strong>
+              </div>
+            `;
+          }).join("");
+          const inheritNote = `<div class="w4-step3-inherit-note">${L(
+            "Inherited from Personal & Dependents (Form 1040). Clicking Clear resets only the W-4 draft and keeps your 1040 dependents intact.",
+            "Heredado desde Datos Personales y Dependientes (Form 1040). Pulsar Limpiar solo reinicia el borrador W-4 y conserva tus dependientes del 1040."
+          )}</div>`;
+          s3AgeEl.innerHTML = inheritNote + rowsHtml;
+        } else {
+          s3AgeEl.classList.add("hidden");
+          s3AgeEl.innerHTML = "";
+        }
+      }
+
+      // Exempt verification sub-box
+      const exBox = document.getElementById("w4ExemptVerifyBox");
+      if (exBox) {
+        exBox.classList.toggle("hidden", !w4.exempt_requested);
+        const exNote = document.getElementById("w4ExemptRenewalNote");
+        if (exNote) {
+          exNote.textContent = L(
+            "IRS 2026 Rule: Checking Exempt leaves Steps 2–4 blank on the PDF. Exempt status expires in February 2027 — you must submit a new Form W-4 for 2027.",
+            "Regla IRS 2026: Al marcar Exento, los Pasos 2–4 quedan en blanco en el PDF. La exención vence en febrero de 2027 y deberás entregar un nuevo W-4 para 2027."
+          );
+        }
+      }
+
+      // Deductions Worksheet 15-Line breakdown (Step 4b)
+      const syncHint = document.getElementById("w4ItemizedSyncHint");
+      if (syncHint) {
+        syncHint.innerHTML = w4.ws_itemized_auto_synced
+          ? L(
+              "Auto-synced Lines 6a–6e from your Schedule A / Form 1098 entries. Enter manual amounts below only if you want to override them for W-4 planning. Note: Line 1b overtime uses only the extra 'half-time' portion.",
+              "Líneas 6a–6e sincronizadas automáticamente desde tu Schedule A / Form 1098. Llena los campos abajo solo si deseas sobrescribirlos para el W-4. Nota: Línea 1b de horas extra incluye solo la porción del 'medio tiempo' adicional."
+            )
+          : L(
+              "Lines 1a–5 sync from W-2 / 1099 / Schedule 1 / 1-A. Standard deduction 2026: $16,100 (Single/MFS), $24,150 (HOH), $32,200 (MFJ). Note: Line 1b overtime covers only the extra 'half-time' premium.",
+              "Líneas 1a–5 sincronizadas desde W-2 / 1099 / Schedule 1 / 1-A. Deducción estándar 2026: $16,100 (Soltero/MFS), $24,150 (Jefe de familia), $32,200 (Casado conjunta). Nota: Línea 1b horas extra cubre solo la porción del 'medio tiempo' extra."
+            );
+      }
+      const ws15Box = document.getElementById("w4Worksheet15Box");
+      if (ws15Box) {
+        const wsRows = [
+          ["1a", L("Qualified tips (up to $25,000)", "Propinas calificadas (hasta $25,000)"), w4.ws_line1a_tips],
+          ["1b", L("Qualified overtime ('half-time' portion, up to $12.5k/$25k)", "Horas extra calificadas ('medio tiempo' extra, hasta $12.5k/$25k)"), w4.ws_line1b_overtime],
+          ["1c", L("New passenger vehicle loan interest (up to $10,000)", "Intereses préstamo vehículo nuevo (hasta $10,000)"), w4.ws_line1c_car_interest],
+          ["2", L("Subtotal Schedule 1-A deductions (1a+1b+1c)", "Subtotal deducciones Schedule 1-A (1a+1b+1c)"), w4.ws_line2_sch1a_subtotal],
+          ["3a/3b", L("Age 65+ additional deduction ($6,000 / $12,000)", "Deducción adicional mayores de 65+ ($6,000 / $12,000)"), w4.ws_line4_senior_subtotal],
+          ["5", L("Schedule 1 adjustments (IRA, student loan, HSA, educator $350)", "Ajustes Schedule 1 (IRA, préstamo estud., HSA, educador $350)"), w4.ws_line5_sch1_adjustments],
+          ["7", L("Itemized deductions subtotal (6a–6e)", "Subtotal deducciones detalladas (6a–6e)"), w4.ws_line7_itemized_sum],
+          ["10", L("Limited itemized deductions (37% cap / Line 8b rule)", "Detalladas tras límite (regla 37% / Línea 8b)"), w4.ws_line10_limited_itemized],
+          ["11", L("2026 Standard Deduction", "Deducción Estándar 2026"), w4.ws_line11_std_ded],
+          ["12", L("Non-itemizer cash charity ($1,000 / $2,000 MFJ)", "Caridad en efectivo sin detallar ($1,000 / $2,000 MFJ)"), w4.ws_line12_cash_charity],
+          ["14", L("Excess over standard deduction (or Line 12)", "Excedente sobre deducción estándar (o Línea 12)"), w4.ws_line14_excess_deductions],
+          ["15", L("Total Step 4(b) Deductions (2 + 4 + 5 + 14)", "Total Paso 4(b) Deducciones (2 + 4 + 5 + 14)"), w4.ws_line15_total_step4b, true],
+        ];
+        ws15Box.innerHTML = wsRows
+          .map(
+            ([ln, lbl, val, isTot]) =>
+              `<div class="w4-ws-row${isTot ? " is-total" : ""}"><span><strong>L${ln}</strong> ${lbl}</span><span class="mono">${fmtMoney(val)}</span></div>`
+          )
+          .join("");
+      }
+
+      // Pub. 15-T Projection Panel
+      const projBox = document.getElementById("w4ProjectionBox");
+      if (projBox) {
+        const balNoChg = Number(w4.projected_balance_no_changes || 0);
+        const balWithW4 = Number(w4.projected_balance_with_w4 || 0);
+        const fmtBal = (b) =>
+          b > 0.5
+            ? `${L("Deficit", "Déficit")}: ${fmtMoney(b)}`
+            : b < -0.5
+              ? `${L("Surplus", "Exceso")}: ${fmtMoney(Math.abs(b))}`
+              : `${L("Balanced", "Equilibrado")} ($0)`;
+        const balCls = (b) => (b > 50 ? " is-owe" : b < -50 ? " is-refund" : "");
+        projBox.innerHTML = `
+          <div class="w4-panel-head">
+            <span>${L("2026 Pub. 15-T Withholding Projection", "Proyección Anual IRS Pub. 15-T (2026)")}</span>
+            <span class="mono" style="font-size:11px; color:var(--muted)">${w4.step2_remaining_pay_periods}/${w4.step2_pay_periods} ${L("periods left", "periodos rest.")}</span>
+          </div>
+          <div class="w4-kpi-grid">
+            <div class="w4-kpi">
+              <div class="w4-kpi-lbl">${L("Projected 2026 Federal Tax", "Impuesto Federal Proyectado")}</div>
+              <div class="w4-kpi-val mono">${fmtMoney(w4.projected_annual_tax)}</div>
+            </div>
+            <div class="w4-kpi">
+              <div class="w4-kpi-lbl">${L("Withholding (No Changes)", "Retención (Sin Cambios)")}</div>
+              <div class="w4-kpi-val mono">${fmtMoney(w4.projected_withholding_no_changes)}</div>
+            </div>
+            <div class="w4-kpi">
+              <div class="w4-kpi-lbl">${L("Balance Without Changes", "Balance Sin Cambios")}</div>
+              <div class="w4-kpi-val mono${balCls(balNoChg)}">${fmtBal(balNoChg)}</div>
+            </div>
+            <div class="w4-kpi">
+              <div class="w4-kpi-lbl">${L("Projected Balance With This W-4", "Balance Con Este W-4")}</div>
+              <div class="w4-kpi-val mono${balCls(balWithW4)}">${fmtBal(balWithW4)}</div>
+            </div>
+          </div>
+          <div class="kv-row"><span>${L("Taxable Wages (After Pre-Tax Deductions)", "Salarios Gravables (Neto Pre-Tax)")}</span><strong class="mono">${fmtMoney(w4.total_taxable_wages_annual)}</strong></div>
+          <div class="kv-row"><span>${L("Est. Withholding / Paycheck (Baseline → New W-4)", "Retención Est. / Cheque (Actual → Nuevo W-4)")}</span><strong class="mono">${fmtMoney(w4.baseline_withholding_per_period)} → ${fmtMoney(w4.w4_withholding_per_period)}</strong></div>
+        `;
+      }
+
+      // Smart Adjustment Advisor (Deficit / Surplus / 0 Remaining Periods / Exempt)
+      const advBox = document.getElementById("w4AdvisorBox");
+      if (advBox) {
+        let cls = "w4-advisor-box is-balanced";
+        let html = "";
+        const balLeftWithW4 = Number(w4.projected_balance_with_w4 || 0);
+        const addlNeeded4c = (w4.step2_remaining_pay_periods > 0 && balLeftWithW4 > 50)
+          ? Math.round((balLeftWithW4 / w4.step2_remaining_pay_periods) * 100) / 100
+          : 0;
+        if (w4.adjustment_direction === "no_periods_left") {
+          cls = "w4-advisor-box is-warn";
+          html = L(
+            `<strong>0 Remaining Pay Periods in 2026:</strong> Payroll withholding can no longer be adjusted for 2026. If you have a projected deficit (${fmtMoney(Math.max(0, w4.projected_balance_no_changes))}), consider a quarterly estimated payment via <strong>Form 1040-ES</strong> below or IRS Direct Pay.`,
+            `<strong>0 Periodos de Pago Restantes en 2026:</strong> Ya no quedan cheques en el año para ajustar retención vía W-4. Si tienes déficit proyectado (${fmtMoney(Math.max(0, w4.projected_balance_no_changes))}), usa <strong>Form 1040-ES</strong> abajo o IRS Direct Pay.`
+          );
+        } else if (w4.adjustment_direction === "exempt") {
+          cls = "w4-advisor-box is-warn";
+          html = L(
+            `<strong>Exempt Status Active:</strong> Employer withholding is projected at <strong>$0/paycheck</strong>. Remember this expires February 2027.`,
+            `<strong>Exención Activa:</strong> La retención patronal proyectada es <strong>$0/cheque</strong>. Recuerda renovar con un nuevo W-4 en febrero de 2027.`
+          );
+        } else if (w4.adjustment_direction === "deficit" && w4.recommended_step4c_adjustment > 0) {
+          cls = balLeftWithW4 <= 50 ? "w4-advisor-box is-balanced" : "w4-advisor-box is-deficit";
+          const coveredNote = balLeftWithW4 <= 50
+            ? L(
+                `<strong>✓ Shortfall Covered by This W-4:</strong> Without changes you had a ${fmtMoney(w4.projected_balance_no_changes)} deficit, which your current W-4 settings already resolve.`,
+                `<strong>✓ Déficit Cubierto por Este W-4:</strong> Sin cambios tenías un déficit de ${fmtMoney(w4.projected_balance_no_changes)}, el cual ya queda cubierto con los ajustes actuales de tu W-4.`
+              )
+            : L(
+                `<strong>Projected Withholding Shortfall (${fmtMoney(w4.projected_balance_no_changes)} without changes):</strong> To cover the remaining gap over <strong>${w4.step2_remaining_pay_periods}</strong> pay periods, add <strong class="mono">${fmtMoney(addlNeeded4c)}/period</strong> in <strong>Step 4(c)</strong> (total ${fmtMoney(w4.recommended_step4c_adjustment)}/period vs. baseline).`,
+                `<strong>Déficit Proyectado de Retención (${fmtMoney(w4.projected_balance_no_changes)} sin cambios):</strong> Para cubrir el faltante restante en <strong>${w4.step2_remaining_pay_periods}</strong> periodos, agrega <strong class="mono">${fmtMoney(addlNeeded4c)}/periodo</strong> en el <strong>Paso 4(c)</strong> (total ${fmtMoney(w4.recommended_step4c_adjustment)}/periodo frente a línea base).`
+              );
+          html = `
+            <div>${coveredNote}</div>
+            ${addlNeeded4c > 0 ? `<div class="w4-advisor-actions"><button type="button" id="btnApplyRecommended4c" class="btn-secondary" data-add="${addlNeeded4c}">${L("Add to Step 4(c)", "Sumar al Paso 4(c)")}</button></div>` : ""}
+          `;
+        } else if (w4.adjustment_direction === "surplus") {
+          const baseSurp = Math.abs(w4.projected_balance_no_changes || 0);
+          const remSurp = balLeftWithW4 < -50 ? Math.abs(balLeftWithW4) : 0;
+          const curStep3 = Number(w4.step3_total || 0);
+          const curStep4b = Number(w4.step4b_deductions || 0);
+          const addStep3 = Number(w4.remaining_step3_additional || 0);
+          const addStep4b = Number(w4.remaining_step4b_additional || 0);
+          const pdfOnlyNote = L(
+            `<div style="margin-top:6px; font-size:11.3px; opacity:0.9">📄 <strong>Exported PDF:</strong> Form W-4 (2026) PDF stamps <em>only</em> the confirmed fields currently entered in this form, never hypothetical suggestions above.</div>`,
+            `<div style="margin-top:6px; font-size:11.3px; opacity:0.9">📄 <strong>PDF exportado:</strong> El Formulario W-4 (2026) exportado solo refleja los campos confirmados actualmente en el formulario, no los escenarios hipotéticos sugeridos arriba.</div>`
+          );
+          if (remSurp <= 0) {
+            cls = "w4-advisor-box is-balanced";
+            html = L(
+              `<strong>✓ Over-Withholding Covered by This W-4:</strong> Without changes you had a projected surplus of ${fmtMoney(baseSurp)}, which the values already applied in this form (Step 3: <strong class="mono">${fmtMoney(curStep3)}</strong> / Step 4(b): <strong class="mono">${fmtMoney(curStep4b)}</strong>) already resolve. <strong>No additional adjustment is needed.</strong>`,
+              `<strong>✓ Exceso Cubierto por Este W-4:</strong> Sin cambios había un exceso proyectado de ${fmtMoney(baseSurp)}, pero los valores ya aplicados en este formulario (Paso 3: <strong class="mono">${fmtMoney(curStep3)}</strong> / Paso 4(b): <strong class="mono">${fmtMoney(curStep4b)}</strong>) ya lo corrigen. <strong>No necesitas agregar ajustes adicionales.</strong>`
+            ) + pdfOnlyNote;
+          } else {
+            cls = "w4-advisor-box is-surplus";
+            const margPct = Math.round((w4.marginal_tax_rate || 0) * 100);
+            const totStep3 = curStep3 + addStep3;
+            const totStep4b = curStep4b + addStep4b;
+            html = L(
+              `<strong>Remaining Over-Withholding (${fmtMoney(remSurp)} even with this W-4):</strong> Even after credits/deductions already loaded in this form, you are projected to overpay over the remaining ${w4.step2_remaining_pay_periods} periods. Choose <strong>only ONE</strong> of these <strong>additional</strong> adjustments (do not duplicate existing credits or apply both):<br>`
+              + `• <strong>Step 3 (Credits):</strong> add <strong class="mono">+${fmtMoney(addStep3)}</strong> additional (from ${fmtMoney(curStep3)} → <strong class="mono">${fmtMoney(totStep3)}</strong> total, only if eligible for credits).<br>`
+              + `• <strong>Step 4(b) (Deductions):</strong> add <strong class="mono">+${fmtMoney(addStep4b)}</strong> additional (from ${fmtMoney(curStep4b)} → <strong class="mono">${fmtMoney(totStep4b)}</strong> total, at ${margPct}% marginal rate).`,
+              `<strong>Exceso Restante de Retención (${fmtMoney(remSurp)} aun con este W-4):</strong> Incluso con los créditos y deducciones ya cargados en el formulario, seguirías pagando de más en los ${w4.step2_remaining_pay_periods} periodos restantes. Elige <strong>solo UNA</strong> de estas opciones (son <strong>montos adicionales</strong> a lo ya cargado; no dupliques créditos ni apliques ambas):<br>`
+              + `• <strong>Paso 3 (Créditos):</strong> sumar <strong class="mono">+${fmtMoney(addStep3)}</strong> adicionales (pasaría de ${fmtMoney(curStep3)} a <strong class="mono">${fmtMoney(totStep3)}</strong> total, solo si calificas a créditos).<br>`
+              + `• <strong>Paso 4(b) (Deducciones):</strong> sumar <strong class="mono">+${fmtMoney(addStep4b)}</strong> adicionales (pasaría de ${fmtMoney(curStep4b)} a <strong class="mono">${fmtMoney(totStep4b)}</strong> total, tasa marginal ${margPct}%).`
+            ) + pdfOnlyNote;
+          }
+        } else {
+          cls = "w4-advisor-box is-balanced";
+          html = L(
+            `<strong>On Track:</strong> Your projected 2026 withholding is closely aligned with your estimated federal tax (within ±$50).`,
+            `<strong>Retención Equilibrada:</strong> Tu retención proyectada 2026 está alineada con tu impuesto federal estimado (diferencia dentro de ±$50).`
+          );
+        }
+        advBox.className = cls;
+        advBox.innerHTML = html;
+      }
+
+      // Structured IRS Compliance Warnings
+      const warnBox = document.getElementById("w4WarningsBox");
+      if (warnBox) {
+        const warnTextMap = {
+          exempt_needs_confirm: [
+            "danger",
+            L(
+              "⚠️ Exempt eligibility unconfirmed: You must confirm BOTH conditions ($0 tax in 2025 AND $0 expected in 2026) before claiming Exempt.",
+              "⚠️ Elegibilidad Exento sin confirmar: Debes confirmar AMBAS condiciones ($0 impuesto en 2025 Y $0 esperado en 2026) antes de reclamar Exento."
+            ),
+          ],
+          exempt_inconsistent_with_tax: [
+            "danger",
+            L(
+              "⚠️ Warning: You checked Exempt, but your projected 2026 federal tax is greater than $0. Improperly claiming Exempt can cause IRS penalties.",
+              "⚠️ Alerta: Marcaste Exento, pero tu impuesto federal proyectado 2026 es mayor a $0. Reclamar Exento sin calificar puede generar multas del IRS."
+            ),
+          ],
+          exempt_blocked_nra: [
+            "danger",
+            L(
+              "⚠️ IRS Notice 1392: Nonresident aliens generally cannot claim Exempt on Form W-4 (Exemption was disabled automatically).",
+              "⚠️ Aviso 1392 del IRS: Los extranjeros no residentes generalmente no pueden reclamar Exento en el W-4 (la exención fue desactivada automáticamente)."
+            ),
+          ],
+          nra_notice_1392: [
+            "warn",
+            L(
+              "ℹ️ IRS Notice 1392 (Nonresident Alien): Step 1(c) is locked to Single/MFS, standard deduction is excluded from Pub. 15-T withholding, and 'NRA' will be stamped below Step 4(c) on the PDF.",
+              "ℹ️ Aviso 1392 del IRS (No Residente Fiscal): El Paso 1(c) se fija en Soltero/MFS, no aplica deducción estándar en Pub. 15-T y se estampará 'NRA' debajo del Paso 4(c) en el PDF."
+            ),
+          ],
+          over_3_jobs_or_120k: [
+            "warn",
+            L(
+              "⚠️ More than 3 jobs or >1 job over $120,000: Per 2026 W-4 Page 3 instructions, use IRS Pub. 505 or the IRS Estimator (irs.gov/W4App) for higher precision.",
+              "⚠️ Más de 3 empleos o más de 1 empleo >$120,000: Según la Pág. 3 del W-4 2026, usa la Pub. 505 o el Estimador del IRS (irs.gov/W4App) para mayor exactitud."
+            ),
+          ],
+          se_income_use_estimator: [
+            "warn",
+            L(
+              "ℹ️ Self-employment income detected: IRS W-4 Step 2(a) recommends using irs.gov/W4App or making Form 1040-ES quarterly payments to cover SE tax.",
+              "ℹ️ Ingresos de trabajo independiente detectados: El Paso 2(a) del W-4 recomienda usar irs.gov/W4App o pagos trimestrales Form 1040-ES para cubrir el impuesto SE."
+            ),
+          ],
+          step3_missing_ssn: [
+            "warn",
+            L(
+              `⚠️ 2026 W-4 Caution: ${w4.step3_excluded_missing_ssn_count} child dependent(s) lacked a valid employment SSN and were excluded from the $2,200 Step 3(a) credit.`,
+              `⚠️ Aviso W-4 2026: ${w4.step3_excluded_missing_ssn_count} dependiente(s) menor(es) sin SSN válido para empleo fueron excluidos del crédito de $2,200 del Paso 3(a).`
+            ),
+          ],
+          step3_dep_aged_out: [
+            "warn",
+            L(
+              `ℹ️ CTC Age Rule (<17): One or more dependents are age 17+ at end of ${yr} and were reclassified from $2,200 Step 3(a) to $500 Step 3(b) (consistent with the exported W-4 PDF).`,
+              `ℹ️ Regla de edad CTC (<17): Uno o más dependientes tienen 17+ años al cierre de ${yr} y fueron reclasificados de $2,200 (Paso 3a) a $500 (Paso 3b), reflejado igual en el PDF del W-4.`
+            ),
+          ],
+          pretax_no_double_count: [
+            "warn",
+            L(
+              `✓ Pre-tax payroll deductions (${fmtMoney(w4.annual_pretax_deductions)}/yr) reduce federal taxable wages directly in Pub. 15-T and are NOT duplicated in Step 4(b).`,
+              `✓ Deducciones pre-tax de nómina (${fmtMoney(w4.annual_pretax_deductions)}/año) reducen el salario gravable en Pub. 15-T y NO se duplican en el Paso 4(b).`
+            ),
+          ],
+          ytd_with_full_year_periods: [
+            "warn",
+            L(
+              `⚠️ You entered YTD withholding (${fmtMoney(w4.ytd_fed_withheld)}), while all ${w4.step2_pay_periods}/${w4.step2_pay_periods} pay periods are still marked as remaining. Update "Remaining Pay Periods in 2026" to the checks left this year (or set YTD to $0 for a full-year plan) so withholding is not double-counted.`,
+              `⚠️ Ingresaste retención acumulada YTD (${fmtMoney(w4.ytd_fed_withheld)}) pero siguen marcados los ${w4.step2_pay_periods}/${w4.step2_pay_periods} periodos como restantes. Ajusta "Periodos de Pago Restantes en 2026" a los cheques que te faltan (o deja YTD en $0 para planificar el año completo) para no duplicar la retención.`
+            ),
+          ],
+        };
+        const activeWarnCodes = (w4.warnings || []).filter((code) => Boolean(warnTextMap[code]));
+        warnBox.innerHTML = activeWarnCodes
+          .map((code) => {
+            const [sev, txt] = warnTextMap[code];
+            return `<div class="w4-alert-item${sev === "danger" ? " is-danger" : ""}">${txt}</div>`;
+          })
+          .join("");
+      }
+
+      // Field-by-Field Mapping to Official 2026 Form W-4 PDF
+      const blankTxt = L("Leave blank", "Dejar en blanco");
+      const checkedTxt = L("☑ Checked", "☑ Marcada");
+      const uncheckedTxt = L("☐ Unchecked", "☐ Sin marcar");
+      const isEx = Boolean(w4.exempt_written);
       document.getElementById("w4ResultsBox").innerHTML = `
-        <div class="kv-row"><span>${L("Step 2(b) Annual Multiple Jobs Tax", "Paso 2(b) Impuesto Anual Múltiples Empleos")}</span><strong class="mono">${fmtMoney(w4.step2_worksheet_line2c || w4.step2_worksheet_line1)}</strong></div>
-        <div class="kv-row"><span>${L(`Step 2 Extra Per Pay Period (${w4.step2_pay_periods}x)`, `Paso 2 Retención Extra x Cheque (${w4.step2_pay_periods}x)`)}</span><strong class="mono">${fmtMoney(w4.step2_extra_per_period)}</strong></div>
-        <div class="kv-row"><span>${L("Step 3 Dependents Credit Total", "Paso 3 Total Créditos por Dependientes")}</span><strong class="mono">${fmtMoney(w4.step3_total)}</strong></div>
-        <div class="kv-row"><span>${L("Step 4(b) Deductions Worksheet Line 15", "Paso 4(b) Deducciones Extra Hoja Lín. 15")}</span><strong class="mono">${fmtMoney(w4.step4b_deductions)}</strong></div>
-        <div class="kv-row"><span>${L("Step 4(c) Total Extra Withholding / Period", "Paso 4(c) Total Retención Adicional / Cheque")}</span><strong class="mono" style="color:var(--primary)">${fmtMoney(w4.step4c_extra_withholding_per_period)}</strong></div>
+        <div class="w4-panel-head">
+          <span>${L("Official 2026 Form W-4 PDF Field Map (Primary Job)", "Mapa Campo por Campo al PDF Oficial W-4 2026 (Empleo Principal)")}</span>
+        </div>
+        <div class="w4-pdf-map">
+          <div class="w4-pdf-row"><span><span class="w4-pdf-box-tag">${L("Step 1(c)", "Paso 1(c)")}</span> ${L("Filing Status", "Estado civil")}</span><strong>${fsNames[w4.step1_filing_status] || w4.step1_filing_status}</strong></div>
+          <div class="w4-pdf-row"><span><span class="w4-pdf-box-tag">${L("Step 2(c)", "Paso 2(c)")}</span> ${L("Two Jobs Checkbox", "Casilla 2 empleos")}</span><strong>${isEx ? blankTxt : (w4.step2_checkbox ? checkedTxt : uncheckedTxt)}</strong></div>
+          <div class="w4-pdf-row"><span><span class="w4-pdf-box-tag">${L("Step 3(a)", "Paso 3(a)")}</span> ${L("Qualifying children <17 ($2,200)", "Hijos calificados <17 ($2,200)")}</span><strong class="mono">${isEx ? blankTxt : fmtMoney(w4.step3_qualifying_children_credit)}</strong></div>
+          <div class="w4-pdf-row"><span><span class="w4-pdf-box-tag">${L("Step 3(b)", "Paso 3(b)")}</span> ${L("Other dependents ($500)", "Otros dependientes ($500)")}</span><strong class="mono">${isEx ? blankTxt : fmtMoney(w4.step3_other_dependents_credit)}</strong></div>
+          <div class="w4-pdf-row"><span><span class="w4-pdf-box-tag">${L("Step 3", "Paso 3")}</span> ${L("Total Dependents & Credits", "Total Créditos y Dependientes")}</span><strong class="mono">${isEx ? blankTxt : fmtMoney(w4.step3_total)}</strong></div>
+          <div class="w4-pdf-row"><span><span class="w4-pdf-box-tag">${L("Step 4(a)", "Paso 4(a)")}</span> ${L("Other Income (Not from jobs)", "Otros ingresos sin retención")}</span><strong class="mono">${isEx ? blankTxt : fmtMoney(w4.step4a_other_income)}</strong></div>
+          <div class="w4-pdf-row"><span><span class="w4-pdf-box-tag">${L("Step 4(b)", "Paso 4(b)")}</span> ${L("Deductions (Worksheet L15)", "Deducciones (Hoja Lín. 15)")}</span><strong class="mono">${isEx ? blankTxt : fmtMoney(w4.step4b_deductions)}</strong></div>
+          <div class="w4-pdf-row"><span><span class="w4-pdf-box-tag">${L("Step 4(c)", "Paso 4(c)")}</span> ${L("Extra Withholding / Period", "Retención adicional / periodo")}</span><strong class="mono" style="color:var(--primary)">${isEx ? blankTxt : fmtMoney(w4.step4c_extra_withholding_per_period)}</strong></div>
+          <div class="w4-pdf-row"><span><span class="w4-pdf-box-tag">${L("Exempt", "Exento")}</span> ${L("2026 Checkbox (Step 4–5)", "Casilla 2026 (entre Paso 4 y 5)")}</span><strong>${isEx ? checkedTxt : uncheckedTxt}</strong></div>
+          ${w4.nra_note_text ? `<div class="w4-pdf-row"><span><span class="w4-pdf-box-tag">Notice 1392</span> ${L("Below Step 4(c)", "Debajo del Paso 4(c)")}</span><strong class="mono">NRA</strong></div>` : ""}
+        </div>
       `;
+
+      // Privacy & Legal Estimate Disclaimer
+      const discBox = document.getElementById("w4DisclaimerBox");
+      if (discBox) {
+        discBox.innerHTML = L(
+          "🔒 <strong>100% Local &amp; Private:</strong> Salaries, SSNs, and withholding calculations stay strictly on this computer (zero internet transmission). <strong>Estimate Notice:</strong> Results are an informative estimate based on 2026 IRS Form W-4 &amp; Publication 15-T tables and do not replace professional tax advice or the official IRS Tax Withholding Estimator (irs.gov/W4App). Nonresident aliens must follow IRS Notice 1392.",
+          "🔒 <strong>100 % Local y Privado:</strong> Tus salarios, SSN y cálculos se procesan únicamente en este equipo sin enviarse a internet. <strong>Aviso Legal:</strong> Este resultado es una estimación informativa basada en las tablas 2026 del Formulario W-4 y la Publicación 15-T del IRS; no constituye asesoría fiscal legal ni sustituye al Estimador oficial del IRS (irs.gov/W4App). Los extranjeros no residentes deben seguir el Aviso 1392 del IRS."
+        );
+      }
     }
     if (es) {
       const vRows = (es.vouchers || [])
@@ -3794,6 +4322,112 @@
         box?.classList.toggle("hidden", !nextOpen);
         return;
       }
+      const resetW4Btn = e.target.closest("#btnResetW4");
+      if (resetW4Btn && state.input) {
+        Object.assign(state.input, {
+          w4_two_jobs_only_checkbox: false,
+          w4_step2_mode: "auto",
+          w4_job1_annual_wages: 0,
+          w4_job2_annual_wages: 0,
+          w4_job3_annual_wages: 0,
+          w4_pay_periods_per_year: 26,
+          w4_remaining_pay_periods: null,
+          w4_gross_pay_per_period: 0,
+          w4_pretax_deductions_per_period: 0,
+          w4_ytd_fed_withheld: 0,
+          w4_other_income_step4a: 0,
+          w4_extra_withholding_step4c: 0,
+          w4_other_credits_step3: 0,
+          w4_exempt: false,
+          w4_exempt_prior_zero_tax: false,
+          w4_exempt_current_zero_tax: false,
+          w4_is_nonresident_alien: false,
+          w4_more_than_3_jobs: false,
+          w4_itemized_medical: 0,
+          w4_itemized_salt: 0,
+          w4_itemized_mortgage_interest: 0,
+          w4_itemized_charity: 0,
+          w4_itemized_other: 0,
+        });
+        syncSimpleInputs();
+        saveImmediate();
+        showToast(
+          state.lang === "es"
+            ? "✓ Campos del W-4 restablecidos (tu Form 1040 sigue intacto)"
+            : "✓ W-4 fields cleared (your Form 1040 data is untouched)"
+        );
+        return;
+      }
+      const importW2Btn = e.target.closest("#btnImportW2ToW4");
+      if (importW2Btn && state.input && state.calcW4) {
+        const jobs = Array.isArray(state.calcW4.w2_available_jobs) ? state.calcW4.w2_available_jobs : [];
+        state.input.w4_gross_pay_per_period = 0;
+        state.input.w4_job1_annual_wages = Number(jobs[0] || 0);
+        state.input.w4_job2_annual_wages = Number(jobs[1] || 0);
+        state.input.w4_job3_annual_wages = Number(jobs[2] || 0);
+        state.input.w4_ytd_fed_withheld = Number(state.calcW4.w2_available_withheld || 0);
+        syncSimpleInputs();
+        saveImmediate();
+        showToast(
+          state.lang === "es"
+            ? "✓ Casilla 1 y Casilla 2 del W-2 cargadas en el Paso 1"
+            : "✓ W-2 Box 1 and Box 2 loaded into Step 1"
+        );
+        return;
+      }
+      const restoreBtn = e.target.closest("[data-w4-restore]");
+      if (restoreBtn && state.input && state.calcW4) {
+        const which = restoreBtn.dataset.w4Restore;
+        const jobs = Array.isArray(state.calcW4.w2_available_jobs) ? state.calcW4.w2_available_jobs : [];
+        if (which === "job1") {
+          state.input.w4_gross_pay_per_period = 0;
+          state.input.w4_job1_annual_wages = Number(jobs[0] || 0);
+        } else if (which === "ytd") {
+          state.input.w4_ytd_fed_withheld = Number(state.calcW4.w2_available_withheld || 0);
+        }
+        syncSimpleInputs();
+        saveImmediate();
+        showToast(state.lang === "es" ? "✓ Valor restaurado desde tu W-2" : "✓ Value restored from W-2");
+        return;
+      }
+      const quickFullBtn = e.target.closest("#btnW4QuickFullYear");
+      if (quickFullBtn && state.input) {
+        state.input.w4_ytd_fed_withheld = 0;
+        state.input.w4_remaining_pay_periods = null;
+        syncSimpleInputs();
+        saveImmediate();
+        showToast(
+          state.lang === "es"
+            ? "✓ Modo Año Completo aplicado (YTD = $0, periodos completos)"
+            : "✓ Full-Year mode applied (YTD = $0, full periods)"
+        );
+        return;
+      }
+      const quickClosedBtn = e.target.closest("#btnW4QuickYearClosed");
+      if (quickClosedBtn && state.input) {
+        state.input.w4_remaining_pay_periods = 0;
+        syncSimpleInputs();
+        saveImmediate();
+        showToast(
+          state.lang === "es"
+            ? "✓ Modo Año Cerrado aplicado (0 periodos restantes)"
+            : "✓ Year-Closed mode applied (0 remaining periods)"
+        );
+        return;
+      }
+      const apply4cBtn = e.target.closest("#btnApplyRecommended4c");
+      if (apply4cBtn && state.input) {
+        const addVal = parseFloat(apply4cBtn.dataset.add || "0") || 0;
+        if (addVal > 0) {
+          const curVal = parseFloat(state.input.w4_extra_withholding_step4c || "0") || 0;
+          const nextVal = Math.round((curVal + addVal) * 100) / 100;
+          setByPath(state.input, "w4_extra_withholding_step4c", nextVal);
+          syncSimpleInputs();
+          saveImmediate();
+          showToast(state.lang === "es" ? `✓ Paso 4(c) ajustado a ${fmtMoney(nextVal)}` : `✓ Step 4(c) updated to ${fmtMoney(nextVal)}`);
+        }
+        return;
+      }
       const prevBtn = e.target.closest(".export-preview-btn");
       if (prevBtn) {
         openFormPdfPreview(prevBtn.dataset.target);
@@ -3807,22 +4441,56 @@
     plannerModalEl?.addEventListener("input", (e) => {
       if (!state.input) return;
       const el = e.target;
+      if (el.id === "w4RemainingPeriodsInput") {
+        const raw = String(el.value || "").trim();
+        if (raw === "") {
+          state.input.w4_remaining_pay_periods = null;
+        } else {
+          const parsed = Math.max(0, parseInt(raw, 10) || 0);
+          state.input.w4_remaining_pay_periods = parsed;
+        }
+        scheduleSave();
+        return;
+      }
       if (el.dataset.bind) {
         setByPath(state.input, el.dataset.bind, el.value);
         scheduleSave();
       } else if (el.dataset.bindNum) {
-        setByPath(state.input, el.dataset.bindNum, parseFloat(el.value || "0") || 0);
+        const v = parseFloat(el.value || "0") || 0;
+        setByPath(state.input, el.dataset.bindNum, Math.max(0, v));
         scheduleSave();
       } else if (el.dataset.bindInt) {
-        setByPath(state.input, el.dataset.bindInt, parseInt(el.value || "0", 10) || 0);
+        const v = parseInt(el.value || "0", 10) || 0;
+        setByPath(state.input, el.dataset.bindInt, Math.max(0, v));
         scheduleSave();
       }
     });
     plannerModalEl?.addEventListener("change", (e) => {
       if (!state.input) return;
       const el = e.target;
+      if (el.id === "w4Step2ModeSelect") {
+        state.input.w4_step2_mode = el.value;
+        state.input.w4_two_jobs_only_checkbox = (el.value === "2c_checkbox");
+        saveImmediate();
+        return;
+      }
+      if (el.id === "w4PayPeriodsSelect") {
+        const periods = parseInt(el.value || "26", 10) || 26;
+        state.input.w4_pay_periods_per_year = periods;
+        if (state.input.w4_remaining_pay_periods !== null && state.input.w4_remaining_pay_periods > periods) {
+          state.input.w4_remaining_pay_periods = periods;
+        }
+        saveImmediate();
+        return;
+      }
       if (el.dataset.bindCheck) {
         setByPath(state.input, el.dataset.bindCheck, el.checked);
+        saveImmediate();
+      } else if (el.tagName === "SELECT" && el.dataset.bind) {
+        setByPath(state.input, el.dataset.bind, el.value);
+        saveImmediate();
+      } else if (el.tagName === "SELECT" && el.dataset.bindInt) {
+        setByPath(state.input, el.dataset.bindInt, parseInt(el.value || "0", 10) || 0);
         saveImmediate();
       }
     });

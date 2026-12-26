@@ -1441,40 +1441,173 @@
         <button type="button" id="btnClosePlannerModal" class="btn-ghost-sm" data-title-i18n="tipClose" title="Close" aria-label="Close">✕</button>
       </div>
       <div class="modal-body planner-modal-body">
-        <div class="two-col">
-          <div class="card planner-card">
-            <div class="card-head-row planner-card-head">
-              <div class="planner-card-title-col">
+        <div class="card planner-card w4-master-card">
+          <div class="card-head-row planner-card-head">
+            <div class="planner-card-title-col">
+              <div class="w4-title-row">
                 <h2 data-i18n="w4Head">2026 Form W-4 Calculator</h2>
-                <button type="button" class="planner-info-toggle" aria-expanded="false">
-                  <svg class="planner-info-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"></circle><line x1="12" y1="16" x2="12" y2="12"></line><line x1="12" y1="8" x2="12.01" y2="8"></line></svg>
-                  <span data-i18n="plannerInfoBtn">How to use</span>
-                </button>
+                <span id="w4FilingStatusPill" class="w4-status-pill"></span>
               </div>
-              <div class="planner-card-actions">
-                <button type="button" class="btn-ghost-sm export-preview-btn" data-target="w4" data-title-i18n="previewFormTip" title="Preview PDF"><svg class="export-eye-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12Z"></path><circle cx="12" cy="12" r="3"></circle></svg><span data-i18n="previewBtnShort">View</span></button>
-                <button type="button" class="btn-secondary export-trigger" data-target="w4">📄 <span data-i18n="dlW4Btn">Export W-4 PDF</span></button>
-              </div>
+              <button type="button" class="planner-info-toggle" aria-expanded="false">
+                <svg class="planner-info-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"></circle><line x1="12" y1="16" x2="12" y2="12"></line><line x1="12" y1="8" x2="12.01" y2="8"></line></svg>
+                <span data-i18n="plannerInfoBtn">How to use</span>
+              </button>
             </div>
-            <div class="planner-info-box hidden">
-              <div class="planner-info-line"><strong data-i18n="plannerPurposeLbl">Purpose:</strong> <span data-i18n="plannerW4Purpose">Adjusts how much federal income tax your employer withholds from each paycheck.</span></div>
-              <div class="planner-info-line"><strong data-i18n="plannerHowLbl">How to use:</strong> <span data-i18n="plannerW4How">Enter annual job wages, pay periods per year (26=biweekly), and optional extra withholding; export the PDF and give it to your employer / HR (do NOT mail it to the IRS).</span></div>
+            <div class="planner-card-actions w4-actions-wrap">
+              <button type="button" id="btnResetW4" class="btn-ghost-sm" data-title-i18n="w4ResetTip" title="Clear W-4 fields only">↺ <span data-i18n="w4ResetBtn">Clear</span></button>
+              <button type="button" class="btn-ghost-sm export-preview-btn" data-target="w4" data-title-i18n="previewFormTip" title="Preview PDF"><svg class="export-eye-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12Z"></path><circle cx="12" cy="12" r="3"></circle></svg><span data-i18n="previewBtnShort">View</span></button>
+              <button type="button" class="btn-secondary export-trigger" data-target="w4">📄 <span data-i18n="dlW4Btn">Export W-4 PDF</span></button>
+              <button type="button" id="btnPreviewW4Secondary" class="btn-ghost-sm export-preview-btn hidden" data-target="w4_secondary" data-title-i18n="previewW4SecTip" title="Preview Secondary Job W-4 PDF"><svg class="export-eye-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12Z"></path><circle cx="12" cy="12" r="3"></circle></svg></button>
+              <button type="button" id="btnExportW4Secondary" class="btn-ghost-sm export-trigger hidden" data-target="w4_secondary">📄 <span data-i18n="dlW4SecBtn">Export 2nd Job W-4</span></button>
             </div>
-            <div class="form-grid cols-2">
-              <div class="field"><label data-i18n="w4Job1">Highest-Paying Job Annual Wages</label><input type="number" data-bind-num="w4_job1_annual_wages" /></div>
-              <div class="field"><label data-i18n="w4Job2">2nd Job / Spouse Annual Wages</label><input type="number" data-bind-num="w4_job2_annual_wages" /></div>
-              <div class="field"><label data-i18n="w4Job3">3rd Job Annual Wages (Optional)</label><input type="number" data-bind-num="w4_job3_annual_wages" /></div>
-              <div class="field"><label data-i18n="w4Periods">Pay Periods Per Year (26=Biweekly)</label><input type="number" data-bind-int="w4_pay_periods_per_year" /></div>
-              <div class="field"><label data-i18n="w4Step4a">Step 4(a) Non-Job Other Income</label><input type="number" data-bind-num="w4_other_income_step4a" /></div>
-              <div class="field"><label data-i18n="w4Step4c">Step 4(c) Extra Voluntary / Period</label><input type="number" data-bind-num="w4_extra_withholding_step4c" /></div>
-            </div>
-            <div class="check-row">
-              <label><input type="checkbox" data-bind-check="w4_two_jobs_only_checkbox" /> <span data-i18n="w4Step2c">Step 2(c) Checkbox (2 similar-pay jobs)</span></label>
-              <label><input type="checkbox" data-bind-check="w4_exempt" /> <span data-i18n="w4Exempt">Claim Exempt</span></label>
-            </div>
-            <div id="w4ResultsBox" class="summary-kv"></div>
+          </div>
+          <div class="planner-info-box hidden">
+            <div class="planner-info-line"><strong data-i18n="plannerPurposeLbl">Purpose:</strong> <span data-i18n="plannerW4Purpose">Adjusts how much federal income tax your employer withholds from each paycheck using official 2026 IRS Form W-4 worksheets and Publication 15-T tables.</span></div>
+            <div class="planner-info-line"><strong data-i18n="plannerHowLbl">How to use:</strong> <span data-i18n="plannerW4How">Select your pay frequency, remaining 2026 pay periods, gross pay/pre-tax deductions, and YTD withholding; review the Pub. 15-T projection and field-by-field PDF map, then deliver the exported W-4 to HR (do NOT mail to the IRS).</span></div>
           </div>
 
+          <div class="w4-layout-grid">
+            <!-- Left Column: Official IRS Steps 1-4 + Exempt/NRA Inputs -->
+            <div class="w4-inputs-col">
+              <div class="w4-section-block">
+                <div class="w4-section-title" data-i18n="w4Step1Head">Step 1 — Filing Status, Pay Frequency &amp; Payroll</div>
+                <div id="w4W2ImportBar" class="w4-w2-import-bar hidden"></div>
+                <div class="form-grid cols-2">
+                  <div class="field">
+                    <label data-i18n="w4Periods">Pay Frequency</label>
+                    <select id="w4PayPeriodsSelect" data-bind-int="w4_pay_periods_per_year">
+                      <option value="52" data-i18n="w4Freq52">Weekly (52/yr)</option>
+                      <option value="26" data-i18n="w4Freq26">Biweekly (26/yr)</option>
+                      <option value="24" data-i18n="w4Freq24">Semimonthly (24/yr)</option>
+                      <option value="12" data-i18n="w4Freq12">Monthly (12/yr)</option>
+                    </select>
+                  </div>
+                  <div class="field">
+                    <label data-i18n="w4RemPeriods">Remaining Pay Periods in 2026</label>
+                    <input type="number" id="w4RemainingPeriodsInput" min="0" max="52" step="1" placeholder="26" />
+                    <div id="w4RemPeriodsHint" class="w4-field-origin"></div>
+                  </div>
+                  <div class="field">
+                    <label data-i18n="w4GrossPerPeriod">Gross Pay / Period (Optional)</label>
+                    <input type="number" min="0" step="0.01" data-bind-num="w4_gross_pay_per_period" />
+                    <div id="w4GrossOriginBadge" class="w4-field-origin"></div>
+                  </div>
+                  <div class="field">
+                    <label data-i18n="w4PretaxPerPeriod">Pre-Tax Payroll Deductions / Period (401k, Med, HSA)</label>
+                    <input type="number" min="0" step="0.01" data-bind-num="w4_pretax_deductions_per_period" />
+                    <div id="w4PretaxOriginBadge" class="w4-field-origin"></div>
+                  </div>
+                  <div class="field">
+                    <label data-i18n="w4YtdWithheld">Federal Tax Withheld YTD ($)</label>
+                    <input type="number" min="0" step="0.01" data-bind-num="w4_ytd_fed_withheld" />
+                    <div id="w4YtdOriginBadge" class="w4-field-origin"></div>
+                  </div>
+                  <div class="field">
+                    <label data-i18n="w4Job1">Highest-Paying Job Annual Wages</label>
+                    <input type="number" min="0" step="0.01" data-bind-num="w4_job1_annual_wages" />
+                    <div id="w4Job1OriginBadge" class="w4-field-origin"></div>
+                  </div>
+                </div>
+                <div id="w4QuickPeriodsBar" class="w4-quick-period-bar hidden"></div>
+              </div>
+
+              <div class="w4-section-block">
+                <div class="w4-section-title" data-i18n="w4Step2Head">Step 2 — Multiple Jobs or Spouse Works</div>
+                <div class="form-grid cols-2">
+                  <div class="field span-2">
+                    <label data-i18n="w4Step2ModeLbl">Step 2 Method (Choose One)</label>
+                    <select id="w4Step2ModeSelect" data-bind="w4_step2_mode">
+                      <option value="auto" data-i18n="w4ModeAuto">Auto (Worksheet 2(b) if ≥2 jobs)</option>
+                      <option value="none" data-i18n="w4ModeNone">Single job only (No Step 2)</option>
+                      <option value="2a_estimator" data-i18n="w4Mode2a">2(a) Official IRS Estimator (irs.gov/W4App)</option>
+                      <option value="2b_worksheet" data-i18n="w4Mode2b">2(b) 2026 Multiple Jobs Worksheet → Step 4(c)</option>
+                      <option value="2c_checkbox" data-i18n="w4Mode2c">2(c) Two Similar-Pay Jobs Checkbox</option>
+                    </select>
+                  </div>
+                  <div class="field">
+                    <label data-i18n="w4Job2">2nd Job / Spouse Annual Wages</label>
+                    <input type="number" min="0" step="0.01" data-bind-num="w4_job2_annual_wages" />
+                  </div>
+                  <div class="field">
+                    <label data-i18n="w4Job3">3rd Job Annual Wages (Optional)</label>
+                    <input type="number" min="0" step="0.01" data-bind-num="w4_job3_annual_wages" />
+                  </div>
+                </div>
+                <div class="check-row" style="margin-top:6px">
+                  <label><input type="checkbox" data-bind-check="w4_more_than_3_jobs" /> <span data-i18n="w4More3Jobs">More than 3 simultaneous jobs (See Pub. 505 / IRS Estimator)</span></label>
+                </div>
+                <div id="w4Step2RuleNote" class="w4-inline-note hidden"></div>
+              </div>
+
+              <div class="w4-section-block">
+                <div class="w4-section-title-row">
+                  <div class="w4-section-title" style="margin-bottom:0" data-i18n="w4Step3Head">Step 3 — Dependents &amp; Other Credits (2026: $2,200 / $500)</div>
+                  <span id="w4Step3OriginBadge"></span>
+                </div>
+                <div id="w4Step3SummaryStrip" class="w4-step3-strip"></div>
+                <div id="w4Step3AgeNotice" class="w4-step3-audit hidden"></div>
+                <div class="form-grid cols-2" style="margin-top:8px">
+                  <div class="field span-2">
+                    <label data-i18n="w4OtherCredits3">Other Tax Credits (Education, Dependent Care, etc.)</label>
+                    <input type="number" min="0" step="0.01" data-bind-num="w4_other_credits_step3" />
+                  </div>
+                </div>
+              </div>
+
+              <div class="w4-section-block">
+                <div class="w4-section-title" data-i18n="w4Step4Head">Step 4 — Other Income, 2026 Deductions &amp; Extra Withholding</div>
+                <div class="form-grid cols-2">
+                  <div class="field">
+                    <label data-i18n="w4Step4a">Step 4(a) Non-Job Other Income</label>
+                    <input type="number" min="0" step="0.01" data-bind-num="w4_other_income_step4a" />
+                  </div>
+                  <div class="field">
+                    <label data-i18n="w4Step4c">Step 4(c) Extra Voluntary / Period</label>
+                    <input type="number" min="0" step="0.01" data-bind-num="w4_extra_withholding_step4c" />
+                  </div>
+                </div>
+                <details id="w4DeductionsDetails" class="w4-ws-details">
+                  <summary data-i18n="w4Step4bToggle">2026 Expanded Deductions Worksheet — Step 4(b) (15 Lines)</summary>
+                  <div class="w4-ws-body">
+                    <div id="w4ItemizedSyncHint" class="w4-inline-note"></div>
+                    <div class="form-grid cols-2" style="margin-top:8px">
+                      <div class="field"><label data-i18n="w4ItemMed">Line 6a: Medical &amp; Dental Expenses (&gt;7.5% AGI)</label><input type="number" min="0" step="0.01" data-bind-num="w4_itemized_medical" /></div>
+                      <div class="field"><label data-i18n="w4ItemSalt">Line 6b: State/Local &amp; Property Taxes (SALT)</label><input type="number" min="0" step="0.01" data-bind-num="w4_itemized_salt" /></div>
+                      <div class="field"><label data-i18n="w4ItemMort">Line 6c: Home Mortgage Interest</label><input type="number" min="0" step="0.01" data-bind-num="w4_itemized_mortgage_interest" /></div>
+                      <div class="field"><label data-i18n="w4ItemChar">Line 6d: Charitable Contributions (&gt;0.5% floor)</label><input type="number" min="0" step="0.01" data-bind-num="w4_itemized_charity" /></div>
+                      <div class="field span-2"><label data-i18n="w4ItemOth">Line 6e: Other Itemized Deductions</label><input type="number" min="0" step="0.01" data-bind-num="w4_itemized_other" /></div>
+                    </div>
+                    <div id="w4Worksheet15Box" class="w4-ws-table"></div>
+                  </div>
+                </details>
+              </div>
+
+              <div class="w4-section-block">
+                <div class="w4-section-title" data-i18n="w4ExemptNraHead">Exemption (2026 Checkbox) &amp; Nonresident Alien (Notice 1392)</div>
+                <div class="check-row" style="flex-direction:column; align-items:flex-start; gap:7px">
+                  <label><input type="checkbox" id="w4ExemptCheck" data-bind-check="w4_exempt" /> <span data-i18n="w4Exempt">Exempt from withholding (2026 Checkbox between Step 4 &amp; Step 5)</span></label>
+                  <div id="w4ExemptVerifyBox" class="w4-exempt-box hidden">
+                    <label><input type="checkbox" data-bind-check="w4_exempt_prior_zero_tax" /> <span data-i18n="w4ExemptCond1">I had $0 federal income tax liability in 2025</span></label>
+                    <label><input type="checkbox" data-bind-check="w4_exempt_current_zero_tax" /> <span data-i18n="w4ExemptCond2">I expect $0 federal income tax liability in 2026</span></label>
+                    <div id="w4ExemptRenewalNote" class="w4-exempt-note"></div>
+                  </div>
+                  <label><input type="checkbox" id="w4NraCheck" data-bind-check="w4_is_nonresident_alien" /> <span data-i18n="w4NraLbl">Nonresident Alien (IRS Notice 1392 — Single/MFS, writes 'NRA')</span></label>
+                </div>
+              </div>
+            </div>
+
+            <!-- Right Column: Pub. 15-T Projection, Advisor, Alerts & Field-by-Field PDF Map -->
+            <div class="w4-results-col">
+              <div id="w4ProjectionBox" class="w4-panel"></div>
+              <div id="w4AdvisorBox" class="w4-advisor-box"></div>
+              <div id="w4WarningsBox" class="w4-warnings-list"></div>
+              <div id="w4ResultsBox" class="w4-panel"></div>
+              <div id="w4DisclaimerBox" class="w4-disclaimer-box"></div>
+            </div>
+          </div>
+        </div>
+
+        <div class="two-col" style="margin-top:16px">
           <div class="card planner-card">
             <div class="card-head-row planner-card-head">
               <div class="planner-card-title-col">
@@ -1494,18 +1627,16 @@
               <div class="planner-info-line"><strong data-i18n="plannerHowLbl">How to use:</strong> <span data-i18n="plannerEsHow">Enter prior-year total tax and AGI for Safe Harbor protection; pay quarterly via IRS Direct Pay / EFTPS or mail the exported vouchers.</span></div>
             </div>
             <div class="form-grid cols-2">
-              <div class="field"><label data-i18n="esPriorTax">2025 Prior Year Total Tax</label><input type="number" data-bind-num="es_prior_year_2025_tax" /></div>
-              <div class="field"><label data-i18n="esPriorAgi">2025 Prior Year AGI (110% if &gt;$150k)</label><input type="number" data-bind-num="es_prior_year_2025_agi" /></div>
-              <div class="field"><label data-i18n="esOverpay">2025 Overpayment Applied to 2026</label><input type="number" data-bind-num="es_2025_overpayment_applied" /></div>
+              <div class="field"><label data-i18n="esPriorTax">2025 Prior Year Total Tax</label><input type="number" min="0" step="0.01" data-bind-num="es_prior_year_2025_tax" /></div>
+              <div class="field"><label data-i18n="esPriorAgi">2025 Prior Year AGI (110% if &gt;$150k)</label><input type="number" min="0" step="0.01" data-bind-num="es_prior_year_2025_agi" /></div>
+              <div class="field"><label data-i18n="esOverpay">2025 Overpayment Applied to 2026</label><input type="number" min="0" step="0.01" data-bind-num="es_2025_overpayment_applied" /></div>
               <div class="field check-stack check-align-input">
                 <label><input type="checkbox" data-bind-check="es_farming_or_fishing" /> <span data-i18n="esFarm">Qualified Farmer / Fisherman (66⅔%)</span></label>
               </div>
             </div>
             <div id="esVouchersBox" class="summary-kv"></div>
           </div>
-        </div>
 
-        <div class="two-col" style="margin-top:16px">
           <div class="card planner-card">
             <div class="card-head-row planner-card-head">
               <div class="planner-card-title-col">
@@ -1527,7 +1658,7 @@
             <div class="form-grid cols-2">
               <div class="field span-2">
                 <label data-i18n="f4868PayingLbl">Line 7: Amount You Are Paying Now with Extension ($)</label>
-                <input type="number" data-bind-num="f4868_amount_paying" />
+                <input type="number" min="0" step="0.01" data-bind-num="f4868_amount_paying" />
               </div>
             </div>
             <div class="check-row">
@@ -1536,7 +1667,9 @@
             </div>
             <div id="f4868SummaryBox" class="summary-kv"></div>
           </div>
+        </div>
 
+        <div style="margin-top:16px">
           <div class="card planner-card">
             <div class="card-head-row planner-card-head">
               <div class="planner-card-title-col">

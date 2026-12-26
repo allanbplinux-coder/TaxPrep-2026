@@ -499,14 +499,23 @@ class TaxReturnInput:
 
     # Form W-4 (2026) standalone/helper inputs
     w4_two_jobs_only_checkbox: bool = False
+    w4_step2_mode: str = "auto"  # auto | none | 2a_estimator | 2b_worksheet | 2c_checkbox
     w4_job1_annual_wages: float = 0.0
     w4_job2_annual_wages: float = 0.0
     w4_job3_annual_wages: float = 0.0
-    w4_pay_periods_per_year: int = 26
+    w4_pay_periods_per_year: int = 26  # 52 weekly | 26 biweekly | 24 semimonthly | 12 monthly
+    w4_remaining_pay_periods: Optional[int] = None  # None -> full year (pay_periods_per_year); 0 allowed
+    w4_gross_pay_per_period: float = 0.0
+    w4_pretax_deductions_per_period: float = 0.0  # 401(k)/403(b), Sec. 125 medical, payroll HSA
+    w4_ytd_fed_withheld: float = 0.0
     w4_other_income_step4a: float = 0.0
     w4_extra_withholding_step4c: float = 0.0
     w4_other_credits_step3: float = 0.0
     w4_exempt: bool = False
+    w4_exempt_prior_zero_tax: bool = False
+    w4_exempt_current_zero_tax: bool = False
+    w4_is_nonresident_alien: bool = False  # IRS Notice 1392
+    w4_more_than_3_jobs: bool = False
     w4_itemized_medical: float = 0.0
     w4_itemized_salt: float = 0.0
     w4_itemized_mortgage_interest: float = 0.0

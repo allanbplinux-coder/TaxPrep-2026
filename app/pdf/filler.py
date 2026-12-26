@@ -89,6 +89,7 @@ FormKind = Literal[
     "schedule_8812",
     "8962",
     "w4",
+    "w4_secondary",
     "1040es",
     "4868",
     "9465",
@@ -111,6 +112,7 @@ TEMPLATE_FILES: dict[FormKind, str] = {
     "schedule_8812": "schedule_8812_2026.pdf",
     "8962": "form_8962_2026.pdf",
     "w4": "form_w4_2026.pdf",
+    "w4_secondary": "form_w4_2026.pdf",
     "1040es": "form_1040es_2026.pdf",
     "4868": "form_4868_2026.pdf",
     "9465": "form_9465_2026.pdf",
@@ -924,7 +926,7 @@ def _fill_form_8962(doc: _PdfOverlayDoc, inp: TaxReturnInput, res: Form1040Resul
         _draw_text(doc, F8962_TEXT["27"], amt(f.line_27_excess_aptc_to_sch2_1a))
 
 
-def _fill_form_w4(doc: _PdfOverlayDoc, inp: TaxReturnInput) -> None:
+def _fill_form_w4(doc: _PdfOverlayDoc, inp: TaxReturnInput, secondary_job: bool = False) -> None:
     w4 = calculate_w4(inp)
     amt = lambda v, z=False: format_amount(v, whole_dollars=False if (v % 1) else True, show_zero=z)
 
@@ -943,15 +945,26 @@ def _fill_form_w4(doc: _PdfOverlayDoc, inp: TaxReturnInput) -> None:
     else:
         _draw_check(doc, FW4_CHECKS["single_mfs"], True)
 
-    _draw_check(doc, FW4_CHECKS["step2c"], w4.step2_checkbox)
-    _draw_text(doc, FW4_TEXT["3a"], amt(w4.step3_qualifying_children_credit))
-    _draw_text(doc, FW4_TEXT["3b"], amt(w4.step3_other_dependents_credit))
-    _draw_text(doc, FW4_TEXT["3_total"], amt(w4.step3_total))
-    _draw_text(doc, FW4_TEXT["4a"], amt(w4.step4a_other_income))
-    _draw_text(doc, FW4_TEXT["4b"], amt(w4.step4b_deductions))
-    _draw_text(doc, FW4_TEXT["4c"], amt(w4.step4c_extra_withholding_per_period))
-    if w4.exempt_written:
-        _draw_text(doc, FW4_TEXT["exempt_word"], "Exempt")
+    if w4.exempt_written and not secondary_job:
+        # 2026 Form W-4 Page 2: check the Exempt box and leave Steps 2, 3, and 4 blank.
+        _draw_check(doc, FW4_CHECKS["exempt"], True)
+    elif secondary_job:
+        # IRS Multiple Jobs rule: apply Steps 3 and 4(b) ONLY on the highest-paying job;
+        # leave Steps 3 and 4 blank on secondary-job W-4s (keep Step 2(c) if selected).
+        _draw_check(doc, FW4_CHECKS["step2c"], w4.step2_checkbox)
+        if w4.nra_note_text:
+            _draw_text(doc, FW4_TEXT["nra_note"], w4.nra_note_text)
+    else:
+        _draw_check(doc, FW4_CHECKS["step2c"], w4.step2_checkbox)
+        _draw_text(doc, FW4_TEXT["3a"], amt(w4.step3_qualifying_children_credit))
+        _draw_text(doc, FW4_TEXT["3b"], amt(w4.step3_other_dependents_credit))
+        _draw_text(doc, FW4_TEXT["3_total"], amt(w4.step3_total))
+        _draw_text(doc, FW4_TEXT["4a"], amt(w4.step4a_other_income))
+        _draw_text(doc, FW4_TEXT["4b"], amt(w4.step4b_deductions))
+        _draw_text(doc, FW4_TEXT["4c"], amt(w4.step4c_extra_withholding_per_period))
+        if w4.nra_note_text:
+            _draw_text(doc, FW4_TEXT["nra_note"], w4.nra_note_text)
+
     _draw_signature(
         doc,
         0,
@@ -1489,7 +1502,9 @@ def _fill_doc_for_kind(
     elif kind == "8962":
         _fill_form_8962(doc, inp, res)
     elif kind == "w4":
-        _fill_form_w4(doc, inp)
+        _fill_form_w4(doc, inp, secondary_job=False)
+    elif kind == "w4_secondary":
+        _fill_form_w4(doc, inp, secondary_job=True)
     elif kind == "1040es":
         _fill_form_1040es(doc, inp, res)
     elif kind == "4868":

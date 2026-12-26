@@ -527,7 +527,7 @@ FW4_TEXT: dict[str, FieldSpec] = {
     "4a": FieldSpec(0, 512, 552.0, 574, 11.5, "right", 9.0),
     "4b": FieldSpec(0, 512, 588.0, 574, 11.5, "right", 9.0),
     "4c": FieldSpec(0, 512, 606.0, 574, 11.5, "right", 9.0),
-    "exempt_word": FieldSpec(0, 482, 650.0, 558, 12.0, "center", 9.5),
+    "nra_note": FieldSpec(0, 505, 622.0, 574, 11.5, "center", 9.0),
     "emp_sign_date": FieldSpec(0, 463, 688.0, 573, 12.0, "center", 9.0),
 }
 
@@ -536,6 +536,7 @@ FW4_CHECKS: dict[str, CheckSpec] = {
     "mfj_qss": CheckSpec(0, 115.2, 170.0, 123.2, 178.0),
     "hoh": CheckSpec(0, 115.2, 181.7, 123.2, 189.7),
     "step2c": CheckSpec(0, 564.0, 404.0, 572.0, 412.0),
+    "exempt": CheckSpec(0, 564.0, 654.5, 572.0, 662.5),
 }
 
 # ==============================================================================

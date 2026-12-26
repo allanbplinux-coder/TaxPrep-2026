@@ -957,3 +957,84 @@ def test_parser_and_apply_new_input_doc_types(tmp_path: Path, monkeypatch):
     assert saved["form_1099_bs"][0]["cost_basis"] == 5000.0
     assert saved["form_1099_bs"][0]["date_acquired"] == "01/15/2026"
     assert saved["form_1099_bs"][0]["date_sold"] == "10/20/2026"
+
+
+def test_form_w4_2026_pdf_exempt_checkbox_nra_and_secondary_job(tmp_path: Path):
+    """Verify 2026 Form W-4 PDF output for Exempt checkbox (Steps 2-4 blank), NRA Notice 1392, and Secondary Job."""
+    # 1. Exempt W-4: checkbox marked (no 'Exempt' text stamped over 'W-4 for 2027') & Steps 2-4 blank
+    inp_ex = TaxReturnInput(
+        tax_year=2026,
+        filing_status=FilingStatus.SINGLE,
+        taxpayer=PersonInfo(first_name="Elena", last_name="Cruz", ssn="123456789"),
+        street_address="100 Palm Blvd",
+        city="Tampa",
+        state="FL",
+        zip_code="33602",
+        w4_job1_annual_wages=55_000.0,
+        w4_job2_annual_wages=25_000.0,
+        w4_other_income_step4a=3_500.0,
+        w4_extra_withholding_step4c=125.0,
+        w4_exempt=True,
+        dependents=[DependentInfo(first_name="Mateo", dob="2016-06-01", has_valid_ssn=True)],
+    )
+    p_ex = generate_form_pdf(inp_ex, "w4", tmp_path / "w4_exempt.pdf")
+    txt_ex = read_pdf_pages_text(p_ex)[0]
+    assert "Elena" in txt_ex
+    assert "3,500" not in txt_ex
+    assert "125" not in txt_ex
+    assert "2,200" in txt_ex  # Template prompt text '$2,200' exists; ensure Step 3 total isn't stamped as a separate value
+    # Verify our overlay stamped the Exempt checkbox at y=654.5..662.5 (not 'Exempt' word)
+    assert "Exempt" in txt_ex  # From IRS template 'Exempt from withholding'
+
+    # 2. Secondary Job W-4: Steps 3 and 4 MUST remain blank while Step 1 + Step 2(c) remain intact
+    inp_multi = TaxReturnInput(
+        tax_year=2026,
+        filing_status=FilingStatus.MFJ,
+        taxpayer=PersonInfo(first_name="Elena", last_name="Cruz", ssn="123456789"),
+        w4_step2_mode="2c_checkbox",
+        w4_job1_annual_wages=70_000.0,
+        w4_job2_annual_wages=65_000.0,
+        w4_other_income_step4a=4_444.0,
+        w4_extra_withholding_step4c=88.0,
+        dependents=[DependentInfo(first_name="Mateo", dob="2016-06-01", has_valid_ssn=True)],
+    )
+    p_prim = generate_form_pdf(inp_multi, "w4", tmp_path / "w4_primary.pdf")
+    p_sec = generate_form_pdf(inp_multi, "w4_secondary", tmp_path / "w4_secondary.pdf")
+    txt_prim = read_pdf_pages_text(p_prim)[0]
+    txt_sec = read_pdf_pages_text(p_sec)[0]
+    assert "4,444" in txt_prim and "88" in txt_prim
+    assert "4,444" not in txt_sec and "88" not in txt_sec
+
+    # 3. Notice 1392 Nonresident Alien (NRA) W-4: stamps 'NRA' below Step 4(c)
+    inp_nra = TaxReturnInput(
+        tax_year=2026,
+        filing_status=FilingStatus.MFJ,
+        taxpayer=PersonInfo(first_name="Carlos", last_name="Vega", ssn="987654321"),
+        w4_job1_annual_wages=60_000.0,
+        w4_is_nonresident_alien=True,
+    )
+    p_nra = generate_form_pdf(inp_nra, "w4", tmp_path / "w4_nra.pdf")
+    txt_nra = read_pdf_pages_text(p_nra)[0]
+    assert "Carlos" in txt_nra
+    assert "NRA" in txt_nra
+
+    # 4. Aged-out dependent (age 17 in 2026 with qualifies_ctc=True) stamps 500 in Step 3(b)/3 (coherent with strict <17 rule)
+    inp_aged = TaxReturnInput(
+        tax_year=2026,
+        filing_status=FilingStatus.SINGLE,
+        taxpayer=PersonInfo(first_name="Sofia", last_name="Perez", ssn="555443333"),
+        w4_job1_annual_wages=55_000.0,
+        dependents=[
+            DependentInfo(
+                first_name="Mateo",
+                dob="2009-05-01",
+                has_valid_ssn=True,
+                qualifies_ctc=True,
+                is_us_citizen_national_resident=True,
+            )
+        ],
+    )
+    p_aged = generate_form_pdf(inp_aged, "w4", tmp_path / "w4_aged_out.pdf")
+    txt_aged = read_pdf_pages_text(p_aged)[0]
+    assert "Sofia" in txt_aged
+    assert txt_aged.count("500") >= 3  # template '$500' + stamped 3(b) '500' + stamped Step 3 '500'

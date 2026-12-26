@@ -508,3 +508,315 @@ def test_schedule_8812_part_i_iia_iib_and_schedule_b_and_3a():
     res_no_prwora = calculate_return(inp)
     assert res_no_prwora.schedule_3a.line_8_line_32b_disallowed == res_no_prwora.schedule_3a.line_6_federal_public_benefit
     assert res_no_prwora.line_32b_sch3a_disallowed > 0.0
+
+
+def test_form_w4_2026_complete_engine_and_pub15t():
+    """Verify full 2026 Form W-4 IRS compliance: Pub. 15-T, decimal brackets, 15-line 4(b), Exempt & Notice 1392."""
+    from app.engine.form_w4 import (
+        calculate_w4,
+        lookup_w4_multiple_jobs_table,
+        project_pub15t_withholding_per_period,
+    )
+    from app.engine.models import (
+        DependentInfo,
+        FilingStatus,
+        Form1098MortgageEntry,
+        PersonInfo,
+        TaxReturnInput,
+        VehicleLoanEntry,
+        W2Entry,
+    )
+    from app.engine.rules_loader import get_tax_rules
+
+    # 1. Decimal boundary regression: $9,999.50 must stay in $0-$9,999 column/row, NOT jump to $110k+
+    val_int = lookup_w4_multiple_jobs_table(45_000.0, 9_999.0, FilingStatus.SINGLE)
+    val_dec = lookup_w4_multiple_jobs_table(45_000.0, 9_999.50, FilingStatus.SINGLE)
+    val_next = lookup_w4_multiple_jobs_table(45_000.0, 10_000.0, FilingStatus.SINGLE)
+    assert val_dec == val_int == 1_020.0
+    assert val_next == 2_880.0
+    assert lookup_w4_multiple_jobs_table(9_999.75, 9_999.25, FilingStatus.SINGLE) == 90.0
+
+    # 2. Step 1 periodicity + gross/period + pre-tax deductions (no double count in 4b) + YTD + deficit advisor
+    inp_def = TaxReturnInput(
+        tax_year=2026,
+        filing_status=FilingStatus.SINGLE,
+        w4_pay_periods_per_year=26,
+        w4_remaining_pay_periods=10,
+        w4_gross_pay_per_period=3_000.0,       # $78,000 gross/yr
+        w4_pretax_deductions_per_period=300.0, # $7,800 pre-tax/yr -> $70,200 federal taxable wages
+        w4_ytd_fed_withheld=2_000.0,           # under-withheld YTD -> deficit
+        w4_other_income_step4a=4_000.0,
+    )
+    r_def = calculate_w4(inp_def)
+    assert r_def.job1_gross_annual == 78_000.0
+    assert r_def.annual_pretax_deductions == 7_800.0
+    assert r_def.job1_taxable_annual == 70_200.0
+    assert r_def.step4b_deductions == 0.0  # Pre-tax NEVER duplicated in Step 4(b)
+    assert "pretax_no_double_count" in r_def.warnings
+    assert r_def.adjustment_direction == "deficit"
+    assert r_def.projected_balance_no_changes > 0.0
+    assert r_def.recommended_step4c_adjustment == round(r_def.projected_balance_no_changes / 10, 2)
+
+    # 3. Zero remaining pay periods -> safe guard (no ZeroDivisionError)
+    inp_zero = TaxReturnInput(
+        tax_year=2026,
+        filing_status=FilingStatus.SINGLE,
+        w4_pay_periods_per_year=26,
+        w4_remaining_pay_periods=0,
+        w4_job1_annual_wages=60_000.0,
+        w4_ytd_fed_withheld=1_000.0,
+    )
+    r_zero = calculate_w4(inp_zero)
+    assert r_zero.step2_remaining_pay_periods == 0
+    assert r_zero.adjustment_direction == "no_periods_left"
+    assert r_zero.recommended_step4c_adjustment == 0.0
+    assert "zero_remaining_periods" in r_zero.warnings
+
+    # 4. Over-withholding (surplus) -> suggests Step 3 or Step 4(b) increase
+    inp_surp = TaxReturnInput(
+        tax_year=2026,
+        filing_status=FilingStatus.SINGLE,
+        w4_pay_periods_per_year=24,
+        w4_remaining_pay_periods=12,
+        w4_job1_annual_wages=60_000.0,
+        w4_ytd_fed_withheld=9_500.0,
+    )
+    r_surp = calculate_w4(inp_surp)
+    assert r_surp.adjustment_direction == "surplus"
+    assert r_surp.projected_balance_no_changes < -50.0
+    assert r_surp.recommended_step3_increase > 0.0
+    assert r_surp.recommended_step4b_increase > 0.0
+
+    # 5. Step 2 modes (2a / 2b / 2c) + >$120k warning + Secondary Job rule (Steps 3 & 4b zeroed)
+    inp_multi = TaxReturnInput(
+        tax_year=2026,
+        filing_status=FilingStatus.MFJ,
+        w4_step2_mode="2b_worksheet",
+        w4_job1_annual_wages=140_000.0,
+        w4_job2_annual_wages=130_000.0,
+        w4_pay_periods_per_year=26,
+    )
+    r_multi = calculate_w4(inp_multi)
+    assert r_multi.step2_mode == "2b_worksheet"
+    assert r_multi.step2_checkbox is False
+    assert r_multi.step2_worksheet_line1 > 0.0
+    assert "over_3_jobs_or_120k" in r_multi.warnings
+    assert r_multi.secondary_job_fields["step3_total"] == 0.0
+    assert r_multi.secondary_job_fields["step4b_deductions"] == 0.0
+
+    inp_2c = TaxReturnInput(
+        tax_year=2026,
+        filing_status=FilingStatus.MFJ,
+        w4_step2_mode="2c_checkbox",
+        w4_job1_annual_wages=75_000.0,
+        w4_job2_annual_wages=70_000.0,
+    )
+    r_2c = calculate_w4(inp_2c)
+    assert r_2c.step2_checkbox is True
+    assert r_2c.step2_worksheet_line1 == 0.0
+    # Pub. 15-T Step 2(c) table withholds more than Standard table for the same job wage
+    rules = get_tax_rules(2026)
+    wh_std, _ = project_pub15t_withholding_per_period(75_000.0, FilingStatus.MFJ, 26, rules, step2_checkbox=False)
+    wh_2c, _ = project_pub15t_withholding_per_period(75_000.0, FilingStatus.MFJ, 26, rules, step2_checkbox=True)
+    assert wh_2c > wh_std
+
+    # 6. Step 3 ($2,200 child w/ valid SSN, $500 other, missing SSN excluded) + Step 4(b) 15-line worksheet + $350 educator cap + Schedule A auto-sync
+    inp_s34 = TaxReturnInput(
+        tax_year=2026,
+        filing_status=FilingStatus.MFJ,
+        taxpayer=PersonInfo(dob="1958-04-01", has_valid_ssn=True),  # 68 -> senior $6,000
+        spouse=PersonInfo(dob="1960-06-15", has_valid_ssn=True),    # 66 -> senior $6,000
+        dependents=[
+            DependentInfo(first_name="Kid1", dob="2015-03-01", has_valid_ssn=True, qualifies_ctc=True),
+            DependentInfo(first_name="KidNoSSN", dob="2017-08-01", has_valid_ssn=False, qualifies_ctc=True),
+            DependentInfo(first_name="ParentDep", dob="1945-01-01", has_valid_ssn=True, qualifies_odc=True),
+        ],
+        w4_job1_annual_wages=95_000.0,
+        w4_other_credits_step3=400.0,
+        w2s=[W2Entry(wages_box1=95_000.0, qualified_tips_tp=12_000.0, qualified_overtime_tt=6_000.0)],
+        vehicle_loans=[VehicleLoanEntry(interest_paid_1098vli=4_500.0)],
+        sch1_educator_expenses_taxpayer=350.0,
+        sch1_educator_expenses_spouse=350.0,
+        form_1098_mortgages=[Form1098MortgageEntry(mortgage_interest_box1=26_000.0, property_taxes_box10=8_000.0)],
+        sch_a_state_local_income_or_sales_tax=6_000.0,
+    )
+    r_s34 = calculate_w4(inp_s34)
+    assert r_s34.step3_qualifying_children_count == 1
+    assert r_s34.step3_qualifying_children_credit == 2_200.0
+    assert r_s34.step3_excluded_missing_ssn_count == 1
+    assert "step3_missing_ssn" in r_s34.warnings
+    assert r_s34.step3_other_dependents_count == 2  # KidNoSSN (citizen) + ParentDep
+    assert r_s34.step3_other_dependents_credit == 1_000.0
+    assert r_s34.step3_total == 3_600.0  # 2200 + 1000 + 400
+    assert r_s34.ws_line1a_tips == 12_000.0
+    assert r_s34.ws_line1b_overtime == 6_000.0
+    assert r_s34.ws_line1c_car_interest == 4_500.0
+    assert r_s34.ws_line4_senior_subtotal == 12_000.0
+    assert r_s34.ws_line5_sch1_adjustments == 700.0  # $350 + $350 (2026 educator cap, NOT $300)
+    assert r_s34.ws_itemized_auto_synced is True
+    assert r_s34.ws_line6c_mortgage == 26_000.0
+    assert r_s34.ws_line6b_salt == 14_000.0
+    assert r_s34.ws_line11_std_ded == 32_200.0
+    assert r_s34.ws_line14_excess_deductions == 7_800.0  # 40,000 - 32,200
+    assert r_s34.step4b_deductions == 43_000.0  # 22,500 + 12,000 + 700 + 7,800
+
+    # 7. Deductions Worksheet Line 8b -> Line 10 edge case (ws_4 > total_income_est => ws_10 MUST be 0.0)
+    inp_l8b = TaxReturnInput(
+        tax_year=2026,
+        filing_status=FilingStatus.SINGLE,
+        taxpayer=PersonInfo(dob="1955-01-01", has_valid_ssn=True),  # ws_4 = $6,000
+        w4_job1_annual_wages=4_000.0,  # total_income_est = $4,000 < ws_4 ($6,000)
+        w4_itemized_mortgage_interest=20_000.0,
+    )
+    r_l8b = calculate_w4(inp_l8b)
+    assert r_l8b.ws_line8b_net_income == 0.0
+    assert r_l8b.ws_line10_limited_itemized == 0.0
+
+    # 8. Exempt zeros Steps 2-4 + flags unconfirmed eligibility & inconsistent tax
+    inp_ex = TaxReturnInput(
+        tax_year=2026,
+        filing_status=FilingStatus.SINGLE,
+        w4_job1_annual_wages=60_000.0,
+        w4_job2_annual_wages=20_000.0,
+        w4_other_income_step4a=2_000.0,
+        w4_extra_withholding_step4c=100.0,
+        w4_exempt=True,
+        dependents=[DependentInfo(dob="2016-01-01", has_valid_ssn=True)],
+    )
+    r_ex = calculate_w4(inp_ex)
+    assert r_ex.exempt_written is True
+    assert r_ex.step2_checkbox is False
+    assert r_ex.step3_total == 0.0
+    assert r_ex.step4a_other_income == 0.0
+    assert r_ex.step4b_deductions == 0.0
+    assert r_ex.step4c_extra_withholding_per_period == 0.0
+    assert r_ex.w4_withholding_per_period == 0.0
+    assert "exempt_needs_confirm" in r_ex.warnings
+    assert "exempt_inconsistent_with_tax" in r_ex.warnings
+
+    # 9. Notice 1392 Nonresident Alien (NRA): forces Single, blocks Exempt, stamps 'NRA', removes std ded in Pub. 15-T
+    inp_nra = TaxReturnInput(
+        tax_year=2026,
+        filing_status=FilingStatus.MFJ,
+        w4_job1_annual_wages=50_000.0,
+        w4_exempt=True,
+        w4_is_nonresident_alien=True,
+    )
+    r_nra = calculate_w4(inp_nra)
+    assert r_nra.step1_filing_status == FilingStatus.SINGLE
+    assert r_nra.exempt_written is False
+    assert r_nra.nra_note_text == "NRA"
+    assert "nra_notice_1392" in r_nra.warnings
+    assert "exempt_blocked_nra" in r_nra.warnings
+    assert r_nra.w4_withholding_per_period > 0.0
+
+    # 10. Step 1 synchronization: when Step 1 wage inputs are 0, right panel MUST be $0 (no hidden W-2 leak)
+    inp_zero_step1 = TaxReturnInput(
+        tax_year=2026,
+        filing_status=FilingStatus.SINGLE,
+        w2s=[W2Entry(wages_box1=52_545.0, fed_withheld_box2=4_200.0)],
+        w4_job1_annual_wages=0.0,
+        w4_gross_pay_per_period=0.0,
+    )
+    r_z1 = calculate_w4(inp_zero_step1)
+    assert r_z1.total_taxable_wages_annual == 0.0
+    assert r_z1.projected_annual_tax == 0.0
+    assert r_z1.baseline_withholding_per_period == 0.0
+    assert r_z1.projected_withholding_no_changes == 0.0
+    assert r_z1.w2_available_total == 52_545.0
+    assert r_z1.w2_available_withheld == 4_200.0
+
+    # 11. Surplus remaining vs. already-covered by Step 3 (avoid duplicate suggestion)
+    inp_surp_covered = TaxReturnInput(
+        tax_year=2026,
+        filing_status=FilingStatus.SINGLE,
+        w4_pay_periods_per_year=26,
+        w4_remaining_pay_periods=26,
+        w4_job1_annual_wages=60_000.0,
+        dependents=[DependentInfo(dob="2016-01-01", has_valid_ssn=True, qualifies_ctc=True)],
+    )
+    r_sc = calculate_w4(inp_surp_covered)
+    assert r_sc.adjustment_direction == "surplus"
+    assert abs(r_sc.projected_balance_with_w4) <= 50.0
+    assert r_sc.remaining_step3_additional == 0.0
+    assert r_sc.remaining_step4b_additional == 0.0
+
+    inp_surp_extra = TaxReturnInput(
+        tax_year=2026,
+        filing_status=FilingStatus.SINGLE,
+        w4_pay_periods_per_year=26,
+        w4_remaining_pay_periods=10,
+        w4_job1_annual_wages=60_000.0,
+        w4_ytd_fed_withheld=9_500.0,
+    )
+    r_se = calculate_w4(inp_surp_extra)
+    assert r_se.adjustment_direction == "surplus"
+    assert r_se.projected_balance_with_w4 < -50.0
+    assert r_se.remaining_step3_additional > 0.0
+    assert r_se.remaining_step4b_additional > 0.0
+
+    # 12. Exact Form 1040 tax-table parity (zero $1-$2 discrepancy for <$100k taxable income)
+    inp_1040_parity = TaxReturnInput(
+        tax_year=2026,
+        filing_status=FilingStatus.SINGLE,
+        w2s=[W2Entry(wages_box1=52_544.60, fed_withheld_box2=2_161.29)],
+        w4_job1_annual_wages=52_544.60,
+        w4_ytd_fed_withheld=2_161.29,
+        w4_remaining_pay_periods=0,
+        dependents=[DependentInfo(dob="2016-05-01", has_valid_ssn=True, qualifies_ctc=True)],
+    )
+    res_1040_p = calculate_return(inp_1040_parity)
+    res_w4_p = calculate_w4(inp_1040_parity)
+    assert res_w4_p.projected_annual_tax == res_1040_p.line_24c_total_tax_with_1062 == 1_923.0
+    assert round(res_w4_p.projected_balance_with_w4, 2) == round(1_923.0 - 2_161.29, 2)
+
+    # 13. Strict CTC age (<17) validation & Form 1040 inheritance audit (zero PII)
+    # 2010-09-26 -> age 16 on Dec 31, 2026 (qualifies $2,200 + last-year warning), age 17 in 2027 (aged out -> $500)
+    inp_age16 = TaxReturnInput(
+        tax_year=2026,
+        filing_status=FilingStatus.SINGLE,
+        w4_job1_annual_wages=55_000.0,
+        dependents=[
+            DependentInfo(
+                first_name="Lucas",
+                ssn="111-22-3333",
+                dob="2010-09-26",
+                has_valid_ssn=True,
+                qualifies_ctc=True,
+                is_us_citizen_national_resident=True,
+            )
+        ],
+    )
+    r_16 = calculate_w4(inp_age16)
+    assert r_16.step3_from_profile_1040 is True
+    assert r_16.step3_qualifying_children_count == 1
+    assert r_16.step3_qualifying_children_credit == 2_200.0
+    assert r_16.step3_other_dependents_credit == 0.0
+    assert "step3_dep_turning_17_next_year" in r_16.warnings
+    assert r_16.step3_dependents_audit[0]["age_at_year_end"] == 16
+    assert r_16.step3_dependents_audit[0]["status"] == "ctc_last_year_16"
+    assert "111-22-3333" not in str(r_16.step3_dependents_audit)
+
+    # Same child in 2027 (age 17) OR 2009-born child in 2026 -> strictly excluded from Step 3(a) even if qualifies_ctc=True
+    inp_age17 = TaxReturnInput(
+        tax_year=2026,
+        filing_status=FilingStatus.SINGLE,
+        w4_job1_annual_wages=55_000.0,
+        dependents=[
+            DependentInfo(
+                first_name="Mateo",
+                dob="2009-09-26",
+                has_valid_ssn=True,
+                qualifies_ctc=True,
+                is_us_citizen_national_resident=True,
+            )
+        ],
+    )
+    r_17 = calculate_w4(inp_age17)
+    assert r_17.step3_qualifying_children_count == 0
+    assert r_17.step3_qualifying_children_credit == 0.0
+    assert r_17.step3_other_dependents_count == 1
+    assert r_17.step3_other_dependents_credit == 500.0
+    assert r_17.step3_total == 500.0
+    assert "step3_dep_aged_out" in r_17.warnings
+    assert r_17.step3_dependents_audit[0]["status"] == "aged_out_to_odc"

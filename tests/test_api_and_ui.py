@@ -157,8 +157,8 @@ def test_api_multi_year_bootstrap_and_create_return(tmp_path: Path, monkeypatch)
     api = TaxPrepApi(db=db)
 
     boot = api.bootstrap()
-    assert boot["app_version"] == "1.3.43"
-    assert boot["app_release_date"] == "2026-12-25"
+    assert boot["app_version"] == "1.3.44"
+    assert boot["app_release_date"] == "2026-12-26"
     assert boot["store_url"] == "https://apps.microsoft.com/detail/9P1TG0PH7JL8"
     assert boot["app_release_notes_en"]
     assert boot["app_release_notes_es"]
@@ -1600,3 +1600,155 @@ def test_drag_and_drop_vault_and_textodocx_apis(tmp_path: Path, monkeypatch):
         desc, exts = webview.util.parse_file_type(flt)
         assert desc and exts
     db.close()
+
+
+def test_w4_2026_planner_ui_api_and_playwright_audit(tmp_path: Path, monkeypatch):
+    """Verify upgraded 2026 Form W-4 Planner API preview (primary + secondary) and live Playwright visual audit."""
+    import pytest
+
+    root = Path(__file__).resolve().parent.parent
+    browsers_dir = root / ".venv" / "ms-playwright"
+    if not browsers_dir.exists():
+        pytest.skip("Project-local Playwright Chromium (.venv/ms-playwright) not installed.")
+    monkeypatch.setenv("PLAYWRIGHT_BROWSERS_PATH", str(browsers_dir))
+    from playwright.sync_api import sync_playwright
+
+    data_dir = tmp_path / "w4_ui_data"
+    data_dir.mkdir(parents=True, exist_ok=True)
+    monkeypatch.setenv("TAXPREP_DATA_DIR", str(data_dir))
+    db = TaxDatabase(data_dir / "taxprep.db")
+    db.set_setting("terms_accepted", "true")
+    db.set_setting("terms_accepted_at", "2026-12-26 12:00 UTC")
+    db.set_setting("language", "es")
+    db.set_setting("theme", "dark")
+    api = TaxPrepApi(db=db)
+    boot = api.bootstrap()
+    rid = boot["active"]["return"]["id"]
+
+    inp = boot["active"]["return"]["input"]
+    inp["filing_status"] = "mfj"
+    inp["w4_pay_periods_per_year"] = 26
+    inp["w4_remaining_pay_periods"] = 12
+    inp["w4_gross_pay_per_period"] = 3_200.0
+    inp["w4_pretax_deductions_per_period"] = 250.0
+    inp["w4_ytd_fed_withheld"] = 2_400.0
+    inp["w4_job2_annual_wages"] = 45_000.0
+    inp["w4_step2_mode"] = "2b_worksheet"
+    inp["dependents"] = [
+        {"first_name": "Sofia", "ssn": "999-88-7777", "dob": "2010-09-26", "has_valid_ssn": True, "qualifies_ctc": True, "is_us_citizen_national_resident": True}
+    ]
+    api.save_and_calculate(rid, inp)
+    full_boot = api.bootstrap()
+    w4 = full_boot["active"]["calc_w4"]
+    assert w4["step3_qualifying_children_credit"] == 2_200.0
+    assert w4["step2_extra_per_period"] > 0.0
+    assert w4["projected_annual_tax"] > 0.0
+
+    # Both primary and secondary W-4 previews must render cleanly in RAM
+    prev1 = api.preview_form_pdf_page(rid, "w4", page_index=0, zoom=1.2)
+    prev2 = api.preview_form_pdf_page(rid, "w4_secondary", page_index=0, zoom=1.2)
+    assert prev1["ok"] is True and prev1["data_url"].startswith("data:image/png;base64,")
+    assert prev2["ok"] is True and prev2["data_url"].startswith("data:image/png;base64,")
+
+    # Playwright live DOM & visual layout check (Dark + Light, zero console/page errors, zero horizontal overflow)
+    import http.server
+    import json
+    import socketserver
+    import threading
+
+    class _QuietHandler(http.server.SimpleHTTPRequestHandler):
+        def __init__(self, *args, **kwargs):
+            super().__init__(*args, directory=str(UI_DIR), **kwargs)
+
+        def log_message(self, format, *args):
+            pass
+
+    httpd = socketserver.TCPServer(("127.0.0.1", 0), _QuietHandler)
+    port = httpd.server_address[1]
+    srv_thread = threading.Thread(target=httpd.serve_forever, daemon=True)
+    srv_thread.start()
+
+    try:
+        boot_json = json.dumps(full_boot)
+        with sync_playwright() as p:
+            browser = p.chromium.launch(headless=True)
+            page = browser.new_page(viewport={"width": 1360, "height": 880})
+            errors: list[str] = []
+            page.on("pageerror", lambda err: errors.append(str(err)))
+            page.on("console", lambda msg: errors.append(msg.text) if msg.type == "error" else None)
+
+            page.add_init_script(f"""
+                window.__BOOT = {boot_json};
+                window.pywebview = {{
+                    api: new Proxy({{}}, {{
+                        get: (_t, prop) => async (...args) => {{
+                            if (prop === 'bootstrap') return window.__BOOT;
+                            if (prop === 'save_and_calculate') {{
+                                window.__BOOT.active.return.input = args[1];
+                                return window.__BOOT;
+                            }}
+                            if (prop === 'set_theme') return {{ theme: args[0] }};
+                            if (prop === 'set_language') return {{ language: args[0] }};
+                            return {{ ok: true }};
+                        }}
+                    }})
+                }};
+                window.dispatchEvent(new Event('pywebviewready'));
+            """)
+
+            page.goto(f"http://127.0.0.1:{port}/index.html", wait_until="domcontentloaded")
+            page.evaluate("window.dispatchEvent(new Event('pywebviewready'))")
+            page.wait_for_selector("#btnOpenTools", timeout=8000)
+
+            # Open Tools -> Planner Modal
+            page.click("#btnOpenTools")
+            page.click("#btnMenuOpenPlanner")
+            page.wait_for_selector("#plannerModal:not(.hidden)", timeout=5000)
+
+            # Verify upgraded W-4 sections, Clear button, origin badges, quick YTD bar, Pub. 15-T projection, 15-line worksheet & disclaimer
+            assert page.locator("#btnResetW4").is_visible()
+            assert page.locator("#w4PayPeriodsSelect").is_visible()
+            assert page.locator("#w4RemainingPeriodsInput").is_visible()
+            assert page.locator("#w4RemPeriodsHint").is_visible()
+            assert page.locator("#w4GrossOriginBadge").is_visible()
+            assert page.locator("#w4PretaxOriginBadge").is_visible()
+            assert page.locator("#btnW4QuickFullYear").is_visible()
+            assert page.locator("#btnW4QuickYearClosed").is_visible()
+            assert page.locator("#w4Step2ModeSelect").is_visible()
+            assert page.locator("#w4Step2ModeSelect").input_value() in ("auto", "none", "2a_estimator", "2b_worksheet", "2c_checkbox")
+            assert page.locator("#btnExportW4Secondary").is_visible()
+            assert "$2,200" in page.locator("#w4Step3SummaryStrip").inner_text()
+            assert "1040" in page.locator("#w4Step3OriginBadge").inner_text()
+            age_notice_txt = page.locator("#w4Step3AgeNotice").inner_text()
+            assert "16" in age_notice_txt and "2027" in age_notice_txt
+            assert "999-88-7777" not in age_notice_txt
+            assert "15-T" in page.locator("#w4ProjectionBox").inner_text()
+            assert "1392" in page.locator("#w4DisclaimerBox").inner_text()
+
+            # Expand 15-line Step 4(b) Deductions Worksheet
+            page.click("#w4DeductionsDetails summary")
+            assert page.locator("#w4Worksheet15Box .w4-ws-row").count() >= 10
+
+            # Check Dark & Light zero horizontal overflow + high-contrast Step 2 select text vs background
+            for theme in ("dark", "light"):
+                page.evaluate(f"document.documentElement.setAttribute('data-theme', '{theme}')")
+                overflow = page.evaluate("""() => {
+                    const el = document.querySelector('#plannerModal .planner-modal-body');
+                    return el ? (el.scrollWidth - el.clientWidth) : 0;
+                }""")
+                assert overflow <= 2, f"Unexpected horizontal overflow ({overflow}px) in W-4 Planner ({theme})"
+                sel_colors = page.evaluate("""() => {
+                    const s = document.getElementById('w4Step2ModeSelect');
+                    const cs = getComputedStyle(s);
+                    return { color: cs.color, bg: cs.backgroundColor, val: s.value, bgRepeat: cs.backgroundRepeat };
+                }""")
+                assert sel_colors["val"] != "", f"Step 2 select empty in {theme}"
+                assert sel_colors["color"] != sel_colors["bg"], f"Step 2 select unreadable contrast in {theme}"
+                assert sel_colors["bgRepeat"] == "no-repeat", f"Step 2 select chevron tiled in {theme}: {sel_colors['bgRepeat']}"
+
+            assert errors == [], f"Console/page errors in W-4 Planner: {errors}"
+            browser.close()
+    finally:
+        httpd.shutdown()
+        httpd.server_close()
+        db.close()
